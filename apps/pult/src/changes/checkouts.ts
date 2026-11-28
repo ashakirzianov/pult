@@ -96,16 +96,15 @@ export function checkoutName(checkout: Checkout, monore = false): string {
   return `${checkout.projectName} · ${(monore ? null : checkout.worktree.branch) ?? folder}`;
 }
 
-/** A changed file of a checkout's source or a thread's turn, with what the server's file contents RPC needs to show its sides. */
+/** A changed file of a checkout's source, with what the server's file contents RPC needs to show its sides. */
 export interface Change {
   readonly environmentId: string;
   /** The checkout the server reads the change in. */
   readonly cwd: string;
   /** The repository's root, which the server's paths are relative to: the checkout's own, or above it for a project in a subdirectory of its repository. */
   readonly repositoryRoot: string;
-  /** A server's diff source, or a turn's, between its checkpoints. */
-  readonly sourceKind: ReviewDiffPreviewSourceKind | "turn";
-  /** The source's refs, or a turn's checkpoint refs, before and after it. */
+  readonly sourceKind: ReviewDiffPreviewSourceKind;
+  /** The source's refs, before and after it. */
   readonly baseRef: string | null;
   readonly headRef: string | null;
   /** Relative to `repositoryRoot`, after the change. */

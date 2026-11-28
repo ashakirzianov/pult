@@ -9,9 +9,6 @@ import {
 import {
   type GitActionProgressEvent,
   type GitRunStackedActionInput,
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationGetTurnDiffInput,
-  type OrchestrationGetTurnDiffResult,
   type ReviewDiffFileContentsInput,
   type ReviewDiffFileContentsResult,
   type ReviewDiffPreviewInput,
@@ -36,7 +33,7 @@ const serverChecks = { authorize: () => Effect.void };
 /**
  * The server's review calls the changes view uses, on the page's connection
  * to `environmentId`: a project's diff sources with their files, a file's
- * two sides, a turn's patch, a checkout's status against its upstream, a
+ * two sides, a checkout's status against its upstream, a
  * pull, a commit or push, and a checkout's history. A call waits for a
  * connecting environment, as the files' do.
  */
@@ -83,12 +80,6 @@ export function changesServer(environmentId: string) {
     ): Promise<ReviewDiffFileContentsResult> => {
       await whenReady(environmentId);
       return connection.run(environmentId, request(WS_METHODS.reviewGetDiffFileContents, input));
-    },
-    turnDiff: async (
-      input: OrchestrationGetTurnDiffInput,
-    ): Promise<OrchestrationGetTurnDiffResult> => {
-      await whenReady(environmentId);
-      return connection.run(environmentId, request(ORCHESTRATION_V2_WS_METHODS.getTurnDiff, input));
     },
     /** The checkout's status, its upstream fetched first while the server's automatic fetch is on. */
     status: async (cwd: string): Promise<VcsStatusResult> => {

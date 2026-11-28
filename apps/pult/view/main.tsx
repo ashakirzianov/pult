@@ -54,7 +54,6 @@ export type {
   DetailsModelPicker,
   DetailsViewRows,
   ThreadViewHost,
-  TurnCheckpoints,
 } from "./host.ts";
 export type { ShellConnectionServices } from "./connectionRuntime.ts";
 export type { MountedView, MountOptions, ViewTarget } from "./ThreadView.tsx";

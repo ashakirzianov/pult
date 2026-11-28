@@ -334,7 +334,7 @@ function ThreadChanges({
   root: string;
   summary: CheckoutSummary | undefined;
 }) {
-  const show = () => run("pult-shell.showChanges", thread.environmentId, thread.id, null);
+  const show = () => run("pult-shell.showChanges", thread.environmentId, thread.id);
   const branch = summary?.branch ?? thread.branch;
   const rows: DetailsRow[] = [
     {

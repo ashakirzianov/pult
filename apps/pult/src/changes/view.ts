@@ -78,8 +78,6 @@ import {
   type ReviewDiffPreviewSourceKind,
 } from "@t3tools/contracts";
 
-import type { TurnCheckpoints } from "../../view/main.tsx";
-
 import { pultUri } from "../panel/explorer.ts";
 import {
   holdsThread,
@@ -186,8 +184,6 @@ interface CommitFile {
 /** A Graph page's size when it asks for none, the git extension's. */
 const HISTORY_PAGE = 50;
 
-/** The group of a turn the thread view named, alone in the view while the filter's thread has one. */
-const TURN_GROUP = "turn";
 /** A monore checkout's conflicted paths, above its changes, which leave them out. */
 const CONFLICTS_GROUP = "conflicts";
 
@@ -226,43 +222,37 @@ registerColor(
   "Renamed files in the changes view.",
 );
 
-/** A change's badge through the decorations service, and its icon in the turn's group, whose rows the service does not badge. */
+/** A change's badge through the decorations service. */
 const BADGES: Record<
   ChangeType,
   {
     readonly badge: string;
-    readonly icon: ThemeIcon;
     readonly color: string;
     readonly label: string;
   }
 > = {
   change: {
     badge: "M",
-    icon: Codicon.diffModified,
     color: "gitDecoration.modifiedResourceForeground",
     label: "Modified",
   },
   new: {
     badge: "A",
-    icon: Codicon.diffAdded,
     color: "gitDecoration.addedResourceForeground",
     label: "Added",
   },
   deleted: {
     badge: "D",
-    icon: Codicon.diffRemoved,
     color: "gitDecoration.deletedResourceForeground",
     label: "Deleted",
   },
   "rename-pure": {
     badge: "R",
-    icon: Codicon.diffRenamed,
     color: "gitDecoration.renamedResourceForeground",
     label: "Renamed",
   },
   "rename-changed": {
     badge: "R",
-    icon: Codicon.diffRenamed,
     color: "gitDecoration.renamedResourceForeground",
     label: "Renamed and modified",
   },
@@ -286,7 +276,7 @@ function sideUri(change: Change, side: Side["side"]): URI {
   });
 }
 
-/** The diff's sides: the server's old one, and the live file for a working-tree change but a deletion, else the server's new one; a turn's both its checkpoints'. */
+/** The diff's sides: the server's old one, and the live file for a working-tree change but a deletion, else the server's new one. */
 function sides(change: Change): { readonly original: URI; readonly modified: URI } {
   const live = change.sourceKind === "working-tree" && change.changeType !== "deleted";
   return {
@@ -524,13 +514,10 @@ class ChangeResource implements ISCMResource {
     this.sourceUri = fileUri(change);
     this.multiDiffEditorOriginalUri = original;
     this.multiDiffEditorModifiedUri = modified;
-    const { icon, color, label } = BADGES[change.changeType];
-    // A turn's files are history: a badge through the decorations service would mark the live files in the explorer too.
-    const turnIcon = change.sourceKind === "turn" ? { ...icon, color: { id: color } } : undefined;
+    const { label } = BADGES[change.changeType];
     this.decorations = {
       strikeThrough: change.changeType === "deleted",
       tooltip: `${label}, +${change.additions} −${change.deletions}`,
-      ...(turnIcon === undefined ? {} : { icon: turnIcon, iconDark: turnIcon }),
     };
   }
 
@@ -624,8 +611,8 @@ function isCopy(entry: Entry): boolean {
 
 /**
  * The source control of one checkout: its history on a server with the
- * fork's log, the turn's group and the server's two, of which one at most
- * holds files, and its commit message box with the Commit button under it,
+ * fork's log, the server's two groups, of which one at most holds files,
+ * and its commit message box with the Commit button under it,
  * Cmd+Enter in the box committing too.
  */
 class ChangesProvider implements ISCMProvider {
@@ -649,8 +636,8 @@ class ChangesProvider implements ISCMProvider {
   /** Cmd+Enter in the message box, through the workbench's `scm.acceptInput`. */
   readonly acceptInputCommand: NonNullable<ISCMProvider["acceptInputCommand"]>;
   readonly iconPath: ThemeIcon;
-  /** What the groups were last filled with, so an unchanged render leaves them be. */
-  rendered: { readonly version: number; readonly turn: Turn | undefined } | undefined;
+  /** The entry's version the groups were last filled with, so an unchanged render leaves them be. */
+  rendered: number | undefined;
 
   constructor(
     readonly checkout: Checkout,
@@ -666,7 +653,6 @@ class ChangesProvider implements ISCMProvider {
     };
     this.iconPath = checkout.worktree === null ? Codicon.repo : Codicon.worktree;
     this.groups = [
-      new ChangesGroup(this, TURN_GROUP, "Changed Files", extUri),
       new ChangesGroup(this, CONFLICTS_GROUP, "Conflicts", extUri),
       ...GROUPS.map(({ id, label }) => new ChangesGroup(this, id, label, extUri)),
     ];
@@ -756,10 +742,7 @@ type Services = {
  * one (`pult-shell.showChanges`), the named thread's checkout, changes or
  * none, under its card (`card.tsx`), the filter following the selection (a
  * Star's its current conversation) and letting the view show everything
- * while the selection has no thread; while the
- * thread has one, a turn instead, its files alone under Changed Files: the
- * turn the thread view's changed files card last opened for the thread,
- * both sides of each file from the turn's checkpoints. It reads every
+ * while the selection has no thread. It reads every
  * checkout, shown or not, so Source Control's badge counts them all: each
  * as the store brings it, when a thread on it finishes a run or a file
  * under it changes, and all when the window regains focus; what it shows on
@@ -768,7 +751,7 @@ type Services = {
  * narrows, each count its checkout's uncommitted changes alone, a branch's
  * committed ones listed but not counted, as the git extension counts. Each
  * checkout shown has a message box and a Commit button, which commit its
- * whole working tree through the server (`commit`), but under a turn.
+ * whole working tree through the server (`commit`).
  */
 class ChangesView {
   private readonly entries = new Map<string, Entry>();
@@ -779,10 +762,7 @@ class ChangesView {
   private visible: boolean;
   /** Each thread's latest run's end, by `scopedKey`, as last seen. */
   private finished = new Map<string, string | null>();
-  /** Each thread's turn, by `turnKey`, until the filter is cleared or the thread's changes are asked for without one. */
-  private readonly turns = new Map<string, Promise<Turn>>();
-  private readonly loadedTurns = new Map<string, Turn>();
-  /** The decorated files, by `decorationKey`: what the view shows but a turn's. */
+  /** The decorated files, by `decorationKey`: what the view shows. */
   private decorated = new Map<string, Change>();
   /** The decorated working-tree changes, by `decorationKey`: what Show File Changes opens. */
   private uncommitted = new Map<string, Change>();
@@ -1170,24 +1150,14 @@ class ChangesView {
     });
   }
 
-  /** The filter's thread's turn, when loaded and read under the thread's checkout. */
-  private shownTurn(): Turn | undefined {
-    const thread = this.filterThread();
-    const selection = this.selection;
-    if (thread === undefined || selection === null) return undefined;
-    const turn = this.loadedTurns.get(turnKey(selection));
-    return turn !== undefined && turn.root === thread.checkoutRoot ? turn : undefined;
-  }
-
   /**
    * The source controls, the card and the badges as the view's state has
-   * them: filtered, the thread's checkout alone, changes or none, its turn
-   * instead while it has one; else every checkout with changes.
+   * them: filtered, the thread's checkout alone, changes or none; else
+   * every checkout with changes.
    */
   render(): void {
     const thread = this.filterThread();
     const narrowed = thread === undefined ? undefined : this.entryOf(thread);
-    const turn = this.shownTurn();
     const decorated = new Map<string, Change>();
     for (const entry of this.entries.values()) {
       this.publishSummary(entry);
@@ -1207,25 +1177,18 @@ class ChangesView {
       if (!shows) continue;
       entry.registered ??= this.register(entry);
       const registered = entry.registered;
-      const entryTurn = entry === narrowed ? turn : undefined;
-      if (entryTurn === undefined)
-        for (const change of entry.shown?.changes ?? [])
-          decorated.set(decorationKey(fileUri(change)), change);
-      this.syncActions(entry, entryTurn !== undefined);
+      for (const change of entry.shown?.changes ?? [])
+        decorated.set(decorationKey(fileUri(change)), change);
+      this.syncActions(entry);
       const { provider } = registered;
-      if (provider.rendered?.version === entry.version && provider.rendered.turn === entryTurn)
-        continue;
-      provider.rendered = { version: entry.version, turn: entryTurn };
+      if (provider.rendered === entry.version) continue;
+      provider.rendered = entry.version;
       const open = (change: Change, preserveFocus: boolean) => this.open(change, preserveFocus);
-      const turnGroup = provider.group(TURN_GROUP);
-      turnGroup.set(
-        (entryTurn?.changes ?? []).map((change) => new ChangeResource(turnGroup, change, open)),
-      );
       const conflicts = entry.sync?.monore?.conflicts ?? [];
       const conflictsGroup = provider.group(CONFLICTS_GROUP);
       const monoreRoot = entry.monoreRoot;
       conflictsGroup.set(
-        entryTurn !== undefined || monoreRoot === undefined
+        monoreRoot === undefined
           ? []
           : conflicts.map(
               (conflict) =>
@@ -1242,12 +1205,10 @@ class ChangesView {
       for (const { id, kind } of GROUPS) {
         const group = provider.group(id);
         const changes =
-          entryTurn === undefined && entry.shown?.kind === kind
-            ? withoutConflicts(entry.shown.changes, conflicts)
-            : [];
+          entry.shown?.kind === kind ? withoutConflicts(entry.shown.changes, conflicts) : [];
         group.set(changes.map((change) => new ChangeResource(group, change, open)));
       }
-      // The badge counts what is left to commit, under a turn too.
+      // The badge counts what is left to commit.
       provider.changed(entry.shown?.kind === "working-tree" ? entry.shown.changes.length : 0);
     }
     const previous = this.decorated;
@@ -1272,7 +1233,6 @@ class ChangesView {
         : {
             project: threadProjectIcon(thread),
             group: groupLabel(narrowed?.shown?.kind),
-            turn: turn?.turnCount ?? null,
             threadTitle: thread.title,
             branch: thread.branch,
           },
@@ -1339,23 +1299,22 @@ class ChangesView {
   }
 
   /**
-   * The checkout's message box and its action button: hidden under a turn,
-   * which is history, else the box with its branch in the placeholder, and
+   * The checkout's message box and its action button: the box with its
+   * branch in the placeholder, and
    * the button (`syncAction`): Commit, with Commit & Push beside it, while the
    * working tree has changes, else Sync with its counts, else Publish Branch,
    * else Commit disabled; while an action runs, its step.
    */
-  private syncActions(entry: Entry, turnShown: boolean): void {
+  private syncActions(entry: Entry): void {
     this.publishSummary(entry);
     const registered = entry.registered;
     if (registered === undefined) return;
     const { repository, provider } = registered;
-    if (repository.input.visible === turnShown) repository.input.visible = !turnShown;
     const branch = this.branchOf(entry);
     const monore = entry.sync?.monore ?? null;
     const placeholder = monore === null ? commitPlaceholder(branch) : MONORE_PLACEHOLDER;
     if (repository.input.placeholder !== placeholder) repository.input.placeholder = placeholder;
-    const button = turnShown ? undefined : this.actionButton(entry, branch);
+    const button = this.actionButton(entry, branch);
     if (JSON.stringify(button) !== JSON.stringify(provider.actionButton.get()))
       provider.actionButton.set(button, undefined);
     const kept = this.keptLine(entry);
@@ -1530,7 +1489,7 @@ class ChangesView {
     if (entry.running !== undefined) return;
     const progressed = (next: CommitProgress) => {
       entry.running = next;
-      this.syncActions(entry, entry.registered?.provider.rendered?.turn !== undefined);
+      this.syncActions(entry);
     };
     progressed(actionStarted(label));
     try {
@@ -1539,7 +1498,7 @@ class ChangesView {
       );
     } finally {
       entry.running = undefined;
-      this.syncActions(entry, entry.registered?.provider.rendered?.turn !== undefined);
+      this.syncActions(entry);
     }
     if (this.entries.get(entry.key) === entry) await this.refresh(entry, true, true);
   }
@@ -1881,24 +1840,10 @@ class ChangesView {
   /**
    * The Source Control view narrowed to `thread`, selected first unless the
    * selection holds it (a Star's thread, under its Star), or to the
-   * selection's thread; with `turn` its turn's files, else its
-   * checkout's; and the change of `path` open when the view has it, the
-   * turn's first.
+   * selection's thread.
    */
-  async show(
-    thread: ThreadSelection | null,
-    path: string | null,
-    turn: TurnCheckpoints | null,
-  ): Promise<void> {
-    const target = thread ?? this.selection;
+  async show(thread: ThreadSelection | null): Promise<void> {
     this.filtered = true;
-    if (target !== null) {
-      this.forgetTurn(target);
-      const checkoutRoot =
-        threadStore.thread(target.environmentId, target.threadId)?.checkoutRoot ?? null;
-      if (turn !== null && checkoutRoot !== null)
-        this.rememberTurn(target, loadTurn(target, checkoutRoot, turn));
-    }
     if (thread !== null) {
       // A Star's thread is held by the Star's selection, whose lead tab selecting it again would show.
       if (!holdsThread(thread.environmentId, thread.threadId))
@@ -1907,22 +1852,11 @@ class ChangesView {
       this.selection = thread;
     }
     await this.reveal();
-    if (path === null || target === null) return;
-    const turnChange = (await this.turns.get(turnKey(target)))?.changes.find(
-      (change) => change.path === path,
-    );
-    if (turnChange !== undefined) return this.open(turnChange, false);
-    const entry = this.entryOf(threadStore.thread(target.environmentId, target.threadId));
-    await entry?.reads.loading;
-    const change = entry?.shown?.changes.find((candidate) => candidate.path === path);
-    if (change !== undefined) await this.open(change, false);
   }
 
-  /** Every checkout's changes, the filter and the turns dropped: the card's clear mark, and the left panel's tab. */
+  /** Every checkout's changes, the filter dropped: the card's clear mark, and the left panel's tab. */
   async showAll(): Promise<void> {
     this.filtered = false;
-    this.turns.clear();
-    this.loadedTurns.clear();
     await this.reveal();
   }
 
@@ -1934,32 +1868,13 @@ class ChangesView {
     if (shown) this.refreshScope(false);
   }
 
-  private rememberTurn(selection: ThreadSelection, loading: Promise<Turn>): void {
-    const key = turnKey(selection);
-    this.turns.set(key, loading);
-    void loading.then((turn) => {
-      if (this.turns.get(key) !== loading) return;
-      this.loadedTurns.set(key, turn);
-      this.render();
-    });
-  }
-
-  private forgetTurn(selection: ThreadSelection): void {
-    this.turns.delete(turnKey(selection));
-    this.loadedTurns.delete(turnKey(selection));
-  }
-
   /** VS Code's diff editor on the change's two sides. */
   async open(change: Change, preserveFocus: boolean): Promise<void> {
     const { original, modified } = sides(change);
-    const group =
-      change.sourceKind === "turn"
-        ? `Turn ${this.shownTurn()?.turnCount ?? ""}`.trim()
-        : groupLabel(change.sourceKind);
     await this.services.editors.openEditor({
       original: { resource: original },
       modified: { resource: modified },
-      label: `${change.path.split("/").at(-1)} (${group})`,
+      label: `${change.path.split("/").at(-1)} (${groupLabel(change.sourceKind)})`,
       options: { pinned: false, preserveFocus },
     });
   }
@@ -1993,15 +1908,10 @@ class ChangesView {
       change.path,
     ]);
     let loading = this.contents.get(key);
-    if (loading === undefined && change.sourceKind === "turn") {
-      loading = turnContents(uri.authority, change);
-      this.contents.set(key, loading);
-    }
     if (loading === undefined) {
-      const sourceKind = change.sourceKind === "turn" ? "working-tree" : change.sourceKind;
       loading = changesServer(uri.authority).diffFileContents({
         cwd: change.cwd,
-        sourceKind,
+        sourceKind: change.sourceKind,
         changeType: change.changeType,
         baseRef: change.baseRef,
         headRef: change.headRef,
@@ -2031,7 +1941,6 @@ class ChangesView {
         thread === undefined
           ? null
           : { environmentId: thread.environmentId, threadId: thread.id, root: thread.checkoutRoot },
-      turn: this.shownTurn()?.turnCount ?? null,
       visible: this.visible,
       checkouts: [...this.entries.values()].map((entry) => ({
         environmentId: entry.checkout.environmentId,
@@ -2144,97 +2053,10 @@ async function limited<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-/** A turn the changes view shows for a thread: its number, the checkout it was read under, and its files. */
-interface Turn {
-  readonly turnCount: number;
-  readonly root: string;
-  readonly changes: ReadonlyArray<Change>;
-}
-
 /** The selection's thread: the selected thread, or the selected Star's current conversation; null for a draft, a sleeping Star or the Explorer workspace. */
 function selectionThread(): ThreadSelection | null {
   const target = selectionTarget();
   return target !== undefined && "threadId" in target ? target : null;
-}
-
-function turnKey(selection: ThreadSelection): string {
-  return `${selection.environmentId}\n${selection.threadId}`;
-}
-
-/**
- * A turn's files as changes: the card's files with their counts, with how
- * each changed from the server's patch of the turn (upstream's turn diff,
- * whitespace kept, as the card counts it); a file the patch misses, or every
- * file when the patch fails, counts as modified.
- */
-async function loadTurn(
-  selection: ThreadSelection,
-  root: string,
-  turn: TurnCheckpoints,
-): Promise<Turn> {
-  const [patch, repository] = await Promise.all([
-    changesServer(selection.environmentId)
-      .turnDiff({
-        threadId: ThreadId.make(selection.threadId),
-        fromTurnCount: turn.turnCount - 1,
-        toTurnCount: turn.turnCount,
-        ignoreWhitespace: false,
-      })
-      .then(
-        (result) => result.diff,
-        () => "",
-      ),
-    repositoryRoot(selection.environmentId, root),
-  ]);
-  const parsed = new Map(patchFiles(patch).map((file) => [file.path, file]));
-  const changes = turn.files.map((stat): Change => {
-    const file = parsed.get(stat.path);
-    return {
-      environmentId: selection.environmentId,
-      cwd: root,
-      repositoryRoot: repository,
-      sourceKind: "turn",
-      baseRef: turn.fromRef,
-      headRef: turn.toRef,
-      path: stat.path,
-      previousPath: file?.previousPath ?? null,
-      changeType: file?.changeType ?? "change",
-      additions: stat.additions,
-      deletions: stat.deletions,
-    };
-  });
-  return { turnCount: turn.turnCount, root, changes };
-}
-
-/**
- * A turn's change's two sides, each its file in one of the turn's
- * checkpoints, which are commits under refs of the repository: the server's
- * file contents RPC reads a working-tree change's old side at its base ref,
- * and a deletion's new side not at all, so a deletion based on a checkpoint
- * reads that checkpoint's file alone.
- */
-async function turnContents(
-  environmentId: string,
-  change: Change,
-): Promise<{ readonly oldContents: string; readonly newContents: string }> {
-  const read = async (ref: string | null, path: string) => {
-    if (ref === null) return "";
-    const contents = await changesServer(environmentId).diffFileContents({
-      cwd: change.cwd,
-      sourceKind: "working-tree",
-      changeType: "deleted",
-      baseRef: ref,
-      headRef: null,
-      oldPath: path,
-      newPath: path,
-    });
-    return contents.oldContents;
-  };
-  const [oldContents, newContents] = await Promise.all([
-    change.changeType === "new" ? "" : read(change.baseRef, change.previousPath ?? change.path),
-    change.changeType === "deleted" ? "" : read(change.headRef, change.path),
-  ]);
-  return { oldContents, newContents };
 }
 
 /**
@@ -2359,17 +2181,11 @@ export async function runCheckoutButton(
 
 /**
  * Opens the Source Control view narrowed to `thread`, selecting it first if
- * another is selected (the selected thread's when null), with `turn` as its
- * turn's group when given, and the change of `path`, relative to the
- * thread's checkout, open when the view lists it: the thread's bar's Source
- * Control, the thread view's "Open diff" and the changed files card's files.
+ * another is selected (the selected thread's when null): the thread's
+ * Changes shelf, and where the thread view would open its diff.
  */
-async function showChanges(
-  thread: ThreadSelection | null,
-  path: string | null,
-  turn: TurnCheckpoints | null = null,
-): Promise<void> {
-  await (await started)?.show(thread, path, turn);
+async function showChanges(thread: ThreadSelection | null): Promise<void> {
+  await (await started)?.show(thread);
 }
 
 /** What the changes view shows and why, for the console's `pult.changes()`. */
@@ -2379,7 +2195,7 @@ export async function changesState() {
 
 /**
  * The changes view, started once the workbench's services are up, with
- * `pult-shell.showChanges <environmentId|null> <threadId|null> <path|null> [turn]`,
+ * `pult-shell.showChanges <environmentId|null> <threadId|null>`,
  * "Pult: Show Thread Changes" (`pult-shell.showThreadChanges`, the selected
  * thread's), "Pult: Show All Changes" (`pult-shell.showAllChanges`, also the
  * card's clear mark and, in VS Code mode, the left panel's Source Control tab), "Pult: Refresh
@@ -2399,13 +2215,11 @@ export function registerChanges(): void {
   );
   CommandsRegistry.registerCommand(
     "pult-shell.showChanges",
-    (_accessor, environmentId: unknown, threadId: unknown, path: unknown, turn: unknown) =>
+    (_accessor, environmentId: unknown, threadId: unknown) =>
       showChanges(
         typeof environmentId === "string" && typeof threadId === "string"
           ? { environmentId, threadId }
           : null,
-        typeof path === "string" ? path : null,
-        isTurnCheckpoints(turn) ? turn : null,
       ),
   );
   // In place of "No source control providers registered.": a checkout without changes has none.
@@ -2430,7 +2244,7 @@ export function registerChanges(): void {
       }
 
       async run(): Promise<void> {
-        await showChanges(null, null);
+        await showChanges(null);
       }
     },
   );
@@ -2563,18 +2377,5 @@ export function registerChanges(): void {
         (await started)?.refreshScope(true);
       }
     },
-  );
-}
-
-function isTurnCheckpoints(value: unknown): value is TurnCheckpoints {
-  if (typeof value !== "object" || value === null) return false;
-  const { turnCount, fromRef, toRef, files } = value as Partial<
-    Record<keyof TurnCheckpoints, unknown>
-  >;
-  return (
-    typeof turnCount === "number" &&
-    typeof fromRef === "string" &&
-    typeof toRef === "string" &&
-    Array.isArray(files)
   );
 }

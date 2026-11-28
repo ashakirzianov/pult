@@ -11,10 +11,8 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
-import { selectThreadDiffPanelSelection, useDiffPanelStore } from "~/diffPanelStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { threadViewHost } from "./host.ts";
-import { turnCheckpoints } from "./turnCheckpoints.ts";
 
 /**
  * The thread upstream last showed in a thread's panel, a side chat or a
@@ -64,17 +62,7 @@ export function routeRightPanel(): void {
     openFileFindsNames: true,
     open: (ref, kind) => {
       if (kind !== "diff") return open(ref, kind);
-      // The view selects the turn and its file in the diff store before opening the surface.
-      const selection = selectThreadDiffPanelSelection(
-        useDiffPanelStore.getState().byThreadKey,
-        ref,
-      );
-      threadViewHost().openChanges(
-        ref.environmentId,
-        ref.threadId,
-        selection.kind === "turn" ? selection.filePath : null,
-        selection.kind === "turn" ? turnCheckpoints(ref, selection.turnId) : null,
-      );
+      threadViewHost().openChanges(ref.environmentId, ref.threadId);
     },
     openThread: (ref, threadId) => {
       shownIn = {

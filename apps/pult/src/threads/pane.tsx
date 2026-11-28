@@ -123,9 +123,9 @@ export function threadView() {
           if (miss !== undefined && !showsMiss) (await getService(INotificationService)).warn(miss);
           return miss;
         }),
-      // The changes view (`src/changes/`): the Source Control view over the thread's project, with a turn's group when the view named one.
-      openChanges: (environmentId, threadId, path, turn) =>
-        run("pult-shell.showChanges", environmentId, threadId, path, turn),
+      // The changes view (`src/changes/`): the Source Control view narrowed to the thread's checkout.
+      openChanges: (environmentId, threadId) =>
+        run("pult-shell.showChanges", environmentId, threadId),
       // The preview browsers are the shell's tabs (`src/preview/`).
       openPreview: (environmentId, threadId, tabId, options) =>
         previewTabs.openPreview(environmentId, threadId, tabId, options),

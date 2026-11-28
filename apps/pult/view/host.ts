@@ -10,8 +10,7 @@ import type { ShellConnectionServices } from "./connectionRuntime.ts";
  * its right panel goes instead (`rightPanel.ts`): a file, as a path relative
  * to the thread's checkout (its worktree, else its project's root) or an
  * absolute host path, with a line to reveal, or a citation's lines to select, which the shell looks up across
- * the environment's checkouts when the thread's lacks it; the thread's changes, with a file's path when one was named and a
- * turn's checkpoints when the view named a turn; and
+ * the environment's checkouts when the thread's lacks it; the thread's changes; and
  * what the view knows of its lineage's activity; and the preview browsers
  * the view would float or show in its panel, as tabs (`preview.ts`). Each names its
  * environment, as a pane mounts the view on one (`ThreadViewMounts`). It
@@ -41,13 +40,8 @@ export interface ThreadViewHost {
     endLine: number | null,
     showsMiss: boolean,
   ) => Promise<string | undefined>;
-  /** The thread's changes, a turn's when the view named one whose checkpoints it knows. */
-  readonly openChanges: (
-    environmentId: string,
-    threadId: string,
-    path: string | null,
-    turn: TurnCheckpoints | null,
-  ) => void;
+  /** The thread's changes. */
+  readonly openChanges: (environmentId: string, threadId: string) => void;
   /**
    * A preview session's tab (`pult/decisions`, `preview-tabs`), mounting
    * `ThreadViewMounts.mountPreview`: opened if the thread has none for the
@@ -218,22 +212,6 @@ export interface DetailsCardsValue {
   subscribeModelPickers(listener: () => void): () => void;
   /** Hands the shell the shown thread's rows its view reads, null when it no longer shows them. */
   setViewRows(rows: DetailsViewRows | null): void;
-}
-
-/**
- * A turn's diff, as `turnCheckpoints.ts` reads it from the thread's
- * projection: its number, the checkpoint refs before and after it, and its
- * files with their line counts.
- */
-export interface TurnCheckpoints {
-  readonly turnCount: number;
-  readonly fromRef: string;
-  readonly toRef: string;
-  readonly files: ReadonlyArray<{
-    readonly path: string;
-    readonly additions: number;
-    readonly deletions: number;
-  }>;
 }
 
 let current: ThreadViewHost | undefined;

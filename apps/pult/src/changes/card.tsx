@@ -8,10 +8,8 @@ export interface ChangesCardState {
   readonly project: ProjectIconSource;
   /** What the view shows of the checkout, its one group's label: "Working Tree" or "Changes". */
   readonly group: string;
-  /** The turn the view shows instead, by its number. */
-  readonly turn: number | null;
   readonly threadTitle: string;
-  /** The thread's branch, shown under its title while no turn is; null for a thread with none. */
+  /** The thread's branch, shown under its title; null for a thread with none. */
   readonly branch: string | null;
 }
 
@@ -36,7 +34,7 @@ export function setChangesCard(next: ChangesCardState | undefined): void {
 /**
  * Source Control's filter while the changes view shows one thread's
  * checkout, as the Explorer tab's is: the project's icon, its name and what
- * the view shows of the checkout ("pult / Working Tree", "pult / Turn 5"),
+ * the view shows of the checkout ("pult / Working Tree"),
  * then the thread's title and its branch; its clear mark is "Pult: Show All
  * Changes".
  */
@@ -49,14 +47,10 @@ function ChangesCard() {
       icon={
         <img className="pult-card-icon" src={projectIconUri(card.project).toString(true)} alt="" />
       }
-      top={`${card.project.name} / ${card.turn === null ? card.group : `Turn ${card.turn}`}`}
+      top={`${card.project.name} / ${card.group}`}
       title={card.threadTitle}
-      {...(card.branch === null || card.turn !== null
-        ? {}
-        : { detail: { codicon: "git-branch", text: card.branch } })}
-      tooltip={
-        card.turn === null ? "Only this thread's checkout" : `Only turn ${card.turn}'s changes`
-      }
+      {...(card.branch === null ? {} : { detail: { codicon: "git-branch", text: card.branch } })}
+      tooltip="Only this thread's checkout"
       clearTitle="Clear the filter: show every checkout's changes"
       onClear={() => runCommand("pult-shell.showAllChanges")}
     />
