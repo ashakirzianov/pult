@@ -798,13 +798,9 @@ const make = Effect.gen(function* () {
           ? input.workspaceStrategy.worktreePath
           : null;
       // Pult: a monore root's worktree is a copy, on main with no branch to name
-      // (`pult/decisions`, `monore-copies`), unless the project gets a task folder.
+      // (`pult/decisions`, `monore-copies`).
       const copiesRoot =
-        input.workspaceStrategy.type === "worktree" &&
-        (yield* isMonoreRoot(project.workspaceRoot)) &&
-        (yield* taskFolders
-          .plan({ projectId: project.id, repositories: input.workspaceStrategy.repositories })
-          .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))) === null;
+        input.workspaceStrategy.type === "worktree" && (yield* isMonoreRoot(project.workspaceRoot));
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
       const branchName =
         !copiesRoot &&
@@ -1071,7 +1067,8 @@ const make = Effect.gen(function* () {
       }
 
       if (
-        !copiesRoot &&
+        // A task folder's repositories are git's, so its branch is still named.
+        (!copiesRoot || createdTaskFolder !== null) &&
         reused === undefined &&
         worktreePath !== null &&
         branch !== null &&
