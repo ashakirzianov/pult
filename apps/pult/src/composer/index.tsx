@@ -27,7 +27,7 @@ import { detailsCards } from "../details/cards.ts";
 import { connection } from "../connection/connection.ts";
 import { allowNativeTextMenu } from "../nativeTextMenu.ts";
 import { BarTip } from "../threads/barEntries.tsx";
-import { isShellTab, threadView } from "../threads/pane.tsx";
+import { draftPromoted, isShellTab, threadView } from "../threads/pane.tsx";
 import { starStore } from "../stars/model.ts";
 import { starComposerOptions } from "../stars/tab.tsx";
 import {
@@ -227,7 +227,12 @@ export async function startComposerStrip(): Promise<void> {
     void threadView().then(
       (mounts) => {
         if (current.disposed) return;
-        const view = mounts.mountComposer(host, target, options);
+        const promoted = (environmentId: string, threadId: string) => {
+          // A tagged draft, a Star's or a reply's, is no draft selection's.
+          if (target.kind === "draft" && target.tags === undefined)
+            draftPromoted(target, { environmentId, threadId });
+        };
+        const view = mounts.mountComposer(host, target, promoted, options);
         const removeClose = addCloseEntry(view.bar);
         current.view = {
           bar: view.bar,

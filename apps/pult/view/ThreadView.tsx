@@ -916,15 +916,17 @@ export function mountDraftView(
  * The composer alone of a thread or a project's draft, the same draft the
  * pane's view shows, for the strip under a file (`src/composer/`): the view
  * mounted again with its turns hidden (`shell.css`), leaving the page-wide
- * shortcuts and paste to the pane's. A draft's promotion is the pane's to
- * tell the shell.
+ * shortcuts and paste to the pane's. A draft's promotion is named to
+ * `onPromoted` as `mountDraftView`'s is: under a file no pane may hold the
+ * draft's view.
  */
 export function mountComposerView(
   element: HTMLElement,
   target: ViewTarget,
+  onPromoted: (environmentId: string, threadId: string) => void,
   options: MountOptions = {},
 ): MountedView {
-  return mountView(element, target, () => {}, true, options);
+  return mountView(element, target, onPromoted, true, options);
 }
 
 export type { ViewTarget };

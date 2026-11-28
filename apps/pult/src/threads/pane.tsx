@@ -62,11 +62,16 @@ type PromotionListener = (
 
 const promotionListeners = new Set<PromotionListener>();
 
-/** Called when a project's draft, mounted in a pane, has become a thread on the server; `selection.ts` follows it. */
+/** Called when a project's draft, mounted in a pane or the composer strip, has become a thread on the server; `selection.ts` follows it. */
 export function onDidPromoteDraft(listener: PromotionListener): () => void {
   promotionListeners.add(listener);
   return () => promotionListeners.delete(listener);
 }
+
+/** Tells `onDidPromoteDraft`'s listeners, as the view mounted for the draft names its thread. */
+export const draftPromoted: PromotionListener = (draft, thread) => {
+  for (const listener of promotionListeners) listener(draft, thread);
+};
 
 /** Where the view's preview browsers go: the shell's preview tabs (`src/preview/tabs.ts`), which hand them over at boot. */
 let previewTabs: Pick<ThreadViewHost, "openPreview" | "closeStalePreviews"> = {
@@ -337,7 +342,7 @@ class ThreadPane extends SimpleEditorPane {
     const promoted = (environmentId: string, threadId: string) => {
       if (this.shown !== shown || target.kind !== "draft") return;
       shown.promotedTo = { environmentId, threadId };
-      for (const listener of promotionListeners) listener(target, shown.promotedTo);
+      draftPromoted(target, shown.promotedTo);
     };
     this.root.render(
       <ThreadContent target={target} generation={this.generation} onPromoted={promoted} />,
