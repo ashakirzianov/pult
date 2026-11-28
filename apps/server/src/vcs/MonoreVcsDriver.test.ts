@@ -147,6 +147,23 @@ describe.skipIf(skipped)(suite, () => {
           pr: null,
           monoreTip: "signed-out",
         });
+
+        // A graft's conflict, resolved to the incoming side, still lists its edits.
+        monore(scratch, "--server", harness.address, "checkout", "/test/repo", "from");
+        monore(scratch, "--server", harness.address, "checkout", "/test/repo", "onto");
+        const from = NodePath.join(scratch, "from");
+        const onto = NodePath.join(scratch, "onto");
+        NodeFS.writeFileSync(NodePath.join(from, "f.txt"), "incoming\n");
+        const incoming = committed(monore(from, "commit", "-m", "incoming"));
+        NodeFS.writeFileSync(NodePath.join(onto, "f.txt"), "own\n");
+        monore(onto, "commit", "-m", "own");
+        assert.throws(() => monore(onto, "graft", incoming));
+        monore(onto, "resolve", "--theirs", "f.txt");
+        const resolved = yield* workflow.localStatus({ cwd: onto });
+        assert.deepEqual(resolved.monore?.conflicts, [{ path: "f.txt", markers: false }]);
+        assert.deepEqual(resolved.workingTree.files, [
+          { path: "f.txt", insertions: 1, deletions: 1 },
+        ]);
       }),
     );
 

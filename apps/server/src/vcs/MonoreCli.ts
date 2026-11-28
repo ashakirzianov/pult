@@ -41,7 +41,8 @@ export const MonoreStatus = Schema.Struct({
           path: Schema.String,
           reason: Schema.Literals(["markers", "binary", "edit-delete", "file-folder"]),
           markers: Schema.Boolean,
-          side: Schema.NullOr(Schema.Literals(["mine", "main"])),
+          /** `theirs` in a graft's or an uptake's conflict, `main` in a land's. */
+          side: Schema.NullOr(Schema.Literals(["mine", "main", "theirs"])),
           unresolved: Schema.Boolean,
         }),
       ),
