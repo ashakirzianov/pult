@@ -111,6 +111,8 @@ const layerLaunches = Layer.effect(
             })),
             Effect.orDie,
           ),
+      // Pult: the launch handler asks it of a launch that names no workspace.
+      copiesMonoreRoot: () => Effect.succeed(false),
     } as unknown as ThreadLaunch.ThreadLaunchService["Service"]);
   }),
 );
