@@ -604,6 +604,36 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("ships the root LICENSE in every platform's resources", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const license = path.resolve(import.meta.dirname, "../LICENSE");
+      for (const [platform, target] of [
+        ["mac", "dmg"],
+        ["linux", "AppImage"],
+        ["win", "nsis"],
+      ] as const) {
+        const config = yield* createBuildConfig(
+          platform,
+          target,
+          "1.2.3",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        const resources = config.extraResources as Array<{ from: string; to: string }>;
+        assert.deepEqual(
+          resources.filter(({ to }) => to === "LICENSE"),
+          [{ from: license, to: "LICENSE" }],
+        );
+      }
+      // electron-builder only warns when a resource's source is missing.
+      assert.isTrue(yield* fs.exists(license));
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>
