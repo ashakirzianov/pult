@@ -3,6 +3,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import {
+  brandText,
   type DesktopBrand,
   type DesktopBrandOverride,
   T3CODE_DESKTOP_BRAND,
@@ -33,3 +34,17 @@ export async function loadDesktopBrand(
 ): Promise<DesktopBrand> {
   return { ...T3CODE_DESKTOP_BRAND, ...(await loadDesktopBrandOverride(env)) };
 }
+
+/** An `Info.plist`'s entries, each permission text (`NS…UsageDescription`) under the brand's name. */
+export const brandUsageDescriptions = (
+  brand: DesktopBrand,
+  info: Readonly<Record<string, unknown>>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(info).map(([key, value]) => [
+      key,
+      key.endsWith("UsageDescription") && typeof value === "string"
+        ? brandText(value, brand)
+        : value,
+    ]),
+  );

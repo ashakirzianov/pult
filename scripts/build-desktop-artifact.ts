@@ -59,7 +59,7 @@ import * as Stream from "effect/Stream";
 import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { loadDesktopBrand } from "./lib/desktop-brand.ts";
+import { brandUsageDescriptions, loadDesktopBrand } from "./lib/desktop-brand.ts";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
 // T3 Code's unless `T3CODE_DESKTOP_BRAND` names another brand (apps/desktop/src/app/DesktopBrand.ts).
@@ -2914,7 +2914,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
-      extendInfo: {
+      extendInfo: brandUsageDescriptions(desktopBrand, {
         // macOS 26 offers Messages/Mail codes in every text field unless opted out.
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
         NSLocalNetworkUsageDescription:
@@ -2945,7 +2945,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             LSItemContentTypes: ["public.html", "public.xhtml"],
           },
         ],
-      },
+      }),
       protocols: [
         {
           name: desktopBrand.baseName.production,
@@ -4053,6 +4053,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     license: "MIT",
     homepage: "https://t3.codes",
     author: "T3 Tools",
+    ...desktopBrand.packageMetadata,
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,

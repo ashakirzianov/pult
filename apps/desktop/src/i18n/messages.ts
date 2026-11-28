@@ -32,9 +32,14 @@ let requestedLocale = DEFAULT_LOCALE;
 
 /**
  * Resolves a `msg()` string in the active UI language at call time. Variables are strings so
- * ICU never reformats a number (a PID of 12345 would print "12,345").
+ * ICU never reformats a number (a PID of 12345 would print "12,345"). Pult: `rename` puts the
+ * brand's name in the text once its translation is found, before its variables are.
  */
-export function m(message: string, variables: Readonly<Record<string, string>> = {}): string {
+export function m(
+  message: string,
+  variables: Readonly<Record<string, string>> = {},
+  rename: (text: string) => string = (text) => text,
+): string {
   const decoded = decodeOptions(message);
   const source = typeof decoded?.$_source === "string" ? decoded.$_source : message;
   const options = typeof decoded?.$_source === "string" ? decoded : variables;
@@ -44,8 +49,12 @@ export function m(message: string, variables: Readonly<Record<string, string>> =
       : activeCatalog[hashMessage(source, { ...options, $format: "ICU" })];
   // Untranslated text is English, so it takes English plural rules.
   return target === undefined
-    ? gtFallback(source, { ...options, $locale: DEFAULT_LOCALE })
-    : gtFallback(target, { ...options, $locale: activeLocale, $_fallback: source });
+    ? gtFallback(rename(source), { ...options, $locale: DEFAULT_LOCALE })
+    : gtFallback(rename(target), {
+        ...options,
+        $locale: activeLocale,
+        $_fallback: rename(source),
+      });
 }
 
 /** Runs `listener` after each switch to a different UI language. */

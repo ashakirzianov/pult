@@ -14,6 +14,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { brandLastMention, desktopBrand } from "../app/DesktopBrand.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 
@@ -43,7 +44,7 @@ function resolveUpdatePolicy(document: ManagedPolicyDocument | undefined): Updat
     mode: updates.mode,
     feedUrl: updates.feedUrl,
     allowNightly: updates.allowNightly ?? true,
-    message: managedUpdatesMessage(document.organization),
+    message: brandLastMention(managedUpdatesMessage(document.organization)),
   };
 }
 
@@ -76,7 +77,7 @@ const make = Effect.gen(function* () {
             mode: "off",
             feedUrl: undefined,
             allowNightly: false,
-            message: `Updates are off because T3 Code cannot use the managed policy at ${error.path}. Contact your administrator.`,
+            message: `Updates are off because ${desktopBrand.baseName.production} cannot use the managed policy at ${error.path}. Contact your administrator.`,
           }),
         ),
     }),

@@ -65,9 +65,19 @@ export interface DesktopBrand {
   /**
    * What the About panel calls the compiled bundles' version when the packaged
    * app carries a version of its own (the artifact script's `--app-version`):
-   * "T3 Code" in "Version 0.0.1 (T3 Code 0.1.7, <commit>)". `null` shows the commit alone.
+   * "fork of T3 Code" in "Version 0.0.1 (fork of T3 Code 0.1.7, <commit>)". `null` shows the
+   * commit alone.
    */
   readonly bundleVersionName: string | null;
+  /**
+   * The packaged `package.json`'s description, homepage and author, who the bundle's
+   * copyright names; `null` keeps the artifact script's.
+   */
+  readonly packageMetadata: {
+    readonly description: string;
+    readonly homepage: string;
+    readonly author: string;
+  } | null;
   /**
    * The releases page startup recovery opens, and what precedes a version in
    * a release's tag: a version's page is `<page>/tag/<tagPrefix><version>`.
@@ -118,6 +128,7 @@ export const T3CODE_DESKTOP_BRAND: DesktopBrand = {
   productName: null,
   packageName: "t3code",
   bundleVersionName: null,
+  packageMetadata: null,
   releases: { page: "https://github.com/pingdotgg/t3code/releases", tagPrefix: "v" },
 };
 
@@ -163,6 +174,20 @@ export function brandAboutVersion(
   if (brand.bundleVersionName === null || bundleVersion === null || bundleVersion === appVersion)
     return commitHash;
   return `${brand.bundleVersionName} ${bundleVersion}, ${commitHash}`;
+}
+
+/** A text of upstream's that names only this app, under the brand's name. */
+export function brandText(text: string, brand: DesktopBrand = desktopBrand): string {
+  return text.replaceAll(T3CODE_DESKTOP_BRAND.baseName.production, brand.baseName.production);
+}
+
+/**
+ * A text of upstream's whose last "T3 Code" is this app, under the brand's
+ * name, the ones before it being other apps and servers.
+ */
+export function brandLastMention(text: string, brand: DesktopBrand = desktopBrand): string {
+  const start = text.lastIndexOf(T3CODE_DESKTOP_BRAND.baseName.production);
+  return start === -1 ? text : text.slice(0, start) + brandText(text.slice(start), brand);
 }
 
 /** The page of the brand's release of `version`. */

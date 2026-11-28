@@ -76,6 +76,7 @@ import {
   releasePackageFiles,
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { vi } from "vite-plus/test";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
 const encodeModuleUrl = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
@@ -650,6 +651,35 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           }
         }
       }
+    }),
+  );
+
+  it.effect("puts a brand's name in every permission text, and changes nothing beside them", () =>
+    Effect.gen(function* () {
+      // The script reads its brand as it loads.
+      vi.stubEnv("T3CODE_DESKTOP_BRAND", "apps/pult/desktop/src/brand.ts");
+      vi.resetModules();
+      const pult = yield* Effect.promise(() => import("./build-desktop-artifact.ts")).pipe(
+        Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+      );
+      const extendInfo = (create: typeof createBuildConfig) =>
+        create("mac", "dmg", "0.1.0", false, false, undefined, undefined).pipe(
+          Effect.map(
+            (config) => (config.mac as { extendInfo: Record<string, unknown> }).extendInfo,
+          ),
+        );
+      const upstreams = yield* extendInfo(createBuildConfig);
+      const ours = yield* extendInfo(pult.createBuildConfig);
+      assert.deepEqual(
+        ours,
+        Object.fromEntries(
+          Object.entries(upstreams).map(([key, value]) => [
+            key,
+            key.endsWith("UsageDescription") ? String(value).replaceAll("T3 Code", "Pult") : value,
+          ]),
+        ),
+      );
+      assert.notInclude(JSON.stringify(ours), "T3");
     }),
   );
 

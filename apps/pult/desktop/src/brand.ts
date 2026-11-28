@@ -73,8 +73,16 @@ const brand: DesktopBrandOverride = {
   productName: APP_BASE_NAME,
   packageName: "pult",
   // Pult.app's version is its own line, its server and bundles upstream's
-  // (`pult/decisions`, `release-stream`): About reads "Version 0.0.1 (T3 Code 0.1.7, <commit>)".
-  bundleVersionName: "T3 Code",
+  // (`pult/decisions`, `release-stream`): About reads
+  // "Version 0.0.1 (unofficial fork of T3 Code 0.1.7, <commit>)".
+  bundleVersionName: "unofficial fork of T3 Code",
+  // The author is no person, and the bundle's copyright reads "Copyright © <year> Pult".
+  packageMetadata: {
+    description:
+      "Pult is a desktop app for coding agents. It is an unofficial fork of T3 Code, not affiliated with, endorsed by, or maintained by T3 Tools, Inc.",
+    homepage: `https://github.com/${UPDATE_FEED_REPOSITORY}`,
+    author: APP_BASE_NAME,
+  },
   // Startup recovery's Reinstall and releases buttons open Pult's releases, tagged
   // `pult-v<version>` (`.github/workflows/pult-release.yml`), never upstream's.
   releases: {
