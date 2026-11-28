@@ -83,6 +83,7 @@ const brand: DesktopBrandOverride = {
     homepage: `https://github.com/${UPDATE_FEED_REPOSITORY}`,
     author: APP_BASE_NAME,
   },
+  dmgBackground: "apps/pult/assets/pult/dmg-background.svg",
   // Startup recovery's Reinstall and releases buttons open Pult's releases, tagged
   // `pult-v<version>` (`.github/workflows/pult-release.yml`), never upstream's.
   releases: {

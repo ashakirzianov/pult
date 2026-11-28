@@ -70,6 +70,7 @@ import {
   WSL_RUNTIME_ARCHIVE_HASH_NAME,
   WSL_RUNTIME_ARCHIVE_NAME,
   wslRuntimeArchiveStem,
+  stageBrandDmgBackground,
 } from "./build-desktop-artifact.ts";
 import {
   ReleasePackageManifestError,
@@ -684,14 +685,37 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  // The script reads its brand as it loads.
+  const importUnderPultsBrand = Effect.promise(() => {
+    vi.stubEnv("T3CODE_DESKTOP_BRAND", "apps/pult/desktop/src/brand.ts");
+    vi.resetModules();
+    return import("./build-desktop-artifact.ts");
+  }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
+
+  it.effect("stages a brand's dmg background with none of T3 Code's beside it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const resources = path.join(import.meta.dirname, "../apps/desktop/resources");
+      const stage = yield* fs.makeTempDirectoryScoped();
+      const dmg = path.join(stage, "dmg");
+      yield* fs.copy(path.join(resources, "dmg"), dmg);
+      const upstreams = yield* fs.readDirectory(dmg);
+      yield* stageBrandDmgBackground(stage, "latest");
+      assert.deepEqual(yield* fs.readDirectory(dmg), upstreams);
+
+      const pult = yield* importUnderPultsBrand;
+      yield* pult.stageBrandDmgBackground(stage, "latest");
+      assert.deepEqual(yield* fs.readDirectory(dmg), ["dmg-background-latest.svg"]);
+      const art = yield* fs.readFileString(path.join(dmg, "dmg-background-latest.svg"));
+      assert.include(art, "Drag Pult into Applications.");
+      assert.notInclude(art, "T3");
+    }),
+  );
+
   it.effect("puts a brand's name in every permission text, and changes nothing beside them", () =>
     Effect.gen(function* () {
-      // The script reads its brand as it loads.
-      vi.stubEnv("T3CODE_DESKTOP_BRAND", "apps/pult/desktop/src/brand.ts");
-      vi.resetModules();
-      const pult = yield* Effect.promise(() => import("./build-desktop-artifact.ts")).pipe(
-        Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
-      );
+      const pult = yield* importUnderPultsBrand;
       const extendInfo = (create: typeof createBuildConfig) =>
         create("mac", "dmg", "0.1.0", false, false, undefined, undefined).pipe(
           Effect.map(

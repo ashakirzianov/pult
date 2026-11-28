@@ -2601,6 +2601,23 @@ const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function
   yield* generateMacIconSet(sourcePng, iconIcnsPath, tmpRoot, path, verbose);
 });
 
+/** A brand's dmg background in place of T3 Code's, which the app would pack with its resources. */
+export const stageBrandDmgBackground = Effect.fn("stageBrandDmgBackground")(function* (
+  stageResourcesDir: string,
+  channel: "latest" | "nightly",
+) {
+  if (desktopBrand.dmgBackground === null) return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dmgDir = path.join(stageResourcesDir, "dmg");
+  yield* fs.remove(dmgDir, { recursive: true });
+  yield* fs.makeDirectory(dmgDir);
+  yield* fs.copyFile(
+    path.join(yield* RepoRoot, desktopBrand.dmgBackground),
+    path.join(dmgDir, `dmg-background-${channel}.svg`),
+  );
+});
+
 export const stageDesktopDmgBackground = Effect.fn("stageDesktopDmgBackground")(function* (
   stageResourcesDir: string,
   channel: "latest" | "nightly",
@@ -3903,6 +3920,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* Effect.log("[desktop-artifact] Staging release app...");
   yield* fs.copy(distDirs.desktopDist, path.join(stageAppDir, "apps/desktop/dist-electron"));
   yield* fs.copy(distDirs.desktopResources, stageResourcesDir);
+  yield* stageBrandDmgBackground(stageResourcesDir, resolveDesktopUpdateChannel(appVersion));
   if (options.platform === "linux") {
     const extensionDir = path.join(stageAppDir, "apps/desktop/gnome-extension");
     yield* fs.makeDirectory(extensionDir, { recursive: true });

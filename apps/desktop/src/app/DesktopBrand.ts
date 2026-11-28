@@ -79,6 +79,11 @@ export interface DesktopBrand {
     readonly author: string;
   } | null;
   /**
+   * The dmg window's background, an SVG of 640 by 432 relative to the repository's root;
+   * `null` is the desktop's own (`resources/dmg`), one for each channel.
+   */
+  readonly dmgBackground: string | null;
+  /**
    * The releases page startup recovery opens, and what precedes a version in
    * a release's tag: a version's page is `<page>/tag/<tagPrefix><version>`.
    */
@@ -129,6 +134,7 @@ export const T3CODE_DESKTOP_BRAND: DesktopBrand = {
   packageName: "t3code",
   bundleVersionName: null,
   packageMetadata: null,
+  dmgBackground: null,
   releases: { page: "https://github.com/pingdotgg/t3code/releases", tagPrefix: "v" },
 };
 
