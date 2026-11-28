@@ -70,6 +70,7 @@ One builder, in a copy of its own (Rules), with no edits and nothing to land; on
    - Keep the list of conflicts and how each was resolved, for the commit's body.
 3. **Ours and theirs:**
    - Our root `AGENTS.md` stays ours: `monore resolve AGENTS.md --mine` if it conflicted, or `monore show <head> AGENTS.md > AGENTS.md` if it merged clean.
+   - Our root `README.md` stays ours the same way, with nothing of upstream's README.
    - `git -C <git_clone> show <uptake.commit>:AGENTS.md > docs/upstream/AGENTS.md`, with the hash written out: in zsh, a variable followed by `:A` is a path modifier, so `$U:AGENTS.md` fails and empties the file (`${U}:AGENTS.md` is safe).
    - Then `vp i`; a lockfile it changes goes with the merge.
    - `vp run typecheck` in `apps/pult`, `apps/web`, `apps/server` and `plugins/pult`, each judged by its exit code. It can cut off its output; for every error in `apps/server`, run `effect-tsgo tsrs --noEmit --pretty false` there.
