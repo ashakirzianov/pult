@@ -797,8 +797,13 @@ const make = Effect.gen(function* () {
         input.workspaceStrategy.type === "existing_worktree"
           ? input.workspaceStrategy.worktreePath
           : null;
+      // Pult: a monore root's worktree is a copy, on main with no branch to name
+      // (`pult/decisions`, `monore-copies`).
+      const copiesRoot =
+        input.workspaceStrategy.type === "worktree" && (yield* isMonoreRoot(project.workspaceRoot));
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
       const branchName =
+        !copiesRoot &&
         reused === undefined &&
         initialMessage !== undefined &&
         (input.workspaceStrategy.type === "worktree" || worktreePath !== null) &&
@@ -833,7 +838,6 @@ const make = Effect.gen(function* () {
         // Pult: a copy's base is no commit of git's, so it is the copy's to take or refuse as it was
         // handed out, a delegated child's included (`pult/decisions`, `monore-copy-contract`); the
         // setup card names the copy's line.
-        const copiesRoot = yield* isMonoreRoot(project.workspaceRoot);
         if (copiesRoot) {
           yield* setupTracker.update(threadId, (snapshot) => ({ ...snapshot, baseRef: "main" }));
         }
@@ -1063,6 +1067,8 @@ const make = Effect.gen(function* () {
       }
 
       if (
+        // A task folder's repositories are git's, so its branch is still named.
+        (!copiesRoot || createdTaskFolder !== null) &&
         reused === undefined &&
         worktreePath !== null &&
         branch !== null &&

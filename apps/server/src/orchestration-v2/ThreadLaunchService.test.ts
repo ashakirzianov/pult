@@ -4364,6 +4364,8 @@ it.effect("launches a monore project's copy on main and refuses another line or 
       workspaceRoot: root,
       isGitRepository: () => Effect.succeed(false),
       canCopy: () => Effect.succeed(true),
+      createWorktree: () =>
+        Effect.succeed({ worktree: { path: "/repo-worktrees/copy", refName: "main" } }),
       fetchWorktreeBaseCommit: () => Effect.succeed(null),
       git: {
         repositoryRoot: () => Effect.succeed(null),
@@ -4424,6 +4426,9 @@ it.effect("launches a monore project's copy on main and refuses another line or 
       });
       const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       assert.equal((yield* tracker.get(child.threadId))?.baseRef, "main");
+      // A copy has no branch to name, so neither launch asks the model for one.
+      assert.equal(harness.generateBranchName.mock.calls.length, 0);
+      assert.equal(harness.renameBranch.mock.calls.length, 0);
     }).pipe(Effect.provide(harness.layer));
     assert.deepEqual(yield* copies(harness.layer), [true, false]);
     // The whole tree is not copied, so its threads and schedules stay in the root.
