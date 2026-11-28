@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
@@ -419,6 +420,7 @@ describe("with the real event sink", () => {
   const layerSink = EventSink.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(EventStore.layer, ProjectionStore.layer).pipe(
+        Layer.provide(NodeCrypto.layerDigest),
         Layer.provideMerge(SqlitePersistence.layerMemory),
       ),
     ),

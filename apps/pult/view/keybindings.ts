@@ -27,9 +27,10 @@ function isViewKey(event: Upstream.ShortcutEventLike): boolean {
   const target = event.target ?? document.activeElement;
   if (!(target instanceof Element) || target.closest(VIEW_ELEMENTS) === null) return false;
   const code = event.code ?? `Key${event.key.toUpperCase()}`;
-  // Cmd+Alt+B, upstream's right panel toggle, is Pult: Show and Hide Details (`src/details/`).
+  // Cmd+Alt+B, upstream's right panel toggle, is Pult: Show and Hide Details (`src/details/`);
+  // Cmd+Alt+E would open that panel maximized, with no control here to restore it.
   const mod = event.metaKey || event.ctrlKey;
-  if (mod && event.altKey && !event.shiftKey && code === "KeyB") return false;
+  if (mod && event.altKey && !event.shiftKey && (code === "KeyB" || code === "KeyE")) return false;
   if (!mod || !event.shiftKey || event.altKey) return true;
   if (!WORKBENCH_CHORDS.has(code)) return true;
   // An open project list keeps Cmd+Shift+P, which pins its highlighted project.

@@ -244,6 +244,7 @@ export const makeVcsDriver = Effect.gen(function* () {
       captureCheckpoint: noCheckpoints,
       captureHeadCheckpoint: noCheckpoints,
       hasCheckpointRef: noCheckpoints,
+      copyCheckpointRef: noCheckpoints,
       restoreCheckpoint: noCheckpoints,
       diffCheckpoints: noCheckpoints,
       listAuthoredPaths: noCheckpoints,

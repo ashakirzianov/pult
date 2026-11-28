@@ -110,7 +110,7 @@ export default mergeConfig(
           },
         },
       ],
-      // SEA embeds one entry; expose the history worker as a hidden subcommand.
+      // SEA embeds one entry; expose the workers as hidden subcommands.
       // `src/extensionHost.ts` is the stable entry extensions import as `@pult/extension-host`;
       // see docs/internals/plugins.md.
       entry: packBootstrap

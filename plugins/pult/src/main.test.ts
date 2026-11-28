@@ -37,6 +37,7 @@ import * as PreviewManager from "../../../apps/server/src/preview/Manager.ts";
 import * as PortScanner from "../../../apps/server/src/preview/PortScanner.ts";
 import * as ProjectCloneTracker from "../../../apps/server/src/project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../../../apps/server/src/project/ProjectEnrichmentService.ts";
+import * as ProjectSetupScriptRunner from "../../../apps/server/src/project/ProjectSetupScriptRunner.ts";
 import * as ProjectStore from "../../../apps/server/src/orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../../../apps/server/src/provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../../../apps/server/src/provider/ProviderRegistry.ts";
@@ -150,6 +151,7 @@ it.effect("the plugin activates over the production orchestration services", () 
           Layer.mock(PreviewManager.PreviewManager)({}),
           Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
           Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({}),
+          Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
           ProjectStore.layer,
           Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
           Layer.mock(ProviderRegistry.ProviderRegistry)({}),

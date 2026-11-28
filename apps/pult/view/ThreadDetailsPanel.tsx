@@ -26,10 +26,8 @@ import {
 } from "react";
 
 import type { EnvMode, EnvironmentOption } from "~/components/BranchToolbar.logic";
-import type {
-  NewProjectScriptInput,
-  ProjectScriptActionResult,
-} from "~/components/ProjectScriptsControl";
+import type ProjectScriptsControl from "~/components/ProjectScriptsControl";
+import type { ProjectScriptActionResult } from "~/components/ProjectScriptsControl";
 import { useChatCanvas } from "~/components/chat/ChatCanvasContext";
 import type { ThreadDetailsCard } from "~/components/chat/ThreadDetailsCard";
 import type * as Upstream from "~/components/chat/ThreadDetailsPanel";
@@ -41,6 +39,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "~/rightPanelStore";
+import type { TaskListPlan } from "~/session-logic";
 import { DetailsModelPickers } from "./DetailsModelPicker.tsx";
 import { DetailsViewRowsPublisher } from "./DetailsViewRows.tsx";
 import { detailsCardWidth } from "./detailsCardWidth.ts";
@@ -94,13 +93,11 @@ interface ThreadDetailsPanelProps extends Pick<
   onComposerFocusRequest: () => void;
   onOpenChanges?: () => void;
   onRunProjectScript: (script: ProjectScript) => void;
-  onAddProjectScript: (input: NewProjectScriptInput) => Promise<ProjectScriptActionResult>;
-  onUpdateProjectScript: (
-    scriptId: string,
-    input: NewProjectScriptInput,
-  ) => Promise<ProjectScriptActionResult>;
+  onAddProjectScript: ComponentProps<typeof ProjectScriptsControl>["onAddScript"];
+  onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
+  taskList: TaskListPlan | null;
 }
 
 /** Whether A and B are one type: assignability both ways would miss an optional prop added or dropped. */

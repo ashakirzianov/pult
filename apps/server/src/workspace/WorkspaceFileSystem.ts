@@ -499,10 +499,10 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * Workspace-relative paths must stay inside the root, symlinks included. An
-   * absolute or `~/` path reads a host file in place, such as a report an agent
-   * wrote to a temp directory; it gets no root check. A network path does, since
-   * Windows signs in to its host with the user's NTLM credentials.
+   * `filesystem:read` covers the whole OS account, so a workspace-relative path
+   * may follow a link out of the root, and an absolute or `~/` path reads a host
+   * file in place. A network path must stay inside the root, since Windows signs
+   * in to its host with the user's NTLM credentials.
    */
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
     input: ProjectReadFileInput,
@@ -544,7 +544,7 @@ export const make = Effect.gen(function* () {
           () => Effect.succeed(null),
         ),
       );
-      return { relativePath: requestedPath, absolutePath, realTargetPath };
+      return { relativePath: requestedPath, absolutePath, realTargetPath, outsideRoot: false };
     }
 
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
@@ -564,6 +564,7 @@ export const make = Effect.gen(function* () {
         relativePath: target.relativePath,
         absolutePath: target.absolutePath,
         realTargetPath: null,
+        outsideRoot: false,
       };
     }
     const resolved = yield* Effect.tryPromise({
@@ -606,7 +607,9 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     });
-    if (!isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath)) {
+    // A link out of the workspace reads like an absolute path would; writes still refuse it.
+    const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
+    if (outsideRoot && isNetworkPath(resolved.realTargetPath)) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -618,6 +621,7 @@ export const make = Effect.gen(function* () {
       relativePath: target.relativePath,
       absolutePath: target.absolutePath,
       realTargetPath: resolved.exists ? resolved.realTargetPath : null,
+      outsideRoot,
     };
   });
 
@@ -730,6 +734,7 @@ export const make = Effect.gen(function* () {
             truncated,
             // Writing truncated contents back would drop the rest.
             ...(truncated ? {} : { version: fileVersion(stat) }),
+            ...(target.outsideRoot ? { readOnly: true } : {}),
           };
         }),
       (handle) =>
@@ -871,6 +876,15 @@ export const make = Effect.gen(function* () {
           relativePath: input.relativePath,
           resolvedPath: target.absolutePath,
           cause: undefined,
+        });
+      }
+      // A read follows a link out of the root; this describes the link itself.
+      if (target.outsideRoot) {
+        return yield* new WorkspaceFilePathEscapeError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedWorkspaceRoot: yield* realpathWorkspaceRoot(input, target.absolutePath),
+          resolvedPath: target.realTargetPath,
         });
       }
       return yield* describeFollowed(input, { ...target, realTargetPath: target.realTargetPath });

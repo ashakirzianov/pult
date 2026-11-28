@@ -32,7 +32,7 @@ import type {
 import { scheduleLabel } from "~/components/settings/scheduledTasksSettings.logic";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useClientSettings } from "~/hooks/useSettings";
-import { useT3ProjectFileScripts } from "~/hooks/useT3ProjectFileScripts";
+import { useT3ProjectFileState } from "~/hooks/useT3ProjectFileScripts";
 import { m } from "~/i18n/messages";
 import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
 import { useQuietThreadProjection } from "~/state/entities";
@@ -145,7 +145,7 @@ export function DetailsViewRowsPublisher(props: {
 }) {
   const { environmentId, threadId } = props;
   const { detailsCards } = threadViewHost();
-  const fileScripts = useT3ProjectFileScripts(
+  const { scripts: fileScripts } = useT3ProjectFileState(
     environmentId,
     props.scripts === undefined ? null : props.gitCwd,
   );

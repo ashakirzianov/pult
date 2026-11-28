@@ -44,7 +44,9 @@ import { ShellDetailsCardWidth } from "~/components/chat/ShellDetailsCardWidth";
 import { TimelineHeaderSlot } from "~/components/chat/TimelineHeaderSlot";
 import { ShellMessagePresentation } from "~/components/chat/ShellMessagePresentation";
 import { SidebarProvider } from "~/components/ui/sidebar";
+import { SharedTooltipProvider } from "~/components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider, toastManager } from "~/components/ui/toast";
+import { WorktreeLayoutApprovalDialogHost } from "~/components/WorktreeLayoutApprovalDialogHost";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { isRichTextBoldShortcut } from "~/keybindings";
@@ -401,32 +403,35 @@ function makeRoot(mount: Mount, bar: HTMLElement, composerOnly: boolean, arrived
       <BackgroundThreadContext value={composerOnly}>
         <ToastProvider>
           <AnchoredToastProvider>
-            <NavigationFollower />
-            {target.kind !== "draft" || draftModel === undefined ? null : (
-              <DraftModel target={target} source={draftModel} />
-            )}
-            {target.kind !== "thread" || composerOnly ? null : (
-              <ActivityReporter environmentId={target.environmentId} threadId={target.threadId} />
-            )}
-            {target.kind !== "thread" ? null : (
-              <ContextMeter
-                bar={bar}
-                environmentId={target.environmentId}
-                threadId={target.threadId}
-              />
-            )}
-            <ConfirmDialogHost />
-            <CustomSnoozeDialogHost />
-            {/* Keyed: a view moved to a new element with its target unchanged mounts its content again, since a moved scroller forgets where it stood. */}
-            <SidebarProvider key={again} defaultOpen={false}>
-              <DetailsInFile value={composerOnly}>
-                <DetailsTarget value={target.kind === "none" ? null : target}>
-                  <Outlet />
-                </DetailsTarget>
-              </DetailsInFile>
-            </SidebarProvider>
-            {/* Into the element the timeline's header places, which keeps it across the list's own remounts. */}
-            {header === undefined ? null : createPortal(header.content, header.element)}
+            <SharedTooltipProvider>
+              <NavigationFollower />
+              {target.kind !== "draft" || draftModel === undefined ? null : (
+                <DraftModel target={target} source={draftModel} />
+              )}
+              {target.kind !== "thread" || composerOnly ? null : (
+                <ActivityReporter environmentId={target.environmentId} threadId={target.threadId} />
+              )}
+              {target.kind !== "thread" ? null : (
+                <ContextMeter
+                  bar={bar}
+                  environmentId={target.environmentId}
+                  threadId={target.threadId}
+                />
+              )}
+              <ConfirmDialogHost />
+              <WorktreeLayoutApprovalDialogHost />
+              <CustomSnoozeDialogHost />
+              {/* Keyed: a view moved to a new element with its target unchanged mounts its content again, since a moved scroller forgets where it stood. */}
+              <SidebarProvider key={again} defaultOpen={false}>
+                <DetailsInFile value={composerOnly}>
+                  <DetailsTarget value={target.kind === "none" ? null : target}>
+                    <Outlet />
+                  </DetailsTarget>
+                </DetailsInFile>
+              </SidebarProvider>
+              {/* Into the element the timeline's header places, which keeps it across the list's own remounts. */}
+              {header === undefined ? null : createPortal(header.content, header.element)}
+            </SharedTooltipProvider>
           </AnchoredToastProvider>
         </ToastProvider>
       </BackgroundThreadContext>

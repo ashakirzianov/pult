@@ -68,7 +68,8 @@ export function environmentName(
 
 /**
  * What the page's sessions subscribe to of each server's config: the
- * environment's themes, the usage limit hubs and the /usage-limits command.
+ * environment's themes, the usage limit hubs, the /usage-limits command and
+ * the host's pressure, as upstream's view does (`apps/web/src/state/server.ts`).
  * A follow of the config (`src/limits/model.ts`) passes these same options,
  * since a session replays its own subscription only on an equal input and
  * opens a second one on the socket otherwise.
@@ -77,6 +78,7 @@ export const SERVER_CONFIG_OPTIONS = {
   environmentThemes: true,
   usageLimitSources: true,
   usageLimitsCommand: true,
+  hostPressure: true,
 } as const;
 
 /** An environment the page connects to after a reload, with its bearer, in the workbench's secret storage. */
