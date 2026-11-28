@@ -830,6 +830,13 @@ const make = Effect.gen(function* () {
         const requestedBaseRef = input.workspaceStrategy.baseRef;
         let startRef = requestedBaseRef;
         let baseRefName = requestedBaseRef;
+        // Pult: a copy's base is no commit of git's, so it is the copy's to take or refuse as it was
+        // handed out, a delegated child's included (`pult/decisions`, `monore-copy-contract`); the
+        // setup card names the copy's line.
+        const copiesRoot = yield* isMonoreRoot(project.workspaceRoot);
+        if (copiesRoot) {
+          yield* setupTracker.update(threadId, (snapshot) => ({ ...snapshot, baseRef: "main" }));
+        }
         const remote =
           input.workspaceStrategy.startFromOrigin === true && projectIsRepository
             ? yield* git
@@ -860,6 +867,7 @@ const make = Effect.gen(function* () {
         // `:/text` bases are commit searches, not refs; `hasCommit` treats the appended
         // `^{commit}` as part of the pattern (same guard as checkWorktreeBase).
         const recordedBaseResolves =
+          copiesRoot ||
           !projectIsRepository ||
           fetchedBase ||
           startRef.startsWith(":") ||

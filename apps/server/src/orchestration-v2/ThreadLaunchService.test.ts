@@ -4406,6 +4406,24 @@ it.effect("launches a monore project's copy on main and refuses another line or 
       const projection = yield* preparationSettled(launched.threadId);
       assert.equal(projection.runs[0]?.workspacePreparation?.type, "worktree");
       assert.deepInclude(harness.createWorktree.mock.calls[0]?.[0], { cwd: root, refName: "main" });
+      // A delegated child's base, its parent's head, is no commit of git's and starts the copy as
+      // the server handed it out; its setup card says main.
+      const delegatedBase = `sha256:${"a".repeat(64)}#0123456789abcdef`;
+      const child = yield* launches.launch(
+        launchInput({
+          command: "launch:monore:child",
+          thread: "thread:launch:monore:child",
+          message: "Build the unit",
+          workspace: { type: "worktree", baseRef: delegatedBase, startFromOrigin: false },
+        }),
+      );
+      yield* preparationSettled(child.threadId);
+      assert.deepInclude(harness.createWorktree.mock.calls[1]?.[0], {
+        cwd: root,
+        refName: delegatedBase,
+      });
+      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      assert.equal((yield* tracker.get(child.threadId))?.baseRef, "main");
     }).pipe(Effect.provide(harness.layer));
     assert.deepEqual(yield* copies(harness.layer), [true, false]);
     // The whole tree is not copied, so its threads and schedules stay in the root.
