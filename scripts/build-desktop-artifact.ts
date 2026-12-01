@@ -2610,7 +2610,7 @@ export const stageBrandDmgBackground = Effect.fn("stageBrandDmgBackground")(func
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dmgDir = path.join(stageResourcesDir, "dmg");
-  yield* fs.remove(dmgDir, { recursive: true });
+  yield* fs.remove(dmgDir, { recursive: true, force: true });
   yield* fs.makeDirectory(dmgDir);
   yield* fs.copyFile(
     path.join(yield* RepoRoot, desktopBrand.dmgBackground),

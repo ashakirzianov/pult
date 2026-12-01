@@ -34,6 +34,8 @@
 /apps/marketing/src/assets/icon-nightly.webp
 /apps/marketing/src/assets/icon.webp
 /apps/marketing/src/assets/social-card.webp
+/apps/desktop/resources/dmg/dmg-background-latest.svg
+/apps/desktop/resources/dmg/dmg-background-nightly.svg
 # Pult's icons at upstream's paths, tracked.
 /apps/web/public/apple-touch-icon.png
 /apps/web/public/favicon-16x16.png

@@ -727,15 +727,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const resources = path.join(import.meta.dirname, "../apps/desktop/resources");
       const stage = yield* fs.makeTempDirectoryScoped();
       const dmg = path.join(stage, "dmg");
-      yield* fs.copy(path.join(resources, "dmg"), dmg);
-      const upstreams = yield* fs.readDirectory(dmg);
       yield* stageBrandDmgBackground(stage, "latest");
-      assert.deepEqual(yield* fs.readDirectory(dmg), upstreams);
+      assert.isFalse(yield* fs.exists(dmg));
 
+      // First with no folder, as our tree has none, then with T3 Code's art in it.
       const pult = yield* importUnderPultsBrand;
+      yield* pult.stageBrandDmgBackground(stage, "latest");
+      yield* fs.writeFileString(path.join(dmg, "dmg-background-nightly.svg"), "T3");
+      yield* stageBrandDmgBackground(stage, "latest");
+      assert.isTrue(yield* fs.exists(path.join(dmg, "dmg-background-nightly.svg")));
       yield* pult.stageBrandDmgBackground(stage, "latest");
       assert.deepEqual(yield* fs.readDirectory(dmg), ["dmg-background-latest.svg"]);
       const art = yield* fs.readFileString(path.join(dmg, "dmg-background-latest.svg"));
