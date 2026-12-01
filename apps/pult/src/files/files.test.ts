@@ -902,6 +902,17 @@ NodeTest.describe("WorkspaceFiles on a server with the fork's features", () => {
       { path: `${ROOT}/src/a.ts`, kind: "changed" },
       { path: `${ROOT}/src/new.ts`, kind: "created" },
     ]);
+
+    // A server with versions keeps no synthesized mtimes, which each deletion would scan.
+    await files.writeFile(`${ROOT}/src/a.ts`, text("export const a = 2;\n"), SAVE);
+    watcher.listener.changed({
+      changes: Array.from({ length: 1_000 }, (_, index) => ({
+        path: `cache/${index}`,
+        kind: "deleted" as const,
+      })),
+      truncated: false,
+    });
+    NodeAssert.equal(files["mtimes"].size, 0);
   });
 
   NodeTest.it(

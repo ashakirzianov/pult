@@ -197,6 +197,9 @@ export class WorkspaceFiles implements Disposable {
   private readonly overwritable = new Map<string, string | undefined>();
   /** Each file's contents as last read or written, digested, to tell a changed file on a stock server. */
   private readonly digests = new Map<string, string>();
+  /** Whether the server has versions, as its features were last read. */
+  private fileVersions = false;
+  /** The mtimes synthesized for a stock server's stats; on a server with versions none is added, since none is read. */
   private readonly mtimes = new Map<string, number>();
   private readonly readOnly = new Map<string, ReadOnlyReason>();
   private readonly ignored = new Set<string>();
@@ -214,7 +217,7 @@ export class WorkspaceFiles implements Disposable {
 
   async stat(path: string): Promise<Stat> {
     const target = this.target(path);
-    const features = await this.server.features();
+    const features = await this.features();
     let readonly = this.editable(path) === undefined || this.readOnly.has(path);
     // A file that turned read-only reads 1 ms newer, so its open editor re-reads it and takes that.
     const nudge = this.readOnly.has(path) ? 1 : 0;
@@ -317,7 +320,7 @@ export class WorkspaceFiles implements Disposable {
         `${baseName(path)} is not UTF-8 text. The server takes a file's contents as text, so Pult refuses to write it rather than corrupt it.`,
       );
     }
-    const features = await this.server.features();
+    const features = await this.features();
     const reason = this.readOnly.get(path);
     // Taken before the existence check, whose stat would replace it.
     const expected = this.overwritable.has(path)
@@ -412,7 +415,7 @@ export class WorkspaceFiles implements Disposable {
     if (relativeTo(from, to) !== undefined) {
       throw new FilesError("NoPermissions", `Pult cannot copy ${baseName(from)} into itself.`);
     }
-    const features = await this.server.features();
+    const features = await this.features();
     if (!features.entryMutations) throw new FilesError("NoPermissions", MUTATIONS_UNSUPPORTED);
     if (!options.overwrite && (await this.exists(to))) throw new FilesError("FileExists", to);
     const source = this.target(from);
@@ -459,7 +462,7 @@ export class WorkspaceFiles implements Disposable {
 
   private async refreshOpen(open: ReadonlyArray<string>): Promise<void> {
     if (open.length === 0) return;
-    const features = await this.server.features().catch(() => undefined);
+    const features = await this.features().catch(() => undefined);
     if (features === undefined) return;
     if (features.fileVersions) {
       this.host.changed(open.map((path) => ({ path, kind: "changed" })));
@@ -481,7 +484,7 @@ export class WorkspaceFiles implements Disposable {
    * becomes ready; a folder found gone is not watched again.
    */
   async syncWatches(): Promise<void> {
-    const features = await this.server.features().catch(() => undefined);
+    const features = await this.features().catch(() => undefined);
     if (features === undefined) return;
     const roots = new Set(features.watchEntries ? this.host.roots() : []);
     for (const [root, watch] of this.watches) {
@@ -616,8 +619,14 @@ export class WorkspaceFiles implements Disposable {
     return folder;
   }
 
+  private async features(): Promise<Features> {
+    const features = await this.server.features();
+    this.fileVersions = features.fileVersions;
+    return features;
+  }
+
   private async requireMutations(): Promise<void> {
-    if (!(await this.server.features()).entryMutations) {
+    if (!(await this.features()).entryMutations) {
       throw new FilesError("NoPermissions", MUTATIONS_UNSUPPORTED);
     }
   }
@@ -727,7 +736,7 @@ export class WorkspaceFiles implements Disposable {
 
   /** A file's bytes over the asset route, which serves any file by a path relative to its root, or by its absolute path. */
   private async readAsset(path: string, target: Target, unavailable: string): Promise<Uint8Array> {
-    const features = await this.server.features();
+    const features = await this.features();
     if (!features.fileAssets) throw new FilesError("Unavailable", unavailable);
     return this.server.readAsset(target.cwd, target.relativePath).catch(failed(path));
   }
@@ -821,6 +830,7 @@ export class WorkspaceFiles implements Disposable {
   }
 
   private bump(path: string): void {
+    if (this.fileVersions) return;
     this.clock += 1;
     this.mtimes.set(path, this.clock);
   }
@@ -841,6 +851,7 @@ export class WorkspaceFiles implements Disposable {
     for (const map of known) {
       for (const key of map.keys()) if (relativeTo(path, key) !== undefined) map.delete(key);
     }
+    if (this.fileVersions) return;
     for (const key of this.mtimes.keys()) {
       if (key !== path && relativeTo(path, key) !== undefined) this.bump(key);
     }
