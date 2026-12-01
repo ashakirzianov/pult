@@ -2,11 +2,12 @@ import "vite-plus/test/config";
 import * as NodeOS from "node:os";
 
 import { defaultInclude, defineConfig } from "vite-plus";
-import { Rolldown } from "vite-plus/pack";
+import { type PackUserConfig, Rolldown } from "vite-plus/pack";
 
-import { loadDesktopBrandOverride } from "../../scripts/lib/desktop-brand.ts";
+import { loadDesktopBrand, loadDesktopBrandOverride } from "../../scripts/lib/desktop-brand.ts";
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
+import { loadUpstreamText, upstreamTextPlugin } from "../../scripts/lib/upstream-text.ts";
 
 const repoEnv = loadRepoEnv();
 const desktopBrandOverride = await loadDesktopBrandOverride();
@@ -29,6 +30,17 @@ const publicConfigDefine = {
   ),
   __T3CODE_DESKTOP_BRAND__: JSON.stringify(desktopBrandOverride),
 };
+
+// Pult: a branded build renames upstream's text; `T3CODE_DESKTOP_DEV`'s, which launches Electron, keeps it.
+const upstreamText = shouldLaunchElectronAfterPack
+  ? null
+  : await loadUpstreamText(await loadDesktopBrand());
+const withUpstreamText = (entries: ReadonlyArray<PackUserConfig>): PackUserConfig[] =>
+  entries.map((entry) =>
+    upstreamText === null
+      ? entry
+      : { ...entry, plugins: [upstreamTextPlugin(upstreamText), entry.plugins] },
+  );
 
 const PAGE_WORLD_MODULE = /[\\/]src[\\/]preview[\\/]PageWorld\.ts$/;
 
@@ -90,7 +102,7 @@ export default defineConfig({
       },
     },
   },
-  pack: [
+  pack: withUpstreamText([
     {
       format: "cjs",
       outDir: "dist-electron",
@@ -184,7 +196,7 @@ export default defineConfig({
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/mac-permission-preload.ts"],
     },
-  ],
+  ]),
   test: {
     // The Windows lane runs workspace suites concurrently; filesystem-heavy
     // desktop integration tests can exceed Vitest's 5 second default there.

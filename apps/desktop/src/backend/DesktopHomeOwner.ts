@@ -9,7 +9,6 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
-import { brandLastMention } from "../app/DesktopBrand.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { m } from "../i18n/messages.ts";
 import { BACKEND_QUIT_STOP_TIMEOUT } from "./DesktopBackendManager.ts";
@@ -99,8 +98,6 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
         msg(
           "Another T3 Code server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
-        {},
-        brandLastMention,
       ),
     onSome: (owner) => {
       const variables = {
@@ -115,14 +112,12 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
                 "The T3 Code background service is using this T3 home (PID {pid}, port {port}, version {version}). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
               ),
               variables,
-              brandLastMention,
             )
           : m(
               msg(
                 "The T3 Code background service is using this T3 home (PID {pid}, port {port}). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
               ),
               variables,
-              brandLastMention,
             );
       }
       return owner.serverVersion
@@ -131,14 +126,12 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
               "Another T3 Code server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID {pid}, port {port}, version {version}). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
             ),
             variables,
-            brandLastMention,
           )
         : m(
             msg(
               "Another T3 Code server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID {pid}, port {port}). If a T3 Code app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen T3 Code. You can also set a separate T3CODE_HOME and pair with the running server.",
             ),
             variables,
-            brandLastMention,
           );
     },
   });

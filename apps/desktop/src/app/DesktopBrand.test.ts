@@ -4,7 +4,6 @@ import {
   brandAboutVersion,
   brandClientLabel,
   brandDisabledFeatures,
-  brandLastMention,
   brandReleaseUrl,
   brandServerEnvironment,
   brandText,
@@ -42,14 +41,11 @@ describe("DesktopBrand", () => {
   it("names the app in upstream's text after the brand", () => {
     const text = "Another T3 Code server is running. Reopen T3 Code.";
     expect(brandText(text)).toBe(text);
-    expect(brandLastMention(text)).toBe(text);
     const brand = {
       ...T3CODE_DESKTOP_BRAND,
       baseName: { production: "Fork", development: "Fork Host" },
     };
     expect(brandText(text, brand)).toBe("Another Fork server is running. Reopen Fork.");
-    expect(brandLastMention(text, brand)).toBe("Another T3 Code server is running. Reopen Fork.");
-    expect(brandLastMention("Reopen it.", brand)).toBe("Reopen it.");
   });
 
   it("leaves the server's environment alone under T3 Code's brand", () => {

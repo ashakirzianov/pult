@@ -96,6 +96,12 @@ export interface DesktopBrand {
   readonly releases: { readonly page: string; readonly tagPrefix: string };
   /** The brand of the server the build bundles (`packages/shared/src/serverBrand.ts`); `null` is T3 Code's. */
   readonly server: ServerBrandOverride | null;
+  /**
+   * Renames upstream's text as it is built (`scripts/lib/upstream-text.ts`): "T3 Code" to
+   * `baseName.production` and "T3 Connect" to `connectName`, except the texts that `kept`, a module
+   * relative to the repository's root, exports. Without it the text is upstream's.
+   */
+  readonly upstreamText?: { readonly connectName: string; readonly kept: string };
 }
 
 export type DesktopBrandOverride = Partial<DesktopBrand>;
@@ -195,15 +201,6 @@ export function brandAboutVersion(
 /** A text of upstream's that names only this app, under the brand's name. */
 export function brandText(text: string, brand: DesktopBrand = desktopBrand): string {
   return text.replaceAll(T3CODE_DESKTOP_BRAND.baseName.production, brand.baseName.production);
-}
-
-/**
- * A text of upstream's whose last "T3 Code" is this app, under the brand's
- * name, the ones before it being other apps and servers.
- */
-export function brandLastMention(text: string, brand: DesktopBrand = desktopBrand): string {
-  const start = text.lastIndexOf(T3CODE_DESKTOP_BRAND.baseName.production);
-  return start === -1 ? text : text.slice(0, start) + brandText(text.slice(start), brand);
 }
 
 /** The page of the brand's release of `version`. */

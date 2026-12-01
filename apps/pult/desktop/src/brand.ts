@@ -110,6 +110,11 @@ const brand: DesktopBrandOverride = {
     analytics: null,
     t3Repository: false,
   },
+  // Pult offers no T3 Connect, so its name is neutral (`upstream-text-renamed-at-build`).
+  upstreamText: {
+    connectName: "Hosted Connect",
+    kept: "apps/pult/desktop/src/keptTexts.ts",
+  },
 };
 
 export default brand;
