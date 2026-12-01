@@ -17,14 +17,26 @@ export function resolveHostedAppChannelLabel(channel: string | null | undefined)
   return normalized === "nightly" ? "Nightly" : normalized === "latest" ? "Latest" : null;
 }
 
-/** Stage label of a web build. vite.config.ts stamps it into index.html's title too. */
+/** Pult: what the web build takes from its brand (`apps/desktop/src/app/DesktopBrand.ts`). */
+export interface WebBrand {
+  readonly baseName: string;
+  readonly productionStageLabel: boolean;
+}
+
+/**
+ * Stage label of a web build. vite.config.ts stamps it into index.html's title too.
+ * Pult: a brand without a production label is on "Latest", which a name leaves out.
+ */
 export function resolveWebAppStageLabel(input: {
   readonly hostedAppChannel: string | null | undefined;
   readonly development: boolean;
+  readonly productionStageLabel: boolean;
 }): string {
+  const productionLabel = input.productionStageLabel ? "Beta" : "Latest";
   return (
+    resolveHostedAppChannelLabel(input.hostedAppChannel) ??
     // oxlint-disable-next-line t3code/no-untranslated-copy -- release channel name, part of the product name
-    resolveHostedAppChannelLabel(input.hostedAppChannel) ?? (input.development ? "Dev" : "Beta")
+    (input.development ? "Dev" : productionLabel)
   );
 }
 

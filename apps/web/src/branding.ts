@@ -3,6 +3,7 @@ import {
   formatAppDisplayName,
   resolveHostedAppChannelLabel,
   resolveWebAppStageLabel,
+  type WebBrand,
 } from "./branding.logic";
 
 function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
@@ -13,18 +14,26 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
   return window.desktopBridge?.getAppBranding() ?? null;
 }
 
+// Pult: the build's brand, from vite.config.ts. Pult's own page builds this module without one.
+declare const __T3CODE_WEB_BRAND__: WebBrand | undefined;
+const webBrand: WebBrand =
+  typeof __T3CODE_WEB_BRAND__ === "undefined"
+    ? { baseName: "T3 Code", productionStageLabel: true }
+    : __T3CODE_WEB_BRAND__;
+
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
 const hostedAppChannel = import.meta.env.VITE_HOSTED_APP_CHANNEL?.trim().toLowerCase();
 
 export const HOSTED_APP_CHANNEL =
   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
 export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
-export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? "T3 Code";
+export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? webBrand.baseName;
 export const APP_STAGE_LABEL =
   injectedDesktopAppBranding?.stageLabel ??
   resolveWebAppStageLabel({
     hostedAppChannel: HOSTED_APP_CHANNEL,
     development: import.meta.env.DEV,
+    productionStageLabel: webBrand.productionStageLabel,
   });
 export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??

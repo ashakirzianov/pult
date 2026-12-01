@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Build configs run before an Effect runtime exists.
+import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -13,15 +15,24 @@ import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
+import { brandText } from "../desktop/src/app/DesktopBrand";
+import { loadDesktopBrand } from "../../scripts/lib/desktop-brand";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
-import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
+import { formatAppDisplayName, resolveWebAppStageLabel, type WebBrand } from "./src/branding.logic";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
+
+// Pult: the client the server ships takes the desktop build's brand, T3 Code's by default.
+const brand = await loadDesktopBrand();
+const webBrand: WebBrand = {
+  baseName: brand.baseName.production,
+  productionStageLabel: brand.productionStageLabel,
+};
 
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
 const isSingleOriginDev = process.env.T3CODE_SINGLE_ORIGIN_DEV === "1";
@@ -266,9 +277,24 @@ function bootstrapTitlePlugin(): Plugin {
       const stageLabel = resolveWebAppStageLabel({
         hostedAppChannel: configuredHostedAppChannel,
         development,
+        productionStageLabel: webBrand.productionStageLabel,
       });
-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      const title = formatAppDisplayName({ baseName: webBrand.baseName, stageLabel });
+      return brandText(html, brand).replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+    },
+  };
+}
+
+// Pult: a branded build's manifest replaces the one Vite copies from public/.
+function brandManifestPlugin(): Plugin {
+  const fileName = "manifest.webmanifest";
+  return {
+    name: "t3code:brand-manifest",
+    apply: "build",
+    generateBundle() {
+      const text = NodeFS.readFileSync(`${import.meta.dirname}/public/${fileName}`, "utf8");
+      const source = brandText(text, brand);
+      if (source !== text) this.emitFile({ type: "asset", fileName, source });
     },
   };
 }
@@ -301,6 +327,7 @@ export default defineConfig(({ command }) => {
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),
+      brandManifestPlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
       builtDev
@@ -335,6 +362,7 @@ export default defineConfig(({ command }) => {
       ],
     },
     define: {
+      __T3CODE_WEB_BRAND__: JSON.stringify(webBrand),
       "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),
       // Override .env URLs with empty values in single-origin dev so clients use window.location.origin.
       "import.meta.env.VITE_HTTP_URL": JSON.stringify(configuredHttpUrl ?? ""),
