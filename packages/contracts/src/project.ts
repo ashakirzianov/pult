@@ -576,7 +576,8 @@ export type ProjectStatEntryInput = typeof ProjectStatEntryInput.Type;
 
 /**
  * What a path resolves to. `other` covers FIFOs, sockets and devices, and a
- * symlink the server does not follow.
+ * symlink the server does not follow: one that dangles, loops, or leaves the
+ * root for a network path or the server's own state.
  */
 export const ProjectStatEntryKind = Schema.Literals(["file", "directory", "other"]);
 export type ProjectStatEntryKind = typeof ProjectStatEntryKind.Type;
@@ -585,7 +586,7 @@ export const ProjectStatEntryResult = Schema.Struct({
   // `""` for the root.
   relativePath: TrimmedString,
   // Kind, size and times describe what a symlink points at; `symlink` says
-  // the path itself is one. A symlink that dangles or leaves the root is
+  // the path itself is one. A symlink the server does not follow is
   // described as itself, with kind `other`.
   kind: ProjectStatEntryKind,
   symlink: Schema.Boolean,
@@ -595,6 +596,8 @@ export const ProjectStatEntryResult = Schema.Struct({
   birthtimeMs: Schema.Number,
   // What writeFile's `expectedVersion` compares against.
   version: ProjectFileVersion,
+  // As in readFile's result.
+  readOnly: Schema.optional(Schema.Boolean),
 });
 export type ProjectStatEntryResult = typeof ProjectStatEntryResult.Type;
 

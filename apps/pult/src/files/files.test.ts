@@ -42,6 +42,8 @@ class FakeServer implements WorkspaceServer {
   readonly ignored = new Set<string>();
   /** Paths that are symlinks, which the server's listing leaves out. */
   readonly symlinks = new Set<string>();
+  /** Where a link takes a path: the server's stat says it is read-only if that is outside the root asked about. */
+  readonly links = new Map<string, string>();
   readonly writes: Array<{ path: string; expectedVersion: string | undefined }> = [];
   /** The roots the server writes against: its projects' and worktrees'. */
   readonly workspaces = new Set<string>();
@@ -120,6 +122,7 @@ class FakeServer implements WorkspaceServer {
       mtimeMs: file?.mtime ?? 0,
       birthtimeMs: 0,
       version: `v${file?.version ?? 0}`,
+      ...(this.links.get(path)?.startsWith(`${cwd}/`) === false ? { readOnly: true } : {}),
     };
   };
 
@@ -634,6 +637,21 @@ NodeTest.describe("WorkspaceFiles copying on a server with the fork's features",
         .code,
       "FileExists",
     );
+
+    // A link out of the project, in the project's own folder and in one that holds both.
+    server.links.set(`${ROOT}/src`, `${HOME}/src`);
+    server.links.set(`${ROOT}/src/a.ts`, `${HOME}/src/a.ts`);
+    for (const root of [ROOT, HOME]) {
+      const refused = await rejection(
+        openWindow(server, [], [root]).files.copy(`${ROOT}/src`, `${ROOT}/linked`, {
+          overwrite: false,
+        }),
+      );
+      NodeAssert.match(refused.message, /outside its project/);
+    }
+    NodeAssert.equal(server.directories.has(`${ROOT}/linked`), false);
+    await files.copy(`${ROOT}/src/a.ts`, `${ROOT}/linked.ts`, { overwrite: false });
+    NodeAssert.equal(server.files.get(`${ROOT}/linked.ts`)?.contents, "export const a = 1;\n");
   });
 });
 
@@ -785,6 +803,12 @@ NodeTest.describe("WorkspaceFiles on a server with the fork's features", () => {
     NodeAssert.partialDeepStrictEqual(stat, { kind: "file", size: 20, readonly: false });
     NodeAssert.equal(stat.mtime, server.files.get(`${ROOT}/src/a.ts`)?.version);
     NodeAssert.equal((await files.stat(ROOT)).kind, "directory");
+    // A link out of the project, in the project's own folder and in one that holds both.
+    server.links.set(`${ROOT}/src/a.ts`, `${HOME}/a.ts`);
+    for (const root of [ROOT, HOME]) {
+      const linked = await openWindow(server, [], [root]).files.stat(`${ROOT}/src/a.ts`);
+      NodeAssert.equal(linked.readonly, true);
+    }
   });
 
   NodeTest.it("creates, moves and deletes entries", async () => {

@@ -226,9 +226,9 @@ export class WorkspaceFileSystem extends Context.Service<
     >;
     /**
      * Describe what a path resolves to, accepting the same paths as `readFile`
-     * and any relative path to the root itself, such as `""`, `.` or `./`. A
-     * symlink that dangles or leaves the root is described as itself. A
-     * missing path fails with `WorkspacePathNotFoundError`.
+     * and any relative path to the root itself, such as `""`, `.` or `./`. It
+     * follows a symlink where `readFile` does, and describes one inside the
+     * root that it does not follow as itself. A missing path fails with `WorkspacePathNotFoundError`.
      */
     readonly statEntry: (
       input: ProjectStatEntryInput,
@@ -808,17 +808,17 @@ export const make = Effect.gen(function* () {
   });
 
   /**
-   * Describes a symlink the server cannot or will not follow, dangling or
-   * pointing outside the root, as itself, so a listing that shows it can stat
-   * it. Anything else fails with `failure`, or as not found when nothing is
-   * there.
+   * Describes a symlink the server cannot or will not follow as itself, so a
+   * listing that shows it can stat it. Anything else fails with `failure`, or
+   * as not found when nothing is there.
    */
   const describeLinkItself = Effect.fn("WorkspaceFileSystem.describeLinkItself")(function* (
     input: ProjectStatEntryInput,
     failure: WorkspaceFilePathEscapeError | WorkspaceFileSystemOperationError,
   ) {
     const requestedPath = input.relativePath.trim();
-    // A relative link's parent must still lie inside the root.
+    // A relative link's parent must still lie inside the root: under a link
+    // out of it, what cannot be followed is not there, as for `readFile`.
     const link = path.isAbsolute(requestedPath)
       ? { relativePath: requestedPath, absolutePath: requestedPath }
       : yield* resolveMutationTarget(input).pipe(
@@ -828,6 +828,7 @@ export const make = Effect.gen(function* () {
               (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT"
                 ? Effect.succeed(null)
                 : Effect.fail(error),
+            WorkspaceFilePathEscapeError: () => Effect.succeed(null),
           }),
         );
     const linkStat =
@@ -888,8 +889,8 @@ export const make = Effect.gen(function* () {
           cause: undefined,
         });
       }
-      // A read follows a link out of the root; this describes the link itself.
-      if (target.outsideRoot) {
+      // A read refuses the server's own state, so a link out of the root is not followed to it.
+      if (target.outsideRoot && (yield* isServerInternalPath(target.realTargetPath))) {
         return yield* new WorkspaceFilePathEscapeError({
           workspaceRoot: input.cwd,
           relativePath: input.relativePath,
@@ -897,13 +898,19 @@ export const make = Effect.gen(function* () {
           resolvedPath: target.realTargetPath,
         });
       }
-      return yield* describeFollowed(input, { ...target, realTargetPath: target.realTargetPath });
+      const entry = yield* describeFollowed(input, {
+        ...target,
+        realTargetPath: target.realTargetPath,
+      });
+      return target.outsideRoot ? { ...entry, readOnly: true } : entry;
     }).pipe(
       Effect.catchTags({
         WorkspaceFilePathEscapeError: (error) => describeLinkItself(input, error),
         WorkspaceFileSystemOperationError: (error) => {
           const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
-          return error.operation === "realpath-target" && (code === "ENOENT" || code === "ELOOP")
+          return (error.operation === "realpath-target" &&
+            (code === "ENOENT" || code === "ELOOP")) ||
+            (error.operation === "realpath-workspace-root" && code === "ENOENT")
             ? describeLinkItself(input, error)
             : Effect.fail(error);
         },

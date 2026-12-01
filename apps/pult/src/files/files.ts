@@ -215,19 +215,21 @@ export class WorkspaceFiles implements Disposable {
   async stat(path: string): Promise<Stat> {
     const target = this.target(path);
     const features = await this.server.features();
-    const readonly = this.editable(path) === undefined || this.readOnly.has(path);
+    let readonly = this.editable(path) === undefined || this.readOnly.has(path);
     // A file that turned read-only reads 1 ms newer, so its open editor re-reads it and takes that.
     const nudge = this.readOnly.has(path) ? 1 : 0;
     if (features.fileVersions) {
       let entry: ProjectStatEntryResult;
       try {
-        entry = await this.server.statEntry({ cwd: target.cwd, relativePath: target.relativePath });
+        entry = await this.statEntry(path);
       } catch (error) {
         const failure = toFilesError(error, path);
         if (failure.code === "FileNotFound") this.overwritable.set(path, undefined);
         else this.overwritable.delete(path);
         throw failure;
       }
+      // A link out of the root, or a path through one.
+      readonly ||= entry.readOnly === true;
       const { mtime, size } =
         entry.kind === "file"
           ? this.report(path, entry, readonly, nudge)
@@ -414,15 +416,17 @@ export class WorkspaceFiles implements Disposable {
     if (!features.entryMutations) throw new FilesError("NoPermissions", MUTATIONS_UNSUPPORTED);
     if (!options.overwrite && (await this.exists(to))) throw new FilesError("FileExists", to);
     const source = this.target(from);
-    const kind = features.fileVersions
-      ? (
-          await this.server
-            .statEntry({ cwd: source.cwd, relativePath: source.relativePath })
-            .catch(failed(from))
-        ).kind
-      : await this.listedKind(from, source.folder);
+    const { kind, readOnly } = features.fileVersions
+      ? await this.statEntry(from).catch(failed(from))
+      : { kind: await this.listedKind(from, source.folder), readOnly: undefined };
     if (kind === "other") {
       throw new FilesError("NoPermissions", `Pult copies only files and folders: ${from}.`);
+    }
+    if (kind === "directory" && readOnly === true) {
+      throw new FilesError(
+        "NoPermissions",
+        `${baseName(from)} lies outside its project, behind a link, so Pult will not copy the whole folder.`,
+      );
     }
     await this.copyEntry(from, to, kind);
     this.host.changed([{ path: to, kind: "created" }]);
@@ -576,6 +580,20 @@ export class WorkspaceFiles implements Disposable {
         path,
       )
     );
+  }
+
+  /**
+   * The server's stat of `path`, asked against the root it is written against,
+   * if any: `readOnly` says a link leads out of the root asked about, and a
+   * folder above the projects may hold what a link leads out of one to.
+   */
+  private async statEntry(path: string): Promise<ProjectStatEntryResult> {
+    const written = this.editable(path);
+    const { cwd, relativePath } =
+      written === undefined
+        ? this.target(path)
+        : { cwd: toHostPath(written.root), relativePath: written.relativePath };
+    return this.server.statEntry({ cwd, relativePath });
   }
 
   /** Writes go only under an editable root, never to a root itself. */

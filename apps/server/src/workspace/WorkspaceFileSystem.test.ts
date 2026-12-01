@@ -751,6 +751,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           kind: "directory",
           symlink: true,
         });
+        expect(result).not.toHaveProperty("readOnly");
       }),
     );
 
@@ -763,6 +764,9 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         const error = yield* workspaceFileSystem
           .statEntry({ cwd, relativePath: "missing.txt" })
           .pipe(Effect.flip);
+        const underGoneRoot = yield* workspaceFileSystem
+          .statEntry({ cwd: path.join(cwd, "gone"), relativePath: "missing.txt" })
+          .pipe(Effect.flip);
 
         expect(error).toBeInstanceOf(WorkspaceFileSystem.WorkspacePathNotFoundError);
         expect(error).toMatchObject({
@@ -770,11 +774,12 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           relativePath: "missing.txt",
           resolvedPath: path.join(cwd, "missing.txt"),
         });
+        expect(underGoneRoot).toBeInstanceOf(WorkspaceFileSystem.WorkspacePathNotFoundError);
       }),
     );
 
     it.effect.skipIf(!symlinksSupported)(
-      "describes a symlink it will not follow as itself, but nothing through it",
+      "describes what a symlink out of the root leads to as read-only, and one it will not follow as itself",
       () =>
         Effect.gen(function* () {
           const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -782,27 +787,47 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           const path = yield* Path.Path;
           const cwd = yield* makeTempDir;
           const outsideDir = yield* makeTempDir;
+          const config = yield* ServerConfig.ServerConfig;
           yield* writeTextFile(outsideDir, "tree/secret.txt", "outside\n");
+          yield* writeTextFile(config.secretsDir, "example.bin", "example\n");
           yield* fileSystem.symlink(outsideDir, path.join(cwd, "ext"));
+          yield* fileSystem.symlink(
+            path.join(outsideDir, "tree/secret.txt"),
+            path.join(cwd, "ext.txt"),
+          );
           yield* fileSystem.symlink(path.join(outsideDir, "gone"), path.join(cwd, "dangling"));
+          yield* fileSystem.symlink(
+            path.join(config.secretsDir, "example.bin"),
+            path.join(cwd, "internal"),
+          );
 
-          const outward = yield* workspaceFileSystem.statEntry({ cwd, relativePath: "ext" });
+          for (const expected of [
+            { relativePath: "ext", kind: "directory", symlink: true },
+            { relativePath: "ext/tree", kind: "directory", symlink: false },
+            { relativePath: "ext/tree/secret.txt", kind: "file", symlink: false, size: 8 },
+            { relativePath: "ext.txt", kind: "file", symlink: true, size: 8 },
+          ]) {
+            expect(
+              yield* workspaceFileSystem.statEntry({ cwd, relativePath: expected.relativePath }),
+            ).toMatchObject({ ...expected, readOnly: true });
+          }
           const dangling = yield* workspaceFileSystem.statEntry({ cwd, relativePath: "dangling" });
-          const through = yield* workspaceFileSystem
-            .statEntry({ cwd, relativePath: "ext/tree" })
-            .pipe(Effect.flip);
+          const internal = yield* workspaceFileSystem.statEntry({ cwd, relativePath: "internal" });
           const underDangling = yield* workspaceFileSystem
             .statEntry({ cwd, relativePath: "dangling/child" })
             .pipe(Effect.flip);
+          const missingThrough = yield* workspaceFileSystem
+            .statEntry({ cwd, relativePath: "ext/missing.txt" })
+            .pipe(Effect.flip);
 
           for (const [entry, relativePath] of [
-            [outward, "ext"],
             [dangling, "dangling"],
+            [internal, "internal"],
           ] as const) {
             expect(entry).toMatchObject({ relativePath, kind: "other", symlink: true });
           }
-          expect(through).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFilePathEscapeError);
           expect(underDangling).toBeInstanceOf(WorkspaceFileSystem.WorkspacePathNotFoundError);
+          expect(missingThrough).toBeInstanceOf(WorkspaceFileSystem.WorkspacePathNotFoundError);
         }),
     );
 
