@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeTest from "node:test";
 
+import { T3CODE_SERVER_BRAND } from "../../../../packages/shared/src/serverBrand.ts";
 import {
   brandReleaseUrl,
   brandText,
@@ -20,6 +21,19 @@ NodeTest.describe("pult: desktop brand", () => {
     NodeAssert.equal(
       brandReleaseUrl("0.0.2", pult),
       "https://github.com/ashakirzianov/pult/releases/tag/pult-v0.0.2",
+    );
+  });
+
+  NodeTest.it("gives the bundled server no name of T3 Code's", () => {
+    NodeAssert.deepEqual(
+      { ...T3CODE_SERVER_BRAND, ...pult.server },
+      {
+        name: "Pult",
+        slug: "pult",
+        homepage: "https://github.com/ashakirzianov/pult",
+        checkpointEmail: "noreply@pult.invalid",
+        stackRebaseEmail: "noreply@pult.invalid",
+      },
     );
   });
 

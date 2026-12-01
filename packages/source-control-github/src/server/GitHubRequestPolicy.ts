@@ -13,6 +13,7 @@ import * as SourceControlRateLimit from "@t3tools/source-control-core/server/Sou
 
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -21,7 +22,7 @@ import * as GitHubQuota from "./GitHubQuota.ts";
 const DEFAULT_TIMEOUT = Duration.seconds(30);
 /** GitHub's secondary limits penalize concurrent bursts. */
 const CONCURRENCY = 8;
-const REQUEST_HEADERS = { "x-github-api-version": "2022-11-28", "user-agent": "t3code" };
+const REQUEST_HEADERS = { "x-github-api-version": "2022-11-28", "user-agent": serverBrand.slug };
 
 /** Pin requests to this host's credential across account switches. Keep it out of RPCs/cache keys. */
 export const PinnedGitHubCredential = Context.Reference<{

@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 
 import * as Credentials from "./TanStackSourceCredentials.ts";
 import * as Hosts from "./tanStackSourceHosts.ts";
@@ -187,7 +188,7 @@ export const make = Effect.gen(function* () {
         HttpClientRequest.bearerToken(Redacted.value(credential.token)),
         HttpClientRequest.setHeaders({
           accept: input.accept ?? "application/json",
-          "user-agent": "t3code",
+          "user-agent": serverBrand.slug,
         }),
       );
       return Effect.gen(function* () {

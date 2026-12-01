@@ -36,6 +36,14 @@ const APP_DEV_LINUX_DESKTOP_ENTRY_NAME = `${APP_DEV_BUNDLE_ID}.desktop`;
 
 export const DESKTOP_OBSERVABILITY_SERVICE_NAME = "pult-desktop";
 
+/**
+ * What Pult's server goes out under beside `APP_BASE_NAME`: its commits' email
+ * (a reserved domain, nobody's), and the prefix of pull requests' branches,
+ * also its user agent.
+ */
+export const SERVER_COMMIT_EMAIL = "noreply@pult.invalid";
+export const SERVER_SLUG = "pult";
+
 /** Where the desktop backend starts scanning for a free port. */
 export const DEFAULT_DESKTOP_BACKEND_PORT = 3883;
 

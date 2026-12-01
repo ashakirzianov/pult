@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Sse from "effect/encoding/Sse";
 import { HttpClient, HttpClientRequest } from "effect/http";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 
 import * as GitHubRest from "./GitHubRest.ts";
 
@@ -144,7 +145,7 @@ export const make = Effect.gen(function* () {
                 HttpClientRequest.setHeaders({
                   accept: "text/event-stream",
                   "x-github-api-version": "2022-11-28",
-                  "user-agent": "t3code",
+                  "user-agent": serverBrand.slug,
                   authorization: `Bearer ${Redacted.value(held.token)}`,
                 }),
               ),

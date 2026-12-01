@@ -36,6 +36,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import { isLocalLoopbackHost, isTailnetHost } from "@t3tools/shared/hostClassification";
+import { serverBrand, T3CODE_SERVER_BRAND } from "@t3tools/shared/serverBrand";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -85,7 +86,15 @@ export interface ResolvedPeerLink {
 }
 
 /** What a link's session is called in the peer's Connections, before this environment's label. */
-export const LINK_CLIENT_NAME_PREFIX = "T3 Code · ";
+const LINK_CLIENT_NAME_PREFIX = `${serverBrand.name} · `;
+
+/** Pult: the environment's label in its link's name, which a peer may give under T3 Code's. */
+export const linkedEnvironmentLabel = (clientName: string): string => {
+  const prefix = [LINK_CLIENT_NAME_PREFIX, `${T3CODE_SERVER_BRAND.name} · `].find((known) =>
+    clientName.startsWith(known),
+  );
+  return prefix === undefined ? clientName : clientName.slice(prefix.length);
+};
 
 export const LINKED_ENVIRONMENTS_OFF =
   "Linked environments is off on this machine. Turn it on in Settings → Labs.";

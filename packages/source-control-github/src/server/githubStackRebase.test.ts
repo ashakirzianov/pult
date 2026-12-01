@@ -89,6 +89,9 @@ it.layer(layer)("cascadeRebaseStack", (it) => {
       expect(yield* repo.git("log", "--format=%s", `${bottom}..${top}`)).toBe(
         "B: document the answer",
       );
+      expect(yield* repo.git("log", "-1", "--format=%cn <%ce>", top)).toBe(
+        "T3 Code <noreply@t3.codes>",
+      );
     }),
   );
 

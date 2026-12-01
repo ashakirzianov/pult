@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { brandCommitIdentity, serverBrand } from "@t3tools/shared/serverBrand";
 
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
@@ -136,13 +137,6 @@ export class HandoffGit extends Context.Service<
   }
 >()("t3/peer/handoff/HandoffGit") {}
 
-const IDENTITY = {
-  GIT_AUTHOR_NAME: "T3 Code",
-  GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
-  GIT_COMMITTER_NAME: "T3 Code",
-  GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
-};
-
 const handoffRef = (handoffId: string, name: string) => `refs/t3code/handoff/${handoffId}/${name}`;
 
 /**
@@ -262,7 +256,7 @@ const make = Effect.gen(function* () {
     // The working tree as a commit on top of the tip, in a private index so
     // the user's staging is untouched. Ignored files stay behind.
     const snapshot = yield* Effect.gen(function* () {
-      const env = { GIT_INDEX_FILE: indexPath, ...IDENTITY };
+      const env = { GIT_INDEX_FILE: indexPath, ...brandCommitIdentity };
       yield* git(input.cwd, ["read-tree", "HEAD"], { env });
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
       yield* git(input.cwd, ["add", "--all", "--", ":/"], { env });
@@ -270,7 +264,7 @@ const make = Effect.gen(function* () {
       yield* requirePortableTree(input.cwd, tree);
       return (yield* git(
         input.cwd,
-        ["commit-tree", tree, "-p", tip, "-m", `T3 Code handoff ${input.handoffId}`],
+        ["commit-tree", tree, "-p", tip, "-m", `${serverBrand.name} handoff ${input.handoffId}`],
         { env },
       )).stdout.trim();
     }).pipe(

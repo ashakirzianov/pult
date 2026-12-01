@@ -7,6 +7,7 @@ import {
   HttpClientRequest,
   type HttpClientResponse,
 } from "effect/http";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 
 import * as Credentials from "./TanStackSourceCredentials.ts";
 import * as Hosts from "./tanStackSourceHosts.ts";
@@ -38,7 +39,7 @@ export const make = Effect.gen(function* () {
               ...request.headers,
               // The bytes are streamed straight through, so never let an encoding layer in.
               "accept-encoding": "identity",
-              "user-agent": "t3code",
+              "user-agent": serverBrand.slug,
             }),
             credential === null
               ? (built) => built

@@ -14,7 +14,13 @@ import type {
   DesktopBrandOverride,
   DesktopIconSources,
 } from "../../../desktop/src/app/DesktopBrand.ts";
-import { APP_BASE_NAME, APP_BUNDLE_ID, APP_SCHEME } from "../../src/identity.ts";
+import {
+  APP_BASE_NAME,
+  APP_BUNDLE_ID,
+  APP_SCHEME,
+  SERVER_COMMIT_EMAIL,
+  SERVER_SLUG,
+} from "../../src/identity.ts";
 
 const DEV = "pult-host-dev";
 
@@ -90,6 +96,15 @@ const brand: DesktopBrandOverride = {
   releases: {
     page: `https://github.com/${UPDATE_FEED_REPOSITORY}/releases`,
     tagPrefix: "pult-v",
+  },
+  // What the bundled server sends to others; wire identifiers stay upstream's
+  // (`pult/decisions`, `identity-seam`).
+  server: {
+    name: APP_BASE_NAME,
+    slug: SERVER_SLUG,
+    homepage: `https://github.com/${UPDATE_FEED_REPOSITORY}`,
+    checkpointEmail: SERVER_COMMIT_EMAIL,
+    stackRebaseEmail: SERVER_COMMIT_EMAIL,
   },
 };
 

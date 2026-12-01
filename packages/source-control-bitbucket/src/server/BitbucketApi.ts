@@ -24,6 +24,7 @@ import {
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { sanitizeBranchFragment } from "@t3tools/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
+import { brandPullRequestBranch } from "@t3tools/shared/serverBrand";
 import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
 import { definition } from "../shared/definition.ts";
 
@@ -529,12 +530,16 @@ function checkoutBranchName(input: {
   readonly pullRequestId: number;
   readonly headBranch: string;
   readonly isCrossRepository: boolean;
+  readonly localBranches: ReadonlySet<string>;
 }): string {
   if (!input.isCrossRepository) {
     return input.headBranch;
   }
 
-  return `t3code/pr-${input.pullRequestId}/${sanitizeBranchFragment(input.headBranch)}`;
+  return brandPullRequestBranch(
+    (slug) => `${slug}/pr-${input.pullRequestId}/${sanitizeBranchFragment(input.headBranch)}`,
+    input.localBranches,
+  );
 }
 
 function repositoryNameWithOwner(
@@ -1226,13 +1231,14 @@ export const make = Effect.gen(function* () {
           ...(input.context ? { context: input.context } : {}),
         });
         const remoteBranch = pullRequest.source.branch.name;
+        const localBranches = new Set(yield* git.listLocalBranchNames(input.cwd));
         const localBranch = checkoutBranchName({
           pullRequestId: pullRequest.id,
           headBranch: remoteBranch,
           isCrossRepository,
+          localBranches,
         });
-        const localBranchNames = yield* git.listLocalBranchNames(input.cwd);
-        const localBranchExists = localBranchNames.includes(localBranch);
+        const localBranchExists = localBranches.has(localBranch);
 
         if (input.force === true || !localBranchExists) {
           yield* git.fetchRemoteBranch({

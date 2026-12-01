@@ -61,6 +61,11 @@ import {
 } from "@t3tools/shared/git";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
+  brandPullRequestBranch,
+  serverBrand,
+  T3CODE_SERVER_BRAND,
+} from "@t3tools/shared/serverBrand";
+import {
   type ChangeRequestTerminology,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
 } from "@t3tools/source-control-core/shared/definition";
@@ -420,13 +425,17 @@ function resolveHeadRepositoryNameWithOwner(pullRequest: PullRequestHeadRemoteIn
 }
 
 // Both names `resolvePullRequestWorktreeLocalBranchName` gives a fork pull request's branch.
-function isPullRequestWorktreeLocalBranchName(branch: string): boolean {
-  return /^t3code[/-]pr-\d+[/-]/u.test(branch);
+// Pult: under the brand's prefix, and under T3 Code's, which a branch made before the brand has.
+export function isPullRequestWorktreeLocalBranchName(branch: string): boolean {
+  return [serverBrand.slug, T3CODE_SERVER_BRAND.slug].some(
+    (slug) => branch.startsWith(slug) && /^[/-]pr-\d+[/-]/u.test(branch.slice(slug.length)),
+  );
 }
 
 function resolvePullRequestWorktreeLocalBranchName(
   pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
   localBranches: ReadonlySet<string>,
+  slug: string,
 ): string {
   if (!pullRequest.isCrossRepository) {
     return pullRequest.headBranch;
@@ -441,11 +450,11 @@ function resolvePullRequestWorktreeLocalBranchName(
       .slice(0, -1)
       .some((_, index, segments) => localBranches.has(segments.slice(0, index + 1).join("/"))) &&
     ![...localBranches].some((branch) => branch.startsWith(`${name}/`));
-  const preferred = `t3code/pr-${pullRequest.number}/${suffix}`;
+  const preferred = `${slug}/pr-${pullRequest.number}/${suffix}`;
   if (isCreatable(preferred)) {
     return preferred;
   }
-  const flat = `t3code-pr-${pullRequest.number}-${suffix.replaceAll("/", "-")}`;
+  const flat = `${slug}-pr-${pullRequest.number}-${suffix.replaceAll("/", "-")}`;
   for (let attempt = 1; ; attempt++) {
     const candidate = attempt === 1 ? flat : `${flat}-${attempt}`;
     if (isCreatable(candidate)) {
@@ -453,6 +462,16 @@ function resolvePullRequestWorktreeLocalBranchName(
     }
   }
 }
+
+/** Pult: under the brand's prefix, or T3 Code's where only that branch exists. */
+export const pullRequestWorktreeLocalBranchName = (
+  pullRequest: ResolvedPullRequest & PullRequestHeadRemoteInfo,
+  localBranches: ReadonlySet<string>,
+): string =>
+  brandPullRequestBranch(
+    (slug) => resolvePullRequestWorktreeLocalBranchName(pullRequest, localBranches, slug),
+    localBranches,
+  );
 
 export function parseRepositoryNameWithOwnerFromRemoteUrl(
   url: string | null,
@@ -4044,7 +4063,7 @@ export const make = Effect.gen(function* () {
               .filter((name) => name.length > 0),
           )
         : new Set<string>();
-      const localPullRequestBranch = resolvePullRequestWorktreeLocalBranchName(
+      const localPullRequestBranch = pullRequestWorktreeLocalBranchName(
         pullRequestWithRemoteInfo,
         localBranches,
       );

@@ -3,6 +3,7 @@
  * `T3CODE_DESKTOP_BRAND` names a module exporting a `DesktopBrandOverride`
  * (`scripts/lib/desktop-brand.ts`), baked in as `__T3CODE_DESKTOP_BRAND__`.
  */
+import type { ServerBrandOverride } from "@t3tools/shared/serverBrand";
 
 interface PerMode<T> {
   readonly production: T;
@@ -93,6 +94,8 @@ export interface DesktopBrand {
    * a release's tag: a version's page is `<page>/tag/<tagPrefix><version>`.
    */
   readonly releases: { readonly page: string; readonly tagPrefix: string };
+  /** The brand of the server the build bundles (`packages/shared/src/serverBrand.ts`); `null` is T3 Code's. */
+  readonly server: ServerBrandOverride | null;
 }
 
 export type DesktopBrandOverride = Partial<DesktopBrand>;
@@ -142,6 +145,7 @@ export const T3CODE_DESKTOP_BRAND: DesktopBrand = {
   packageMetadata: null,
   dmgBackground: null,
   releases: { page: "https://github.com/pingdotgg/t3code/releases", tagPrefix: "v" },
+  server: null,
 };
 
 export const brandFor = <T>(value: PerMode<T>, isDevelopment: boolean): T =>

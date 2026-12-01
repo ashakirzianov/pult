@@ -20,6 +20,7 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 
 import * as GitHubClient from "../shared/definition.ts";
 
@@ -162,7 +163,10 @@ export const make = Effect.gen(function* () {
     httpClient
       .execute(
         HttpClientRequest.post(`https://${host}${path}`).pipe(
-          HttpClientRequest.setHeaders({ accept: "application/json", "user-agent": "t3code" }),
+          HttpClientRequest.setHeaders({
+            accept: "application/json",
+            "user-agent": serverBrand.slug,
+          }),
           HttpClientRequest.bodyUrlParams(body),
         ),
       )

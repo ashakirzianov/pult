@@ -7,6 +7,7 @@ import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 
 import * as Credentials from "./TanStackSourceCredentials.ts";
 import * as Hosts from "./tanStackSourceHosts.ts";
@@ -75,7 +76,7 @@ export const make = Effect.gen(function* () {
             ).pipe(
               HttpClientRequest.setHeaders({
                 accept: "text/event-stream",
-                "user-agent": "t3code",
+                "user-agent": serverBrand.slug,
                 authorization: `Bearer ${Redacted.value(credential.token)}`,
                 ...(cursor.lastEventId === undefined
                   ? {}
