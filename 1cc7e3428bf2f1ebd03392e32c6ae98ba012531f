@@ -1,0 +1,4 @@
+monore-mirror 1
+server https://scm.monore.app
+prefix ashakirzianov/pult/code
+changeset sha256:7a265f6e1b50079f8e7a73292cdc6abaccab30c71490364ef5dcc7b68f593cbb
