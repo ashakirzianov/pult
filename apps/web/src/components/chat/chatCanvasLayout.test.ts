@@ -438,7 +438,8 @@ describe("workspace card beside chat", () => {
     expect(place(982, 251)).toMatchObject({ width: 250 });
     expect(place(982, 500)).toMatchObject({ width: 250 });
     expect(place(982, 240)).toMatchObject({ width: 240 });
-    // Under the narrowest width: no card, however wide it was dragged.
-    expect(place(971, 500)).toBeNull();
+    // 890 leaves 158, the narrowest width. Under it: no card, however wide it was dragged.
+    expect(place(890, 500)).toMatchObject({ width: 158 });
+    expect(place(889, 500)).toBeNull();
   });
 });

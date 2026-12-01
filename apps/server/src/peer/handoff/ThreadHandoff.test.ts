@@ -59,6 +59,7 @@ import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as SourceControlRepositoryService from "../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
+import * as GitWorkflowService from "../../git/GitWorkflowService.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as PeerForwarding from "../PeerForwarding.ts";
 import * as PeerLinks from "../PeerLinks.ts";
@@ -269,9 +270,12 @@ const serveBox = (
         layerProjects(projects).pipe(Layer.provideMerge(RepositoryIdentityResolver.layer)),
       ),
       Layer.provide(
-        Layer.mock(GitVcsDriver.GitVcsDriver)({
-          listWorktreePaths: () => Effect.succeed([]),
-        }),
+        Layer.merge(
+          Layer.mock(GitVcsDriver.GitVcsDriver)({
+            listWorktreePaths: () => Effect.succeed([]),
+          }),
+          Layer.mock(GitWorkflowService.GitWorkflowService)({}),
+        ),
       ),
       Layer.provide(unusedServices),
       Layer.provide(layerCore),
