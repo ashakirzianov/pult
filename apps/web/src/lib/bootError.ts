@@ -1,5 +1,12 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
+import type { WebBrand } from "../branding.logic";
+
+// Pult: read here, since this page shows when other modules cannot load.
+declare const __T3CODE_WEB_BRAND__: WebBrand | undefined;
+const t3Repository =
+  typeof __T3CODE_WEB_BRAND__ === "undefined" || __T3CODE_WEB_BRAND__.t3Repository;
+
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
 const DOWNLOAD_URL = "https://t3.codes/download";
 const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
@@ -372,13 +379,18 @@ export function showBootError(error: unknown) {
           ),
         ]
       : []),
-    element("div", {}, [
-      element("p", {
-        textContent:
-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
-      }),
-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
-    ]),
+    // Pult: neither the command nor the issue form is for a build outside T3 Code's repository.
+    ...(t3Repository
+      ? [
+          element("div", {}, [
+            element("p", {
+              textContent:
+                "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
+            }),
+            element("div", { id: "boot-error-command" }, [command, copyCommand]),
+          ]),
+        ]
+      : []),
     element("div", {}, [
       details,
       element("p", {
@@ -386,7 +398,7 @@ export function showBootError(error: unknown) {
       }),
       element("div", { id: "boot-error-report" }, [
         copyDetails,
-        link(issue.href, "File a bug report on GitHub"),
+        ...(t3Repository ? [link(issue.href, "File a bug report on GitHub")] : []),
       ]),
     ]),
   ]);

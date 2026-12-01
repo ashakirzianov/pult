@@ -9,6 +9,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
+import { webBrand } from "~/branding";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { currentClientMetadata } from "~/connection/platform";
 import { m } from "~/i18n/messages";
@@ -52,19 +53,24 @@ export function useStartTriage() {
       stackedThreadToast({
         type: "error",
         title: m(msg("Could not start triage")),
-        description: m(
-          msg("{description} Run {command} in a terminal on that machine instead.", {
-            description,
-            command: TRIAGE_CLI_COMMAND,
-          }),
-        ),
+        // Pult: the command is T3 Code's own triage, which works in its repository.
+        ...(webBrand.t3Repository
+          ? {
+              description: m(
+                msg("{description} Run {command} in a terminal on that machine instead.", {
+                  description,
+                  command: TRIAGE_CLI_COMMAND,
+                }),
+              ),
+              actionProps: {
+                children: m(msg("Copy command")),
+                onClick: () => void copyTriageCliCommand(),
+              },
+              // "Copy command" is the copy that helps here, not the error text.
+              data: { hideCopyButton: true },
+            }
+          : { description }),
         timeout: 0,
-        actionProps: {
-          children: m(msg("Copy command")),
-          onClick: () => void copyTriageCliCommand(),
-        },
-        // "Copy command" is the copy that helps here, not the error text.
-        data: { hideCopyButton: true },
       }),
     );
   const failWith = (

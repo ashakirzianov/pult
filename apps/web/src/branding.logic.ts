@@ -23,6 +23,8 @@ export interface WebBrand {
   readonly productionStageLabel: boolean;
   /** The wordmark's image URL; `null` draws T3 Code's. */
   readonly wordmarkUrl: string | null;
+  /** Offers what works in T3 Code's repository: `npx t3 triage`, and its issue form. */
+  readonly t3Repository: boolean;
 }
 
 /**

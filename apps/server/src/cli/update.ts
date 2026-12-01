@@ -9,6 +9,7 @@ import {
   updateFeedFileName,
   type CliReleaseChannel,
 } from "@t3tools/shared/cliRelease";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -431,6 +432,12 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   readonly assumeYes: boolean;
   readonly githubToken?: string | undefined;
 }) {
+  // Pult: the releases are T3 Code's, never this build's.
+  if (!serverBrand.t3Repository) {
+    return yield* new CliUpdateError({
+      reason: `${serverBrand.name} updates with the app. \`t3 update\` installs T3 Code's releases, so nothing was installed.`,
+    });
+  }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;

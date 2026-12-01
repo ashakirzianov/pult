@@ -16,9 +16,9 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 
 // Pult: the build's brand, from vite.config.ts. Pult's own page builds this module without one.
 declare const __T3CODE_WEB_BRAND__: WebBrand | undefined;
-const webBrand: WebBrand =
+export const webBrand: WebBrand =
   typeof __T3CODE_WEB_BRAND__ === "undefined"
-    ? { baseName: "T3 Code", productionStageLabel: true, wordmarkUrl: null }
+    ? { baseName: "T3 Code", productionStageLabel: true, wordmarkUrl: null, t3Repository: true }
     : __T3CODE_WEB_BRAND__;
 
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeReadlinePromises from "node:readline/promises";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 import { isCommandAvailable, resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
@@ -16,6 +17,7 @@ import { Command, Flag } from "effect/cli";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import { resolveBaseDir } from "../os-jank.ts";
+import { LOCAL_TRIAGE_NOTE } from "../triage/localTriagePlaybook.ts";
 import { buildTriageLaunchPrompt } from "../triage/triagePrompt.ts";
 import { describeServerProcess, writeTriageSession } from "../triage/triageSession.ts";
 import { baseDirFlag } from "./config.ts";
@@ -175,10 +177,13 @@ export const triageCommand = Command.make("triage", {
   model: modelFlag,
 }).pipe(
   Command.withDescription(
-    "Investigate a T3 Code problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue.",
+    serverBrand.t3Repository
+      ? "Investigate a T3 Code problem on this machine with Claude Code, Codex, or Antigravity, and help file a good issue."
+      : `Investigate a problem on this machine with Claude Code, Codex, or Antigravity. ${LOCAL_TRIAGE_NOTE}`,
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
+      if (!serverBrand.t3Repository) yield* Console.log(`${LOCAL_TRIAGE_NOTE}\n`);
       // Triage is a user-facing feature: always the userdata state, never dev.
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
       const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);

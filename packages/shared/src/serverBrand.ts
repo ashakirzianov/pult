@@ -1,5 +1,5 @@
 /**
- * The names a server sends to others, T3 Code's by default: a desktop brand's `server`
+ * What a server sends to others and as whom, T3 Code's by default: a desktop brand's `server`
  * (`DesktopBrand.ts`), baked in. Identifiers only a program reads stay T3 Code's, not here.
  */
 
@@ -14,6 +14,10 @@ export interface ServerBrand {
   readonly checkpointEmail: string;
   /** The committer's email on the commits a stack rebase pushes. */
   readonly stackRebaseEmail: string;
+  /** Where analytics and agent feedback go; `null` sends none, whatever the environment says. */
+  readonly analytics: { readonly host: string; readonly key: string } | null;
+  /** Triage works in T3 Code's repository, and `t3 update` installs its releases. */
+  readonly t3Repository: boolean;
 }
 
 export type ServerBrandOverride = Partial<ServerBrand>;
@@ -24,6 +28,11 @@ export const T3CODE_SERVER_BRAND: ServerBrand = {
   homepage: "https://t3.codes",
   checkpointEmail: "t3code@users.noreply.github.com",
   stackRebaseEmail: "noreply@t3.codes",
+  analytics: {
+    host: "https://ingest.t3.codes",
+    key: "phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m",
+  },
+  t3Repository: true,
 };
 
 declare const __T3CODE_SERVER_BRAND__: ServerBrandOverride | null | undefined;

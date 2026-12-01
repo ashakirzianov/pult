@@ -10,6 +10,11 @@ describe("serverBrand", () => {
       homepage: "https://t3.codes",
       checkpointEmail: "t3code@users.noreply.github.com",
       stackRebaseEmail: "noreply@t3.codes",
+      analytics: {
+        host: "https://ingest.t3.codes",
+        key: "phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m",
+      },
+      t3Repository: true,
     });
   });
 

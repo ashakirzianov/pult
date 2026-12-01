@@ -1,4 +1,7 @@
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { serverBrand } from "@t3tools/shared/serverBrand";
+
+import { LOCAL_TRIAGE_PLAYBOOK } from "./localTriagePlaybook.ts";
 
 /** Keep TRIAGE_PLAYBOOK byte-identical to .github/triage/PLAYBOOK.md after unescaping backticks and backslashes. */
 
@@ -201,7 +204,7 @@ ${
 
 ---
 
-${TRIAGE_PLAYBOOK}`;
+${serverBrand.t3Repository ? TRIAGE_PLAYBOOK : LOCAL_TRIAGE_PLAYBOOK}`;
 
 /** A clone the server made before the session started, or why it could not. */
 export type TriageSourceClone =
@@ -304,8 +307,7 @@ ${entry.before}
 - OS: ${input.os}
 - Node: ${input.nodeVersion}
 ${entry.after === undefined ? "" : `${entry.after}\n`}- Server process: ${input.server}
-- Repo: https://github.com/pingdotgg/t3code
-${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undefined ? "" : sourceSection(input.sourceClone)}
+${serverBrand.t3Repository ? "- Repo: https://github.com/pingdotgg/t3code\n" : ""}${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undefined ? "" : sourceSection(input.sourceClone)}
 ## Paths
 
 - State dir: ${input.paths.stateDir}
@@ -320,6 +322,5 @@ ${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undef
 - Terminal logs: ${input.paths.terminalLogsDir}
 - Provider status cache: ${input.paths.providerStatusCacheDir}
 - Secrets dir (NEVER read this): ${input.paths.secretsDir}
-- Source cache dir (clone the repo here): ${input.paths.sourceCacheDir}
-`;
+${serverBrand.t3Repository ? `- Source cache dir (clone the repo here): ${input.paths.sourceCacheDir}\n` : ""}`;
 };

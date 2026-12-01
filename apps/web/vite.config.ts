@@ -33,6 +33,7 @@ const brand = await loadDesktopBrand();
 const webBrand: WebBrand = {
   baseName: brand.baseName.production,
   productionStageLabel: brand.productionStageLabel,
+  t3Repository: brand.server?.t3Repository ?? true,
   wordmarkUrl:
     brand.webWordmark === null
       ? null

@@ -66,7 +66,7 @@ const brand: DesktopBrandOverride = {
   // The workbench's webviews (the Markdown preview's) answer their resources from a service worker
   // (`pult/decisions`, `webview-hosting`).
   rendererHostsWebviews: true,
-  // No analytics from the supervised server unless the environment asks for them.
+  // The server's own brand sends no analytics; this also turns its relay tracing off by default.
   serverTelemetryDefault: false,
   // Pult.app installs its updates without asking while the fleet and the host rest; a quit only
   // quits, as upstream's, and a waiting download installs at the next rest or on Restart to Update
@@ -105,6 +105,10 @@ const brand: DesktopBrandOverride = {
     homepage: `https://github.com/${UPDATE_FEED_REPOSITORY}`,
     checkpointEmail: SERVER_COMMIT_EMAIL,
     stackRebaseEmail: SERVER_COMMIT_EMAIL,
+    // No analytics or agent feedback, however the server is started; triage stays on the machine,
+    // and `t3 update` refuses (`t3-services`).
+    analytics: null,
+    t3Repository: false,
   },
 };
 

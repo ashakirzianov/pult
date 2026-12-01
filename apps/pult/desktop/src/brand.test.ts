@@ -24,7 +24,7 @@ NodeTest.describe("pult: desktop brand", () => {
     );
   });
 
-  NodeTest.it("gives the bundled server no name of T3 Code's", () => {
+  NodeTest.it("gives the bundled server no name or service of T3 Code's", () => {
     NodeAssert.deepEqual(
       { ...T3CODE_SERVER_BRAND, ...pult.server },
       {
@@ -33,6 +33,8 @@ NodeTest.describe("pult: desktop brand", () => {
         homepage: "https://github.com/ashakirzianov/pult",
         checkpointEmail: "noreply@pult.invalid",
         stackRebaseEmail: "noreply@pult.invalid",
+        analytics: null,
+        t3Repository: false,
       },
     );
   });

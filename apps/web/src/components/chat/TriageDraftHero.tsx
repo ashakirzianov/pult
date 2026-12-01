@@ -1,4 +1,5 @@
 import { msg, T, Var } from "gt-react";
+import { webBrand } from "~/branding";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { TRIAGE_CLI_COMMAND } from "~/hooks/useStartTriage";
 
@@ -30,12 +31,17 @@ export function TriageDraftHero(props: {
         <SharedTooltipTrigger
           render={<span tabIndex={0} className="min-w-0 truncate font-medium text-foreground" />}
           label={
-            <>
-              <T>
-                The agent reads T3 Code's logs and source here, and asks before it applies a fix or
-                posts anything.
-              </T>
-            </>
+            webBrand.t3Repository ? (
+              <>
+                <T>
+                  The agent reads T3 Code's logs and source here, and asks before it applies a fix
+                  or posts anything.
+                </T>
+              </>
+            ) : (
+              // oxlint-disable-next-line t3code/no-untranslated-copy -- Pult's own text
+              "The agent reads the logs here and asks before it applies a fix."
+            )
           }
           side="bottom"
         >
@@ -44,36 +50,46 @@ export function TriageDraftHero(props: {
             <span className="ml-1.5 font-normal text-muted-foreground">v{props.serverVersion}</span>
           )}
         </SharedTooltipTrigger>
-        <span aria-hidden className="text-muted-foreground">
-          ·
-        </span>
-        <SharedTooltipTrigger
-          render={
-            <InlineButton
-              tone="muted"
-              className="pointer-events-auto"
-              onClick={() => copyToClipboard(TRIAGE_CLI_COMMAND, undefined)}
-            />
-          }
-          label={
-            <>
-              <T>Copy command, for a terminal</T>
-            </>
-          }
-          side="bottom"
-        >
-          {isCopied ? (
-            <T>Copied</T>
-          ) : (
-            <T>
-              or run
-              <code className="ml-1 font-mono text-xs">
-                <Var>{TRIAGE_CLI_COMMAND}</Var>
-              </code>
-            </T>
-          )}
-        </SharedTooltipTrigger>
+        {webBrand.t3Repository ? (
+          <>
+            <span aria-hidden className="text-muted-foreground">
+              ·
+            </span>
+            <SharedTooltipTrigger
+              render={
+                <InlineButton
+                  tone="muted"
+                  className="pointer-events-auto"
+                  onClick={() => copyToClipboard(TRIAGE_CLI_COMMAND, undefined)}
+                />
+              }
+              label={
+                <>
+                  <T>Copy command, for a terminal</T>
+                </>
+              }
+              side="bottom"
+            >
+              {isCopied ? (
+                <T>Copied</T>
+              ) : (
+                <T>
+                  or run
+                  <code className="ml-1 font-mono text-xs">
+                    <Var>{TRIAGE_CLI_COMMAND}</Var>
+                  </code>
+                </T>
+              )}
+            </SharedTooltipTrigger>
+          </>
+        ) : null}
       </p>
+      {webBrand.t3Repository ? null : (
+        <p className="mt-1 text-center text-muted-foreground text-sm">
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- Pult's own text; another server runs its own triage */}
+          On a {webBrand.baseName} server, it searches and files nothing in T3 Code's repository.
+        </p>
+      )}
     </div>
   );
 }
