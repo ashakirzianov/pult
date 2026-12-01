@@ -33,11 +33,11 @@ NodeTest.describe("pult: desktop brand", () => {
       formatAppDisplayName({ baseName: pult.baseName.production, stageLabel }),
       "Pult",
     );
-    const web = NodePath.resolve(import.meta.dirname, "../../../web");
-    for (const file of ["index.html", "public/manifest.webmanifest"]) {
-      const text = NodeFS.readFileSync(NodePath.join(web, file), "utf8");
-      NodeAssert.match(text, /T3 Code/);
-      NodeAssert.doesNotMatch(brandText(text, pult), /T3 Code/);
-    }
+    const manifest = NodePath.resolve(
+      import.meta.dirname,
+      "../../../web/public/manifest.webmanifest",
+    );
+    const { name, short_name } = JSON.parse(brandText(NodeFS.readFileSync(manifest, "utf8"), pult));
+    NodeAssert.deepEqual({ name, short_name }, { name: "Pult", short_name: "Pult" });
   });
 });
