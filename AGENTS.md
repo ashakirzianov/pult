@@ -22,6 +22,7 @@ The source of truth is monore `/ashakirzianov/pult/code`, its history `monore lo
 - `packages/*`: upstream's packages, `contracts`, `client-runtime`, `shared` and the rest; the shell depends on them as `workspace:*`.
 - `apps/desktop`, `apps/mobile`, `apps/marketing`, `infra/`: upstream's.
 - **Work in `apps/server`, `apps/web` or `packages/` follows upstream's instructions, `docs/upstream/AGENTS.md`** (its conventions, how the server works, dev servers, test data, verifying). It is upstream's root `AGENTS.md` byte for byte, so its links are relative to the repository's root, and where it says "we" it means upstream's maintainers. Where it assumes git (`git worktree add`, `vp run check:changed`, pull requests), Pult's rules below win: a copy, the checks by package, no pull requests. Its `.repos/`, `.claude/skills` and the mobile speech link `apps/mobile/modules/t3-voice-transcription/ios/AppleSpeechEngine.swift` are not in our tree, which monore must be able to hold: `node scripts/sync-reference-repos.ts` fetches the reference repositories into `.repos/` (gitignored), or `git -C <git_clone> show upstream/main:.repos/<path>` reads one file, and `scripts/setup-worktree.ts` makes the two links; a checkout it did not set up makes them with `mkdir -p .claude && ln -s ../.agents/skills .claude/skills` and `ln -s ../../../../../native/apple-speech/AppleSpeechEngine.swift apps/mobile/modules/t3-voice-transcription/ios/AppleSpeechEngine.swift`.
+- **Left out:** upstream's user guide, contribution rules, issue templates and some runbooks are removed, and `.monoreignore` names them, so uptakes leave them out; it also names the files of ours at upstream's paths, such as `README.md` (`pult/decisions`, `upstream-files-left-out`). Read a removed file with `git -C <git_clone> show upstream/main:<path>`. `docs/upstream/AGENTS.md` links to `CONTRIBUTING.md` and asks for `docs/user` pages: Pult's work adds none. To keep a file of ours at a left-out path: if it is tracked, edit it in place and add its line in the same commit; if it is new, commit it first, with no rule matching it (a commit silently skips a new file that one matches, so take such a line out first, a folder's included), commit its line, or put back the one you took out, second, and land both, with no uptake in between. Never rename a file inside a left-out folder (it lands as a deletion), and never protect one of ours with a `!` line, which brings its path back into uptakes.
 
 ## Rules
 
@@ -59,6 +60,10 @@ One builder, in a copy of its own (Rules), with no edits and nothing to land; on
      - `uptake-unlanded`: land and mirror first.
      - `uptake-unmirrored`: run `monore mirror` first.
      - `uptake-foreign` (a commit pushed to GitHub's `main` by hand): run `monore uptake origin`, then commit, land and mirror it, tell Beta, and take up upstream again.
+   - Check for files moved in or out of a left-out path: they come in without a conflict, and go without one if we hadn't changed them. The uptake names at most three left-out paths, and no deletions. In `git -C <git_clone> diff --no-renames --name-status --diff-filter=AD <previous pin> <uptake.commit>`, compare the `A` and `D` paths across `.monoreignore`'s lines:
+     - a left-out document or logo that came in somewhere else: remove it and add its new path to `.monoreignore`, in the merge's commit;
+     - a kept file that moved to a left-out path: decide whether we need it, and if so keep it at a path no line matches, not where upstream moved it;
+     - any new image: look at it for T3's marks, and treat one that has them as a left-out logo that came in.
    - Stop and tell Beta on any of these: `uptake-merge-bases`, `uptake-unrelated`, or a `left out, symlink` or `left out, gitlink` line (a link upstream added outside what `.monoreignore` names).
    - If it stopped partway, `monore uptake` with no remote finishes it.
    - To abandon the merge, remove the copy.
@@ -66,12 +71,12 @@ One builder, in a copy of its own (Rules), with no edits and nothing to land; on
    - If `package.json` conflicted, resolve it first: until then the `vp`-shimmed `node` fails in the copy. A name both sides added (a field, a measurement) can merge with no conflict, so read both sides' diffs of each file both changed.
    - No rerere and no rename following: a file upstream renamed or deleted that we changed comes as a conflict with their side deleting it. Carry our change over by hand to where upstream moved the file, then take `--theirs` for the old path.
    - Find the files upstream deleted or renamed that we changed: git skips rename detection at this size, so compare `git -C <git_clone> diff --no-renames --diff-filter=D --name-only <previous pin> <uptake.commit>` with `git -C <git_clone> diff --no-renames --name-only <previous pin> origin/main`; a path in both is one.
+   - If `--mine` settles every conflict and the uptake brings in nothing else, the merge isn't recorded, and the same conflict returns at the next uptake. Wait for an uptake that also brings in a change we keep.
    - `apps/server/src/provider/agentContextBudget.json` takes theirs, then the number its test (`AgentContextBudget.test.ts`) measures.
    - `pnpm-lock.yaml` takes `--theirs`; step 3's `vp i` puts our dependencies back.
    - Keep the list of conflicts and how each was resolved, for the commit's body.
 3. **Ours and theirs:**
    - Our root `AGENTS.md` stays ours: `monore resolve AGENTS.md --mine` if it conflicted, or `monore show <head> AGENTS.md > AGENTS.md` if it merged clean.
-   - Our root `README.md` stays ours the same way, with nothing of upstream's README.
    - `git -C <git_clone> show <uptake.commit>:AGENTS.md > docs/upstream/AGENTS.md`, with the hash written out: in zsh, a variable followed by `:A` is a path modifier, so `$U:AGENTS.md` fails and empties the file (`${U}:AGENTS.md` is safe).
    - Then `vp i`; a lockfile it changes goes with the merge.
    - `vp run typecheck` in `apps/pult`, `apps/web`, `apps/server` and `plugins/pult`, each judged by its exit code. It can cut off its output; for every error in `apps/server`, run `effect-tsgo tsrs --noEmit --pretty false` there.

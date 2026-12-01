@@ -1,8 +1,5 @@
 # Security policy
 
-Report security vulnerabilities affecting T3 Code or T3 Tools-operated infrastructure to
-[security@t3.codes](mailto:security@t3.codes). Please do not disclose them publicly until we have had
-a reasonable opportunity to investigate and remediate them.
+**Pult is unofficial. It is not affiliated with, endorsed by or maintained by T3 Tools, Inc.** Please do not send reports about Pult to T3 Tools.
 
-See the [full security policy](https://t3.codes/security-policy) for reporting details, scope,
-and safe harbor terms for good-faith research.
+Report a vulnerability in Pult privately through GitHub: on this repository's Security tab, choose [Report a vulnerability](https://github.com/ashakirzianov/pult/security/advisories/new). Please do not disclose it publicly until we have had a reasonable opportunity to investigate and fix it.

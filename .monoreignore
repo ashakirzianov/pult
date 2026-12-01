@@ -2,3 +2,15 @@
 /.repos/
 /.claude/skills
 /apps/mobile/modules/t3-voice-transcription/ios/AppleSpeechEngine.swift
+# Upstream's documents we removed, left out of every uptake. Never add a `!` line for one.
+/docs/user/
+/docs/operations/02_connect-setup.md
+/docs/operations/03_release.md
+/docs/operations/05_relay-observability.md
+/CONTRIBUTING.md
+/.github/ISSUE_TEMPLATE/
+/.github/readme/
+# Ours at upstream's paths, tracked: upstream's changes to them are left out (AGENTS.md, Where code lives).
+/README.md
+/docs/README.md
+/.github/SECURITY.md
