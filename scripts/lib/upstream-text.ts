@@ -22,57 +22,90 @@ const CATALOG = /\/i18n\/translations\/[^/]+\.json$/u;
 const LIBRARY = /\/node_modules\/generaltranslation\/dist\//u;
 /** The function every lookup hashes through, in the library's `id` module. */
 const HASH_FUNCTION = /function hashString\((\w+)\) \{/gu;
-/** The names a build replaces. German joins a compound with a hyphen: "T3-Code-App". */
-export const NAME = /T3[ -]Code|T3 Connect/gu;
+/**
+ * The names a build replaces. German joins a compound with a hyphen: "T3-Code-App". JSX may break
+ * a line inside one, which its text has as a space.
+ */
+export const NAME = /T3(?:\s+|-)(?:Code|Connect)/gu;
 
 /** A piece of upstream's source, long enough to mean one thing, whose names stay. */
 export interface KeptText {
+  /** Any quote mark stands for any other, and white space for any or none: a build rewrites both. */
   readonly text: string;
+  /** The piece as catalogs and builds have it, when they split the source's JSX at a variable. */
+  readonly built?: string;
   readonly why: string;
 }
 
 export interface UpstreamText {
   readonly appName: string;
   readonly connectName: string;
+  /** What replaces each of these whole addresses. */
+  readonly addresses: Readonly<Record<string, string>>;
   readonly kept: ReadonlyArray<KeptText>;
 }
 
-export type Catalog = Readonly<Record<string, string>>;
+/** Each text by its key: a string, or JSX's parts. */
+export type Catalog = Readonly<Record<string, unknown>>;
 
 /** How `brand` renames upstream's text; `null` when it does not. */
 export async function loadUpstreamText(
-  brand: Pick<DesktopBrand, "baseName" | "upstreamText">,
+  brand: Pick<DesktopBrand, "baseName" | "packageMetadata" | "releases" | "upstreamText">,
 ): Promise<UpstreamText | null> {
   if (brand.upstreamText === undefined) return null;
+  if (brand.packageMetadata === null)
+    throw new Error("A brand that renames upstream's text needs a homepage to link to.");
   const loaded = (await import(
     NodeURL.pathToFileURL(NodePath.resolve(REPO_ROOT, brand.upstreamText.kept)).href
   )) as { readonly default: ReadonlyArray<KeptText> };
   return {
     appName: brand.baseName.production,
     connectName: brand.upstreamText.connectName,
+    addresses: {
+      "https://t3.codes/download": brand.releases.page,
+      "https://t3.codes/privacy-policy": brand.packageMetadata.homepage,
+    },
     kept: loaded.default,
   };
 }
 
-const newName = (to: UpstreamText, name: string) =>
-  name === "T3 Connect" ? to.connectName : to.appName;
+function newName(to: UpstreamText, name: string): string {
+  const renamed = name.endsWith("Connect") ? to.connectName : to.appName;
+  return name.includes("-") ? renamed.replaceAll(" ", "-") : renamed;
+}
 
 const renameAll = (to: UpstreamText, text: string) =>
   text.replaceAll(NAME, (name) => newName(to, name));
 
-/** The kept pieces and the names outside them, in the order `text` has them. */
-const keptOrName = ({ kept }: UpstreamText) =>
-  new RegExp(
-    [...kept.map(({ text }) => text.replaceAll(/[\\^$.*+?()[\]{}|]/gu, "\\$&")), NAME.source].join(
-      "|",
-    ),
-    "gu",
-  );
+/** What follows a word or an address that ends there. */
+const WHOLE = "(?![\\w/-]|\\.\\w)";
+
+const escaped = (text: string) => text.replaceAll(/[\\^$.*+?()[\]{}|]/gu, "\\$&");
+
+/**
+ * A pattern for `text` with any quote marks and white space, as source, a catalog or a build has
+ * it, and only whole: not the start of a longer word or address.
+ */
+export const anyFormOf = (text: string): string =>
+  `${text
+    .split(/(\s+|["'`])/u)
+    .map((part) =>
+      /^\s/u.test(part) ? "(?:\\s|\\\\n)*" : /^["'`]$/u.test(part) ? "\\\\?[\"'`]" : escaped(part),
+    )
+    .join("")}${/\w$/u.test(text) ? WHOLE : ""}`;
 
 /** Upstream's source or English text, renamed around its kept pieces. */
 function renameText(to: UpstreamText, text: string): string {
-  const kept = new Set(to.kept.map((piece) => piece.text));
-  return text.replaceAll(keptOrName(to), (found) => (kept.has(found) ? found : newName(to, found)));
+  const kept = to.kept.flatMap(({ text, built }) => (built === undefined ? [text] : [text, built]));
+  const pattern = new RegExp(
+    `(${kept.map(anyFormOf).join("|")})|(${Object.keys(to.addresses).map(anyFormOf).join("|")})|${NAME.source}`,
+    "gu",
+  );
+  return text.replaceAll(
+    pattern,
+    (found, piece: string | undefined, address: string | undefined) =>
+      piece ?? (address === undefined ? newName(to, found) : to.addresses[address]!),
+  );
 }
 
 /** `text` under upstream's names again, as the patched `hashString` reads it. */
@@ -102,9 +135,16 @@ function renameTranslation(to: UpstreamText, english: string, translation: strin
   );
 }
 
+/** A catalog's text, JSX's as the JSON of its parts, which its key hashes too. */
+export const catalogText = (text: unknown): string =>
+  typeof text === "string" ? text : JSON.stringify(text);
+
 export const renameCatalog = (to: UpstreamText, english: Catalog, catalog: Catalog): Catalog =>
   Object.fromEntries(
-    Object.entries(catalog).map(([key, text]) => [key, renameTranslation(to, english[key]!, text)]),
+    Object.entries(catalog).map(([key, text]) => {
+      const renamed = renameTranslation(to, catalogText(english[key]), catalogText(text));
+      return [key, typeof text === "string" ? renamed : JSON.parse(renamed)];
+    }),
   );
 
 const readCatalog = (directory: string, file: string): Catalog =>
@@ -126,7 +166,7 @@ export const readRenamedCatalogs = (
  * them, and puts upstream's names back in what `hashString` hashes. One for
  * each bundle: it counts the functions it patched there.
  */
-export function upstreamTextPlugin(to: UpstreamText): Rolldown.Plugin {
+export function upstreamTextPlugin(to: UpstreamText) {
   const restore = [
     [to.appName, "T3 Code"],
     [to.connectName, "T3 Connect"],
@@ -169,5 +209,5 @@ export function upstreamTextPlugin(to: UpstreamText): Rolldown.Plugin {
           `generaltranslation's hashString was found ${patched} times, not once: translations would be lost.`,
         );
     },
-  };
+  } satisfies Rolldown.Plugin;
 }

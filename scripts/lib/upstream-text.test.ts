@@ -9,9 +9,17 @@ import { Rolldown } from "vite-plus/pack";
 import { afterAll, beforeAll } from "vite-plus/test";
 
 import gtConfig from "../../apps/desktop/gt.config.json" with { type: "json" };
+import webEnglish from "../../apps/web/src/i18n/translations/en.json" with { type: "json" };
 import { loadDesktopBrand } from "./desktop-brand.ts";
 import { isDesktopRuntimeExternalDependency } from "./desktop-external-packages.ts";
-import { loadUpstreamText, renameCatalog, upstreamTextPlugin } from "./upstream-text.ts";
+import {
+  type Catalog,
+  catalogText,
+  loadUpstreamText,
+  NAME,
+  renameCatalog,
+  upstreamTextPlugin,
+} from "./upstream-text.ts";
 
 const DESKTOP = NodePath.resolve(import.meta.dirname, "../../apps/desktop");
 
@@ -51,6 +59,8 @@ interface Desktop {
     locale: string,
     owner: Readonly<Record<string, unknown>> | null,
   ) => Promise<string>;
+  readonly jsxKey: (text: unknown) => string;
+  readonly web: { readonly en: Catalog; readonly de: Catalog };
 }
 
 describe("upstream's text in a Pult build", () => {
@@ -64,6 +74,9 @@ describe("upstream's text in a Pult build", () => {
         import * as Effect from "effect/Effect";
         import * as Option from "effect/Option";
         import { msg } from "gt-i18n";
+        import { hashMessage } from "gt-i18n/internal";
+        import de from "../../web/src/i18n/translations/de.json";
+        import en from "../../web/src/i18n/translations/en.json";
         import { homeOwnedMessage } from "./backend/DesktopHomeOwner.ts";
         import * as ElectronApp from "./electron/ElectronApp.ts";
         import { applyLanguage, m } from "./i18n/messages.ts";
@@ -86,6 +99,8 @@ describe("upstream's text in a Pult build", () => {
           await useLanguage(locale);
           return homeOwnedMessage(Option.fromNullishOr(owner));
         };
+        export const jsxKey = (text) => hashMessage(text, { $format: "JSX" });
+        export const web = { de, en };
       `,
       electron: "export default {};",
     });
@@ -102,6 +117,24 @@ describe("upstream's text in a Pult build", () => {
       await desktop.text("de", { version: "1.2.3", logDir: "/T3 Code/logs" }),
       "Version 1.2.3. Pult versucht es im Hintergrund erneut. Logs: /T3 Code/logs",
     );
+  });
+
+  it("keeps the key and the translation of a renamed JSX text", () => {
+    const { en, de } = desktop.web;
+    const jsx = Object.entries(webEnglish as Catalog).filter(
+      ([, text]) => typeof text !== "string" && catalogText(text).search(NAME) !== -1,
+    );
+    assert.isNotEmpty(jsx);
+    for (const [key] of jsx) {
+      assert.equal(desktop.jsxKey(en[key]), key, catalogText(en[key]));
+      assert.notDeepEqual(de[key], en[key]);
+      // The translation takes the names that its English takes.
+      assert.equal(
+        catalogText(de[key]).search(NAME) === -1,
+        catalogText(en[key]).search(NAME) === -1,
+        catalogText(de[key]),
+      );
+    }
   });
 
   it("renames only the app to reopen when another server owns the home", async () => {
@@ -131,6 +164,52 @@ describe("upstream's text in a Pult build", () => {
   });
 });
 
+describe("a renamed text", () => {
+  const rename = (english: unknown, translation: unknown) =>
+    renameCatalog(pult, { key: english }, { key: translation }).key;
+
+  it("joins a German compound with hyphens", () => {
+    assert.equal(
+      rename("Your T3 Connect account in T3 Code", "Dein T3-Connect-Konto in der T3-Code-App"),
+      "Dein Hosted-Connect-Konto in der Pult-App",
+    );
+  });
+
+  it("keeps a name before a JSX variable in the source, the catalogs and the build", async () => {
+    const parts = (text: string) => [text, { i: 1, k: "_gt_value_1", v: "v" }, "."];
+    assert.deepEqual(
+      rename(parts("Restart T3 Code on "), parts("T3 Code neu starten auf ")),
+      parts("T3 Code neu starten auf "),
+    );
+    assert.deepEqual(rename(parts("Open T3 Code in "), parts("T3 Code ist ")), parts("Pult ist "));
+    const code = await bundle({
+      [NodePath.join(DESKTOP, "src/jsx.entry.jsx")]: `
+        import { jsx, Var } from "electron";
+        export const other = (name) => <Var>Restart T3 Code on <Var>{name}</Var>.</Var>;
+        export const own = () => <Var>Restart T3 Code on this device, through T3
+          Connect.</Var>;
+      `,
+    });
+    assert.include(code, "Restart T3 Code on ");
+    assert.include(code, "Restart Pult on this device, through Hosted Connect.");
+  });
+
+  it("has Pult's addresses, and upstream's default server brand", async () => {
+    const code = await bundle({
+      [NodePath.join(DESKTOP, "src/addresses.entry.ts")]: `
+        export { T3CODE_SERVER_BRAND } from "../../../packages/shared/src/serverBrand.ts";
+        export const addresses = ["https://t3.codes/download", "https://t3.codes/privacy-policy"];
+        export const others = ["https://t3.codes/downloads", "T3 Code services"];
+      `,
+    });
+    assert.include(code, '"https://github.com/ashakirzianov/pult/releases"');
+    assert.include(code, '"https://github.com/ashakirzianov/pult"');
+    assert.include(code, 'name: "T3 Code"');
+    // Whole ones only: the scan fails on any other address, and a longer word is another text.
+    assert.include(code, '"https://t3.codes/downloads", "Pult services"');
+  });
+});
+
 describe("a build that would lose a translation fails", () => {
   const LIBRARY = "/node_modules/generaltranslation/dist/id-x.mjs";
   const hash = (name: string) => `export function ${name}(string) {\n\treturn string;\n}\n`;
@@ -147,8 +226,8 @@ describe("a build that would lose a translation fails", () => {
     assert.include(failure, `hashString was found ${count} times`);
   });
 
-  it("when upstream's English already has a new name", () => {
-    for (const text of ["Open Pult", "Hosted Connect is off"])
+  it("when upstream's English has a new name, or a name with a hyphen", () => {
+    for (const text of ["Open Pult", "Hosted Connect is off", "Your T3-Connect account"])
       assert.throws(() => renameCatalog(pult, { key: text }, { key: text }), /cannot be restored/u);
   });
 

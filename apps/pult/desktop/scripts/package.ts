@@ -17,10 +17,11 @@
  *   script never sees `GITHUB_REPOSITORY` or `T3CODE_DESKTOP_UPDATE_REPOSITORY`
  *   (`pult/decisions`, `update-feed`).
  *
- * Unsigned, the bundle is signed ad hoc (`ad-hoc-signing`). Last, it writes
+ * Unsigned, the bundle is signed ad hoc (`ad-hoc-signing`). Then it writes
  * `COMMIT` beside the artifacts: the commit they were built from, or in an
  * monore checkout the changeset, followed by `dirty` when the working tree had
- * uncommitted changes (`commitNote.ts`).
+ * uncommitted changes (`commitNote.ts`). Last, it scans the app it built, in
+ * its zip or its folder, and fails on a T3 name it does not keep (`scan-names.ts`).
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -37,6 +38,7 @@ const {
   ...env
 } = process.env;
 const { feed, appVersion, args } = parseArgs(process.argv.slice(2));
+const startedAt = Date.now();
 
 run(
   NodePath.join(root, "node_modules/.bin/vp"),
@@ -57,6 +59,11 @@ run(
   },
 );
 writeCommitNote();
+run(
+  "node",
+  [NodePath.join(import.meta.dirname, "scan-names.ts"), ...builtApps()],
+  NodePath.join(root, "apps/pult"),
+);
 
 /** Takes `--feed` and `--app-version` out of the arguments; the rest pass through. */
 function parseArgs(argv: string[]): { feed: boolean; appVersion?: string; args: string[] } {
@@ -101,6 +108,20 @@ function outputDir(): string {
         ? flag.slice("--output-dir=".length)
         : args[index + 1];
   return NodePath.resolve(root, value ?? "release");
+}
+
+/** What this run built that holds the app: its zip, or a `dir` target's folder. Older ones may be beside them. */
+function builtApps(): string[] {
+  const directory = outputDir();
+  const built = NodeFS.readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() || entry.name.endsWith(".zip"))
+    .map((entry) => NodePath.join(directory, entry.name))
+    .filter((path) => NodeFS.statSync(path).ctimeMs >= startedAt);
+  if (built.length === 0) {
+    console.error(`[pult-package] ${directory} has no new zip or folder to scan for T3 names.`);
+    process.exit(1);
+  }
+  return built;
 }
 
 function writeCommitNote(): void {

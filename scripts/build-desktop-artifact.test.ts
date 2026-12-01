@@ -29,6 +29,7 @@ import {
   BuildCommandFailedError,
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
+  BRAND_FILE_EXCLUSIONS,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
@@ -765,6 +766,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       );
       assert.notInclude(JSON.stringify(ours), "T3");
+    }),
+  );
+
+  it.effect("leaves build inputs out of a brand's mac app, and of no other build", () =>
+    Effect.gen(function* () {
+      const pult = yield* importUnderPultsBrand;
+      const files = (create: typeof createBuildConfig, platform: "mac" | "linux") =>
+        create(platform, "dir", "0.1.0", false, false, undefined, undefined).pipe(
+          Effect.map((config) => config.files as ReadonlyArray<string>),
+        );
+      const upstreams = yield* files(createBuildConfig, "mac");
+      const ours = yield* files(pult.createBuildConfig, "mac");
+      assert.deepEqual(ours, [...upstreams, ...BRAND_FILE_EXCLUSIONS]);
+      assert.deepEqual(
+        yield* files(pult.createBuildConfig, "linux"),
+        yield* files(createBuildConfig, "linux"),
+      );
     }),
   );
 

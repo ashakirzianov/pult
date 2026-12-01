@@ -21,6 +21,7 @@ import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { loadUpstreamText, upstreamTextPlugin } from "../../scripts/lib/upstream-text";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel, type WebBrand } from "./src/branding.logic";
@@ -34,11 +35,19 @@ const webBrand: WebBrand = {
   baseName: brand.baseName.production,
   productionStageLabel: brand.productionStageLabel,
   t3Repository: brand.server?.t3Repository ?? true,
+  hidesDataNotices: brand.server?.analytics === null,
   wordmarkUrl:
     brand.webWordmark === null
       ? null
       : `data:image/svg+xml;base64,${NodeFS.readFileSync(`${import.meta.dirname}/../../${brand.webWordmark}`, "base64")}`,
 };
+
+// Pult: a branded build renames upstream's text; a dev server's prebundling would skip the hash patch.
+const upstreamText = await loadUpstreamText(brand);
+const upstreamTextPlugins = (): Plugin[] =>
+  upstreamText === null
+    ? []
+    : [{ ...upstreamTextPlugin(upstreamText), enforce: "pre", apply: "build" }];
 
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.
 const isSingleOriginDev = process.env.T3CODE_SINGLE_ORIGIN_DEV === "1";
@@ -338,6 +347,7 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
+      upstreamTextPlugins(),
       bootstrapTitlePlugin(),
       brandManifestPlugin(),
       devCompressionPlugin(),
@@ -465,7 +475,7 @@ export default defineConfig(({ command, mode }) => {
         },
       },
     },
-    worker: { format: "es" },
+    worker: { format: "es", plugins: upstreamTextPlugins },
     test: {
       projects: [
         ...(namesUnitTest === false ? [] : [defineProject(unitTestProject)]),

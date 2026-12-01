@@ -11,6 +11,8 @@ import {
   type StyleRule,
 } from "lightningcss";
 import { defineConfig, type Plugin } from "vite";
+import { loadDesktopBrand } from "../../scripts/lib/desktop-brand.ts";
+import { loadUpstreamText, upstreamTextPlugin } from "../../scripts/lib/upstream-text.ts";
 import { STUBS } from "./view/stubs.ts";
 
 // The thread view: upstream's web app, `apps/web`, built in place, and the files
@@ -301,6 +303,15 @@ const threadViewEnv = {
   APP_VERSION: appVersion,
 };
 
+// The page always has Pult's brand. A dev server's prebundling would skip the hash patch, so it keeps upstream's text.
+const upstreamText = await loadUpstreamText(
+  await loadDesktopBrand({ T3CODE_DESKTOP_BRAND: "apps/pult/desktop/src/brand.ts" }),
+);
+const upstreamTextPlugins = (): Plugin[] =>
+  upstreamText === null
+    ? []
+    : [{ ...upstreamTextPlugin(upstreamText), enforce: "pre", apply: "build" }];
+
 export default defineConfig({
   build: {
     target: "esnext",
@@ -321,10 +332,11 @@ export default defineConfig({
     },
   },
   // Upstream's too: the view's file viewers start module workers.
-  worker: { format: "es" },
+  worker: { format: "es", plugins: upstreamTextPlugins },
   // The view's file viewers load WebAssembly decoders as assets.
   assetsInclude: ["**/*.wasm"],
   plugins: [
+    upstreamTextPlugins(),
     threadViewStubs(),
     threadViewRelease(),
     // The view is built as the fork builds its web app, with the React Compiler; the shell's own React is not.

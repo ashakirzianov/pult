@@ -1026,6 +1026,16 @@ export const LINUX_FILE_EXCLUSIONS = [
   "!**/node_modules/node-pty/prebuilds/darwin-*/**/*",
 ] as const;
 
+// Pult: build inputs and other platforms' files, which nothing reads at runtime. A mac build under
+// a brand that renames upstream's text leaves them out.
+export const BRAND_FILE_EXCLUSIONS = [
+  "!patches",
+  "!patches/**/*",
+  "!apps/desktop/prod-resources/installer.nsh",
+  "!apps/desktop/prod-resources/linux",
+  "!apps/desktop/prod-resources/linux/**/*",
+] as const;
+
 // Native packages (node-pty, objc-js) ship prebuilds for both Darwin architectures; only universal
 // apps need both. macOS 27 warns that an arm64 app holding x64-only code won't open on macOS 28.
 export function resolveMacFileExclusions(arch?: typeof BuildArch.Type) {
@@ -2886,7 +2896,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,
       ...(platform === "mac"
-        ? resolveMacFileExclusions(arch)
+        ? [
+            ...resolveMacFileExclusions(arch),
+            ...(desktopBrand.upstreamText === undefined ? [] : BRAND_FILE_EXCLUSIONS),
+          ]
         : platform === "linux"
           ? LINUX_FILE_EXCLUSIONS
           : []),

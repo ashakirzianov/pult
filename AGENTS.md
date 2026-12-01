@@ -86,6 +86,7 @@ One builder, in a copy of its own (Rules), with no edits and nothing to land; on
    - In the page run, send to a New worktree from the pane, and from the composer strip under a file, since each is a root of its own and what upstream mounts once at its root can be missing from one or show twice.
    - Fixes inside the merge are expected, and are committed with it.
 4. **Review:** a second agent reviews before the land. It reads:
+   - upstream's added lines that have a T3 name, for what the scan of the built app cannot see: a value that something compares and a true reference to T3 Code, which go on the kept list (`apps/pult/desktop/src/keptTexts.ts`), and a text that Pult's name makes false, which is reported (`pult/decisions`, `upstream-text-renamed-at-build`);
    - the conflict list against both sides (`monore diff <path>` for ours, `git -C <git_clone> show <uptake.commit>:<path>` for theirs);
    - each rename carried over by hand;
    - every edit beyond the conflicts;

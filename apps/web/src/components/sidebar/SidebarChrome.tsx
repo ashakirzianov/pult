@@ -172,13 +172,9 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
-  // Pult: a brand renames the translated label, so the translations stay; German's is "T3-Code-Startseite".
-  const label = gt("T3 Code home");
   return (
     <Link
-      aria-label={
-        APP_WORDMARK_URL === null ? label : label.replaceAll(/T3[ -]Code/g, APP_BASE_NAME)
-      }
+      aria-label={gt("T3 Code home")}
       className={cn(
         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",

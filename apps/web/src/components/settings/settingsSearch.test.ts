@@ -8,6 +8,8 @@ import { UNKNOWN_SOURCE_CONTROL_CLIENT } from "@t3tools/client-runtime/source-co
 import * as Schema from "effect/Schema";
 import { decodeMsg } from "gt-react";
 
+import { webBrand } from "~/branding";
+
 import {
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
@@ -56,6 +58,18 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("finds the privacy policy unless the brand hides its notices", () => {
+    const found = () => searchSettings("privacy policy").map((item) => item.id);
+    expect(found()).toContain("privacy-policy");
+    const brand: { hidesDataNotices: boolean } = webBrand;
+    brand.hidesDataNotices = true;
+    try {
+      expect(found()).not.toContain("privacy-policy");
+    } finally {
+      brand.hidesDataNotices = false;
+    }
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

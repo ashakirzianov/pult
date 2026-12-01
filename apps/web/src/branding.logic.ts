@@ -25,6 +25,8 @@ export interface WebBrand {
   readonly wordmarkUrl: string | null;
   /** Offers what works in T3 Code's repository: `npx t3 triage`, and its issue form. */
   readonly t3Repository: boolean;
+  /** Hides the notices about usage data and T3's privacy policy. */
+  readonly hidesDataNotices: boolean;
 }
 
 /**

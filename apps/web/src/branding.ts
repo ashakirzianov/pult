@@ -18,7 +18,13 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 declare const __T3CODE_WEB_BRAND__: WebBrand | undefined;
 export const webBrand: WebBrand =
   typeof __T3CODE_WEB_BRAND__ === "undefined"
-    ? { baseName: "T3 Code", productionStageLabel: true, wordmarkUrl: null, t3Repository: true }
+    ? {
+        baseName: "T3 Code",
+        productionStageLabel: true,
+        wordmarkUrl: null,
+        t3Repository: true,
+        hidesDataNotices: false,
+      }
     : __T3CODE_WEB_BRAND__;
 
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
