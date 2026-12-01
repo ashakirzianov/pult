@@ -1,10 +1,10 @@
 import {
   THREAD_DETAILS_CARD_GAP,
   THREAD_DETAILS_CARD_MIN_WIDTH,
-  THREAD_DETAILS_CARD_WIDTH,
 } from "~/components/chat/threadDetailsCardLayout";
 
 const WIDTH_KEY = "pult-shell.details.width";
+const DEFAULT_WIDTH = 280;
 const MAX_WIDTH = 560;
 
 const clamp = (width: number) =>
@@ -12,7 +12,7 @@ const clamp = (width: number) =>
 
 function storedWidth(): number {
   const stored = Number(localStorage.getItem(WIDTH_KEY) ?? Number.NaN);
-  return Number.isFinite(stored) ? clamp(stored) : THREAD_DETAILS_CARD_WIDTH;
+  return Number.isFinite(stored) ? clamp(stored) : DEFAULT_WIDTH;
 }
 
 let width = storedWidth();

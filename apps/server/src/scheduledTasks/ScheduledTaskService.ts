@@ -504,6 +504,20 @@ export const layer = Layer.effect(
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+    // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
+    // Pult: checked when a task is saved, not when it fires (the launch below says why).
+    // Selected tracked repositories get worktrees whether or not the project folder is a
+    // repository.
+    const resolveWorkspaceStrategy = Effect.fn("ScheduledTaskService.resolveWorkspaceStrategy")(
+      function* (projectId: ProjectId, strategy: ScheduledTask["workspaceStrategy"]) {
+        return strategy.type === "worktree" &&
+          ((yield* managedFolders.isScratchProject(projectId)) ||
+            ((strategy.repositories ?? []).length === 0 &&
+              (yield* threadLaunch.isNonGitProject(projectId))))
+          ? ({ type: "root" } as const)
+          : strategy;
+      },
+    );
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
     // Existing webhook tasks stay stored but report why they do not run.
     const webhookPolicyBlock =
@@ -1137,6 +1151,9 @@ export const layer = Layer.effect(
                     modelSelection: active.modelSelection,
                     runtimeMode: active.runtimeMode,
                     interactionMode: active.interactionMode,
+                    // Pult: as stored, since while no plugin has its kind registered (a failed
+                    // activation, a shutdown) a monore root reads as a plain folder, and its
+                    // worktree stays one (`pult/decisions`, `monore-launch-default`).
                     workspaceStrategy: active.workspaceStrategy,
                     initialMessage: {
                       messageId,
@@ -1600,13 +1617,10 @@ export const layer = Layer.effect(
               return { token, secret, secretChanged };
             })
           : { token: null, secret: null, secretChanged: true };
-      // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
-      const workspaceStrategy: ScheduledTask["workspaceStrategy"] =
-        input.workspaceStrategy.type === "worktree" &&
-        ((yield* managedFolders.isScratchProject(input.projectId)) ||
-          (yield* threadLaunch.isNonGitProject(input.projectId)))
-          ? { type: "root" }
-          : input.workspaceStrategy;
+      const workspaceStrategy = yield* resolveWorkspaceStrategy(
+        input.projectId,
+        input.workspaceStrategy,
+      );
       const scheduleUnchanged =
         existingTask !== null &&
         existingTask.enabled === input.enabled &&

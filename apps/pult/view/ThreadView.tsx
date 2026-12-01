@@ -33,6 +33,7 @@ import {
   ComposerControlsSlot,
   ComposerControlsSlotEntries,
 } from "~/components/chat/ComposerFooterControls";
+import { ThreadHandoffDialogHost } from "~/components/chat/ThreadHandoffDialog";
 import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
 import { CustomSnoozeDialogHost } from "~/components/CustomSnoozeDialog";
 import {
@@ -421,6 +422,7 @@ function makeRoot(mount: Mount, bar: HTMLElement, composerOnly: boolean, arrived
               <ConfirmDialogHost />
               <WorktreeLayoutApprovalDialogHost />
               <CustomSnoozeDialogHost />
+              <ThreadHandoffDialogHost />
               {/* Keyed: a view moved to a new element with its target unchanged mounts its content again, since a moved scroller forgets where it stood. */}
               <SidebarProvider key={again} defaultOpen={false}>
                 <DetailsInFile value={composerOnly}>

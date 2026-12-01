@@ -16,6 +16,8 @@ export const STUBS: Readonly<Record<string, string>> = {
   "../web/src/components/chat/PanelLayoutControls.tsx": "view/panelLayoutControls.tsx",
   // The thread details: the shell's details' shelves over the thread view.
   "../web/src/components/chat/ThreadDetailsPanel.tsx": "view/ThreadDetailsPanel.tsx",
+  // A moved thread stays readable: no follower to where it continues.
+  "../web/src/components/chat/ThreadHandoffBanner.tsx": "view/stubs/ThreadHandoffBanner.ts",
   // Upstream's shortcuts gated to the view's elements, and the chords the workbench keeps.
   "../web/src/keybindings.ts": "view/keybindings.ts",
   // The provider registry without the provider packages, which the page leaves out.

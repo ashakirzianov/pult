@@ -19,12 +19,13 @@ export interface ChatCanvasMeasurements {
   readonly maxChatWidth: number;
   readonly maxHtmlPreviewWidth: number;
   readonly minChatWidth: number;
+  readonly detailsCardWidth: number;
   readonly composerHeight: number;
   readonly timelineGutter: number;
   /** The find bar's box in canvas coordinates while it is shown. */
   readonly findBar: CanvasEdges | null;
   /** Pult: the width the user dragged the details card to; upstream's app sets none. */
-  readonly detailsCardWidth?: number;
+  readonly preferredDetailsCardWidth?: number;
 }
 
 interface ChatCanvasStoreState {
@@ -50,6 +51,7 @@ const INITIAL_MEASUREMENTS: ChatCanvasMeasurements = {
   maxChatWidth: 768,
   maxHtmlPreviewWidth: 768,
   minChatWidth: 640,
+  detailsCardWidth: 280,
   composerHeight: 0,
   timelineGutter: 0,
   findBar: null,
@@ -67,9 +69,10 @@ const sameMeasurements = (a: ChatCanvasMeasurements, b: ChatCanvasMeasurements) 
   a.maxChatWidth === b.maxChatWidth &&
   a.maxHtmlPreviewWidth === b.maxHtmlPreviewWidth &&
   a.minChatWidth === b.minChatWidth &&
+  a.detailsCardWidth === b.detailsCardWidth &&
   a.composerHeight === b.composerHeight &&
   a.timelineGutter === b.timelineGutter &&
-  a.detailsCardWidth === b.detailsCardWidth &&
+  a.preferredDetailsCardWidth === b.preferredDetailsCardWidth &&
   sameEdges(a.findBar, b.findBar);
 
 /**
@@ -132,12 +135,13 @@ export function resolveChatCanvasModel({
   const preferredDetailsCard = resolveThreadDetailsCardLayout({
     container,
     narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+    width: measurements.detailsCardWidth,
     lane,
     frame: null,
     topInset: detailsCardTopInset,
-    ...(measurements.detailsCardWidth === undefined
+    ...(measurements.preferredDetailsCardWidth === undefined
       ? {}
-      : { preferredWidth: measurements.detailsCardWidth }),
+      : { preferredWidth: measurements.preferredDetailsCardWidth }),
   });
   // The canvas outlives thread switches, so a measurement only counts for the
   // thread whose card is shown now.
@@ -175,13 +179,14 @@ export function resolveChatCanvasModel({
   const detailsCardPlacement = resolveThreadDetailsCardLayout({
     container,
     narrowestWidth: measurements.narrowestWidth ?? measurements.width,
+    width: measurements.detailsCardWidth,
     lane,
     frame: layout.frame,
     overlapsDetailsCard: layout.overlapsDetailsCard,
     topInset: detailsCardTopInset,
-    ...(measurements.detailsCardWidth === undefined
+    ...(measurements.preferredDetailsCardWidth === undefined
       ? {}
-      : { preferredWidth: measurements.detailsCardWidth }),
+      : { preferredWidth: measurements.preferredDetailsCardWidth }),
   });
   const detailsCardMode: ThreadPanelPresentation = detailsCardPlacement ? "inline" : "popover";
   return {

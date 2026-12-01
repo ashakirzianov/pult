@@ -2,8 +2,6 @@ import type { PreviewMiniPlayerFrame } from "../preview/previewMiniPlayerLayout"
 import { DETAILS_CARD_CLEARANCE } from "./chatCanvasLayout";
 
 export const THREAD_DETAILS_CARD_GAP = 12;
-// Keep in sync with --thread-details-panel-width.
-export const THREAD_DETAILS_CARD_WIDTH = 280;
 // Pult: the sidebar part's 170px minimum includes the outer inset; the card's width excludes it.
 export const THREAD_DETAILS_CARD_MIN_WIDTH = 170 - THREAD_DETAILS_CARD_GAP;
 
@@ -19,6 +17,7 @@ export function resolveThreadDetailsCardDensity(
 export function resolveThreadDetailsCardLayout({
   container,
   narrowestWidth = container.width,
+  width: measuredWidth,
   lane,
   frame,
   overlapsDetailsCard = false,
@@ -28,6 +27,8 @@ export function resolveThreadDetailsCardLayout({
   container: { width: number; height: number };
   // While a panel animates the container, the card fits only if it fits at both ends.
   narrowestWidth?: number;
+  /** The measured --thread-details-panel-width, which scales with the interface font size. */
+  width: number;
   lane: { padding: number; minChatWidth: number };
   frame: PreviewMiniPlayerFrame | null;
   overlapsDetailsCard?: boolean;
@@ -43,7 +44,7 @@ export function resolveThreadDetailsCardLayout({
   // Pult: a card of a dragged width gives way to the chat's lane, down to the narrowest it drags to.
   const width =
     preferredWidth === undefined
-      ? THREAD_DETAILS_CARD_WIDTH
+      ? measuredWidth
       : Math.min(preferredWidth, Math.max(room, THREAD_DETAILS_CARD_MIN_WIDTH));
   if (room < width) return null;
   const x = container.width - width - gap;

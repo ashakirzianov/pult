@@ -75,6 +75,12 @@ export function makeThreadRouter(input: {
     getParentRoute: () => rootRoute,
     path: "projects/$projectKey",
   });
+  // Without it the router takes a linked thread's path for a thread of an environment "linked".
+  const linkedThreadRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
+    validateSearch: anySearch,
+  });
   const settingsRoutes = (
     ["connections", "providers", "scheduled-tasks", "source-control"] as const
   ).map((page) =>
@@ -90,6 +96,7 @@ export function makeThreadRouter(input: {
     restingRoute,
     pullRequestsRoute,
     projectRoute,
+    linkedThreadRoute,
     ...settingsRoutes,
   ]);
   return createRouter({
