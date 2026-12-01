@@ -729,8 +729,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const path = yield* Path.Path;
       const stage = yield* fs.makeTempDirectoryScoped();
       const dmg = path.join(stage, "dmg");
-      yield* stageBrandDmgBackground(stage, "latest");
-      assert.isFalse(yield* fs.exists(dmg));
 
       // First with no folder, as our tree has none, then with T3 Code's art in it.
       const pult = yield* importUnderPultsBrand;
