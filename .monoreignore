@@ -25,6 +25,7 @@
 /apps/mobile/assets/android-splash-icon-nightly.png
 /apps/mobile/assets/android-splash-icon-prod.png
 /apps/mobile/assets/widget/T3Mark.svg
+/apps/mobile/modules/t3-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml
 /apps/marketing/public/95/t3-code-concepts/
 /apps/marketing/public/apple-touch-icon.png
 /apps/marketing/public/favicon-16x16.png
