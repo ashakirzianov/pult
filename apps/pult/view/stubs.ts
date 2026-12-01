@@ -20,4 +20,9 @@ export const STUBS: Readonly<Record<string, string>> = {
   "../web/src/keybindings.ts": "view/keybindings.ts",
   // The provider registry without the provider packages, which the page leaves out.
   "../web/src/components/settings/providerDriverMeta.ts": "view/stubs/providerDriverMeta.ts",
+  // No T3 marks (`TRADEMARK.md`): Pult's P on the timeline's rows, nothing in the pull request notice.
+  "../web/src/components/T3Wordmark.tsx": "view/stubs/T3Wordmark.ts",
+  "../web/src/components/T3AppIcon.tsx": "view/stubs/T3AppIcon.ts",
+  // No offer to star upstream's repository from the user's GitHub account.
+  "../web/src/components/GitHubStarPrompt.tsx": "view/stubs/GitHubStarPrompt.ts",
 };
