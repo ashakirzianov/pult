@@ -51,7 +51,6 @@ import * as VcsStatusBroadcaster from "../../../apps/server/src/vcs/VcsStatusBro
 import * as WorkflowForge from "../../../apps/server/src/workflows/WorkflowForge.ts";
 import * as WorkspacePaths from "../../../apps/server/src/workspace/WorkspacePaths.ts";
 import * as WorktreeSetupTracker from "../../../apps/server/src/project/WorktreeSetupTracker.ts";
-import * as MonoreVcsDriver from "../../../apps/server/src/vcs/MonoreVcsDriver.ts";
 import * as VcsDriverRegistry from "../../../apps/server/src/vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../../../apps/server/src/vcs/VcsProcess.ts";
 import * as McpProviderSessions from "../../../packages/provider-core/src/server/McpProviderSessions.ts";
@@ -142,7 +141,6 @@ it.effect("the plugin activates over the production orchestration services", () 
           Layer.mock(ManagedEndpoint.CloudManagedEndpointRuntime)({}),
           Layer.mock(GitVcsDriver.GitVcsDriver)({}),
           Layer.mock(GitWorkflow.GitWorkflowService)({}),
-          Layer.mock(MonoreVcsDriver.MonoreVcsDriver)({}),
           FetchHttpClient.layer,
           ManagedPolicy.layerTest(),
           McpSessions.layer,
@@ -191,8 +189,9 @@ it.effect("the plugin activates over the production orchestration services", () 
             platform,
             McpServer.McpServer.layer,
             // Not the runtime's either: the server's source control layers sit beside it.
-            Layer.mock(MonoreVcsDriver.MonoreVcsDriver)({}),
             Layer.succeedContext(vcs),
+            // Provided around the whole server, for the monore kind's CLI; none runs here.
+            Layer.mock(VcsProcess.VcsProcess)({}),
             Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
             // Nor its preview layers, which the settle reactions ask for.
             Layer.mock(PreviewManager.PreviewManager)({}),

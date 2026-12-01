@@ -78,8 +78,7 @@ import {
 import * as ThreadLaunchGuard from "./ThreadLaunchGuard.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as MonoreCopies from "../vcs/MonoreCopies.ts";
-import * as MonoreVcsDriver from "../vcs/MonoreVcsDriver.ts";
+import * as VcsWorkflow from "../vcs/VcsWorkflow.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
@@ -169,17 +168,9 @@ interface HarnessOptions {
     dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"],
   ) => ReturnType<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
-  /** Whether monore copies the project's checkout; only a project rooted at a marker asks. */
-  readonly canCopy?: MonoreVcsDriver.MonoreVcsDriver["Service"]["canCopy"];
-  /** The project's folder, `/repo` by default. */
-  readonly workspaceRoot?: string;
 }
 
 function makeHarness(options: HarnessOptions = {}) {
-  const harnessProject =
-    options.workspaceRoot === undefined
-      ? project
-      : { ...project, workspaceRoot: options.workspaceRoot };
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
@@ -230,9 +221,6 @@ function makeHarness(options: HarnessOptions = {}) {
     Layer.mock(CheckpointStore.CheckpointStore)({
       isGitRepository: options.isGitRepository ?? (() => Effect.succeed(true)),
     }),
-    Layer.mock(MonoreVcsDriver.MonoreVcsDriver)({
-      canCopy: options.canCopy ?? (() => Effect.die("a monore checkout's test names canCopy")),
-    }),
     Layer.succeed(ProjectService.ProjectService, {
       create: () => Effect.die("unused"),
       bootstrap: () => Effect.die("unused"),
@@ -242,19 +230,19 @@ function makeHarness(options: HarnessOptions = {}) {
       getById: (id) =>
         Effect.succeed(
           id === projectId
-            ? Option.some(harnessProject)
+            ? Option.some(project)
             : id === otherProjectId
               ? Option.some(otherProject)
               : Option.none(),
         ),
-      getByWorkspaceRoot: () => Effect.succeedSome(harnessProject),
+      getByWorkspaceRoot: () => Effect.succeedSome(project),
       workspaceScanDirectory: () => Effect.die("unused"),
       snapshot: Effect.die("unused"),
       getShell: () => Effect.die("unused"),
       listShells: () => Effect.die("unused"),
     }),
     Layer.mock(GitWorkflow.GitWorkflowService)({
-      repositoryRoot: () => Effect.succeed(harnessProject.workspaceRoot),
+      repositoryRoot: () => Effect.succeed(project.workspaceRoot),
       createWorktree,
       renameBranch,
       fetchWorktreeBaseCommit:
@@ -270,6 +258,8 @@ function makeHarness(options: HarnessOptions = {}) {
       listLocalBranchNames: () => Effect.succeed([]),
       removeWorktree,
       deleteLocalBranch,
+      isCheckoutRoot: () => Effect.succeed(false),
+      canCopy: () => Effect.succeed(false),
       ...options.git,
     }),
     Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
@@ -331,7 +321,7 @@ function makeHarness(options: HarnessOptions = {}) {
           ? Option.some({
               projectId,
               title: project.title,
-              workspaceRoot: harnessProject.workspaceRoot,
+              workspaceRoot: project.workspaceRoot,
               defaultModelSelection: project.defaultModelSelection,
               defaultThreadEnvMode: null,
               hasCustomTitle: false,
@@ -4340,11 +4330,7 @@ it.effect.each(["origin/master", ":/initial"])(
 
 it.effect("launches a monore project's copy on main and refuses another line or a branch", () =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const root = yield* fs.realPath(
-      yield* fs.makeTempDirectoryScoped({ prefix: "launch-monore-" }),
-    );
-    yield* fs.writeFileString(`${root}/.monore-checkout`, "0b5e7a1c-3f2d-4e8a-9b6c-1d2e3f4a5b6c\n");
+    const root = project.workspaceRoot;
     // Whether a new thread or a schedule on the project gets a copy, and whether the copy's
     // launch is left to report what monore could not read.
     const copies = (layer: ReturnType<typeof makeHarness>["layer"]) =>
@@ -4361,9 +4347,7 @@ it.effect("launches a monore project's copy on main and refuses another line or 
       );
     // GitWorkflowService's answers for a monore checkout: no repository, remote or commit of git's.
     const harness = makeHarness({
-      workspaceRoot: root,
       isGitRepository: () => Effect.succeed(false),
-      canCopy: () => Effect.succeed(true),
       createWorktree: () =>
         Effect.succeed({ worktree: { path: "/repo-worktrees/copy", refName: "main" } }),
       fetchWorktreeBaseCommit: () => Effect.succeed(null),
@@ -4375,6 +4359,8 @@ it.effect("launches a monore project's copy on main and refuses another line or 
             new GitCommandError({ operation: "test", command: "vcs-route", cwd, detail: "monore" }),
           ),
         currentBranch: () => Effect.succeed("main"),
+        isCheckoutRoot: () => Effect.succeed(true),
+        canCopy: () => Effect.succeed(true),
       },
     });
     yield* Effect.gen(function* () {
@@ -4383,7 +4369,7 @@ it.effect("launches a monore project's copy on main and refuses another line or 
         launches
           .checkWorktreeBase({ projectId, workspaceStrategy: { type: "worktree", ...workspace } })
           .pipe(Effect.match({ onSuccess: () => "accepted", onFailure: (error) => error.message }));
-      const refused = `Project "Project" (${root}): ${MonoreCopies.NO_BRANCHES}`;
+      const refused = `Project "Project" (${root}): ${VcsWorkflow.NO_BRANCHES}`;
       assert.deepEqual(
         yield* Effect.forEach(
           [
@@ -4433,24 +4419,23 @@ it.effect("launches a monore project's copy on main and refuses another line or 
     assert.deepEqual(yield* copies(harness.layer), [true, false]);
     // The whole tree is not copied, so its threads and schedules stay in the root.
     const whole = makeHarness({
-      workspaceRoot: root,
       isGitRepository: () => Effect.succeed(false),
-      canCopy: () => Effect.succeed(false),
+      git: { isCheckoutRoot: () => Effect.succeed(true) },
     });
     assert.deepEqual(yield* copies(whole.layer), [false, true]);
     const unreadable = makeHarness({
-      workspaceRoot: root,
       isGitRepository: () => Effect.succeed(false),
-      canCopy: (cwd) =>
-        Effect.fail(
-          new GitCommandError({ operation: "test", command: "monore", cwd, detail: "no CLI" }),
-        ),
+      git: {
+        isCheckoutRoot: () => Effect.succeed(true),
+        canCopy: (cwd) =>
+          Effect.fail(
+            new GitCommandError({ operation: "test", command: "monore", cwd, detail: "no CLI" }),
+          ),
+      },
     });
     assert.deepEqual(yield* copies(unreadable.layer), ["unreadable", false]);
     // A folder inside a checkout is no checkout's root, so it gets no copy.
-    yield* fs.makeDirectory(`${root}/notes`);
     const inside = makeHarness({
-      workspaceRoot: `${root}/notes`,
       isGitRepository: () => Effect.succeed(false),
       git: { repositoryRoot: () => Effect.succeed(null) },
     });
@@ -4463,7 +4448,7 @@ it.effect("launches a monore project's copy on main and refuses another line or 
       Effect.provide(inside.layer),
     );
     assert.equal(error._tag, "ThreadLaunchNotRepositoryError");
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }),
 );
 
 it.effect("leaves uncertain Git detection failures to workspace preparation", () =>

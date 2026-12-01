@@ -1,12 +1,9 @@
-// Pult: the `monore` CLI's boundary. It runs on its own login and a checkout's own server,
+// The `monore` CLI's boundary. It runs on its own login and a checkout's own server,
 // the server's environment passed through untouched; every JSON document is decoded
 // against the Schemas pinned here at `format` 1, so a changed shape fails loud.
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-
 import { GitCommandError, type VcsError } from "@t3tools/contracts";
 
-import * as VcsProcess from "./VcsProcess.ts";
+import { Effect, Schema, type VcsProcess } from "../host.ts";
 
 /** The CLI's JSON format this server reads. */
 const MONORE_JSON_FORMAT = 1;

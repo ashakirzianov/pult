@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-// Pult: `monore` is a monore checkout, driven through its CLI (`apps/server/src/vcs/MonoreVcsDriver.ts`).
+// Pult: `monore` is a monore checkout, driven through its CLI (`plugins/pult/src/monore/driver.ts`).
 export const VcsDriverKind = Schema.Literals(["git", "jj", "monore", "unknown"]);
 export type VcsDriverKind = typeof VcsDriverKind.Type;
 

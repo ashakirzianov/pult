@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
 // @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
-// Pult: a thread's copy of a checkout, made and removed through the worktree calls of
+// A thread's copy of a checkout, made and removed through the worktree calls of
 // `GitWorkflowService`, over a real `monore` against `scm-server serve` (monore
 // `pult/tasks/thread-copies.task`, "Test plan"). Skipped, with the reason printed, unless
 // MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the two binaries.
@@ -10,9 +10,6 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-
 import {
   EnvironmentId,
   NodeId,
@@ -26,28 +23,32 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 
-import * as ServerConfig from "../config.ts";
-import * as GitManager from "../git/GitManager.ts";
-import * as GitWorkflowService from "../git/GitWorkflowService.ts";
-import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
-import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
-import * as SecretRequests from "../secrets/SecretRequests.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "./GitVcsDriver.ts";
-import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
-import * as VcsProcess from "./VcsProcess.ts";
-import * as VcsProjectConfig from "./VcsProjectConfig.ts";
-import * as MonoreCli from "./MonoreCli.ts";
-import { NO_BRANCHES } from "./MonoreCopies.ts";
-import { MONORE_MARKER } from "./MonoreVcsDriver.ts";
-import * as MonoreVcsDriver from "./MonoreVcsDriver.ts";
+// The server's services a launch and `delegate_task` go through, which the plugin itself never imports.
+import * as GitManager from "../../../../apps/server/src/git/GitManager.ts";
+import * as GitWorkflowService from "../../../../apps/server/src/git/GitWorkflowService.ts";
+import * as OrchestratorMcpService from "../../../../apps/server/src/mcp/OrchestratorMcpService.ts";
+import * as ProviderAdapterRegistry from "../../../../apps/server/src/orchestration-v2/ProviderAdapterRegistry.ts";
+import * as RemoteDelegation from "../../../../apps/server/src/peer/RemoteDelegation.ts";
+import * as ScheduledTaskService from "../../../../apps/server/src/scheduledTasks/ScheduledTaskService.ts";
+import * as SecretRequests from "../../../../apps/server/src/secrets/SecretRequests.ts";
+import * as GitVcsDriver from "../../../../apps/server/src/vcs/GitVcsDriver.ts";
+import * as VcsProjectConfig from "../../../../apps/server/src/vcs/VcsProjectConfig.ts";
+import {
+  Effect,
+  Layer,
+  type McpInvocationContext,
+  ProjectService,
+  ProviderRegistry,
+  ServerConfig,
+  ServerSettings,
+  ThreadLaunchService,
+  ThreadManagementService,
+  VcsDriverRegistry,
+  VcsProcess,
+  VcsWorkflow,
+} from "../host.ts";
+import * as MonoreCli from "./cli.ts";
+import { MONORE_MARKER } from "./driver.ts";
 import {
   committed,
   landed,
@@ -58,7 +59,7 @@ import {
   UNKNOWN_TOKEN,
   MONORE,
   type MonoreTestServer,
-} from "./MonoreVcsDriver.testkit.ts";
+} from "./driver.testkit.ts";
 
 const platform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 
@@ -101,7 +102,6 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
   const layer = () =>
     Layer.merge(GitWorkflowService.layer, layerRegistered).pipe(
       Layer.provide(Layer.mock(GitManager.GitManager)({})),
-      Layer.provideMerge(MonoreVcsDriver.layer),
       Layer.provideMerge(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),
       Layer.provideMerge(GitVcsDriver.layer),
       Layer.provideMerge(VcsProcess.layer),
@@ -153,7 +153,7 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
       slashCommands: [],
       skills: [],
     } as ServerProvider;
-    const scope: McpInvocationScope = {
+    const scope: McpInvocationContext.McpInvocationScope = {
       environmentId: EnvironmentId.make("environment:copies"),
       requestNamespace: "provider-session:copies",
       thread: {
@@ -311,9 +311,9 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
           );
         assert.equal(
           yield* refusal({ cwd: root, refName: "main", newRefName: "feat/x" }),
-          NO_BRANCHES,
+          VcsWorkflow.NO_BRANCHES,
         );
-        assert.equal(yield* refusal({ cwd: root, refName: first }), NO_BRANCHES);
+        assert.equal(yield* refusal({ cwd: root, refName: first }), VcsWorkflow.NO_BRANCHES);
         assert.include(
           yield* refusal({ cwd: NodePath.join(root, "sub"), refName: "main" }),
           "only a checkout's root gets a copy",
@@ -323,14 +323,27 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
           "a checkout of the whole tree, which is not copied",
         );
         assert.deepEqual(copiesOfRoot(), before);
-        // What a launch with no workspace asks before it defaults to a copy.
-        const driver = yield* MonoreVcsDriver.MonoreVcsDriver;
-        assert.deepEqual(yield* Effect.forEach([root, whole], (dir) => driver.canCopy(dir)), [
-          true,
-          false,
-        ]);
+        // What a launch asks: whether the folder is a checkout's root, and whether it is copied.
+        assert.deepEqual(
+          yield* Effect.forEach([root, whole, NodePath.join(root, "sub")], (dir) =>
+            Effect.all([workflow.isCheckoutRoot(dir), workflow.canCopy(dir)]),
+          ),
+          [
+            [true, true],
+            [true, false],
+            [false, false],
+          ],
+        );
+        // A marker monore lists no checkout for: a root whose copy would fail too.
+        const unlisted = NodePath.join(harness.scratch, "unlisted");
+        NodeFS.mkdirSync(unlisted);
+        NodeFS.writeFileSync(
+          NodePath.join(unlisted, MONORE_MARKER),
+          "0b5e7a1c-3f2d-4e8a-9b6c-1d2e3f4a5b6c\n",
+        );
+        assert.isTrue(yield* workflow.isCheckoutRoot(unlisted));
         assert.include(
-          (yield* Effect.flip(driver.canCopy(NodePath.join(root, "sub")))).detail,
+          (yield* Effect.flip(workflow.canCopy(unlisted))).detail,
           "only a checkout's root gets a copy",
         );
       }),
@@ -426,13 +439,14 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
       () =>
         Effect.gen(function* () {
           const workflow = yield* GitWorkflowService.GitWorkflowService;
-          const driver = yield* MonoreVcsDriver.MonoreVcsDriver;
+          const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
+          const { cleanSettledCopy } = (yield* registry.resolve({ cwd: root })).workflow!;
           const make = () =>
             workflow
               .createWorktree({ cwd: root, refName: "main", path: null })
               .pipe(Effect.map((result) => result.worktree.path));
           const clean = (path: string, activeThreadIds: ReadonlyArray<string> = []) =>
-            driver.cleanSettledCopy({ cwd: root, path, activeThreadIds });
+            cleanSettledCopy({ cwd: root, path, activeThreadIds });
 
           const shared = yield* make();
           assert.deepEqual(yield* clean(shared, ["thread:other"]), {
@@ -493,7 +507,7 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
         const alone = yield* workflow
           .createWorktree({ cwd: root, refName: parent.head, path: null })
           .pipe(Effect.flip);
-        assert.equal(alone.detail, NO_BRANCHES);
+        assert.equal(alone.detail, VcsWorkflow.NO_BRANCHES);
 
         // As the launch makes the child's workspace from the strategy.
         const { worktree } = yield* workflow.createWorktree({

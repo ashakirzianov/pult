@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
 // @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
-// Pult: a monore checkout's source control through the services the RPCs call, over a
+// A monore checkout's source control through the services the RPCs call, over a
 // real `monore` against `scm-server serve` on a memory store (monore
 // `pult/tasks/xaxis-source-control.task`, "Test plan"). Skipped, with the reason printed,
 // unless MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the two binaries.
@@ -10,23 +10,26 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import type { GitActionProgressEvent, GitRunStackedActionInput } from "@t3tools/contracts";
 
-import * as ServerConfig from "../config.ts";
-import * as GitManager from "../git/GitManager.ts";
-import * as GitWorkflowService from "../git/GitWorkflowService.ts";
-import * as ReviewService from "../review/ReviewService.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
-import * as GitVcsDriver from "./GitVcsDriver.ts";
-import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
-import * as VcsProcess from "./VcsProcess.ts";
-import * as VcsProjectConfig from "./VcsProjectConfig.ts";
-import { MONORE_HEAD_REF, MONORE_TIP_REF } from "./MonoreVcsDriver.ts";
-import * as MonoreCli from "./MonoreCli.ts";
-import * as MonoreVcsDriver from "./MonoreVcsDriver.ts";
+// The server's services the RPCs call, which the plugin itself never imports.
+import * as GitManager from "../../../../apps/server/src/git/GitManager.ts";
+import * as GitWorkflowService from "../../../../apps/server/src/git/GitWorkflowService.ts";
+import * as ReviewService from "../../../../apps/server/src/review/ReviewService.ts";
+import * as GitVcsDriver from "../../../../apps/server/src/vcs/GitVcsDriver.ts";
+import * as VcsProjectConfig from "../../../../apps/server/src/vcs/VcsProjectConfig.ts";
+import * as KnownWorkspaces from "../../../../apps/server/src/workspace/KnownWorkspaces.ts";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  ServerConfig,
+  ServerSettings,
+  VcsDriverRegistry,
+  VcsProcess,
+} from "../host.ts";
+import * as MonoreCli from "./cli.ts";
+import { makeVcsDriver, MONORE_HEAD_REF, MONORE_MARKER, MONORE_TIP_REF } from "./driver.ts";
 import {
   committed,
   landed,
@@ -37,11 +40,37 @@ import {
   UNKNOWN_TOKEN,
   MONORE,
   type MonoreTestServer,
-} from "./MonoreVcsDriver.testkit.ts";
+} from "./driver.testkit.ts";
 
 const suite = suiteName("MonoreVcsDriver");
 
 const platform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
+
+it.effect(
+  "finds a checkout's root by its marker, from a folder inside it, and none elsewhere",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const temp = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-monore-detect-" }),
+      );
+      const root = NodePath.join(temp, "checkout");
+      const inside = NodePath.join(root, "sub", "deeper");
+      yield* fs.makeDirectory(inside, { recursive: true });
+      yield* fs.writeFileString(
+        NodePath.join(root, MONORE_MARKER),
+        "c078d1e2-6c3d-421c-b76d-a859c655780a\n",
+      );
+      const driver = yield* makeVcsDriver;
+      const found = yield* driver.detectRepository(inside);
+      assert.deepInclude(found, {
+        kind: "monore",
+        rootPath: root,
+        metadataPath: NodePath.join(root, MONORE_MARKER),
+      });
+      assert.isNull(yield* driver.detectRepository(temp));
+    }).pipe(Effect.provide(platform)),
+);
 
 describe.skipIf(skipped)(suite, () => {
   let harness: MonoreTestServer;
@@ -73,7 +102,6 @@ describe.skipIf(skipped)(suite, () => {
       Layer.provide(
         Layer.mock(KnownWorkspaces.KnownWorkspaces)({ contains: () => Effect.succeed(true) }),
       ),
-      Layer.provideMerge(MonoreVcsDriver.layer),
       Layer.provideMerge(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),
       Layer.provideMerge(GitVcsDriver.layer),
       Layer.provideMerge(VcsProcess.layer),
@@ -541,7 +569,8 @@ describe.skipIf(skipped)(suite, () => {
 
     it.effect("queues one checkout's verbs, so none meets the CLI's lock", () =>
       Effect.gen(function* () {
-        const driver = yield* MonoreVcsDriver.MonoreVcsDriver;
+        const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
+        const driver = (yield* registry.resolve({ cwd: b })).workflow!;
         const workflow = yield* GitWorkflowService.GitWorkflowService;
         NodeFS.writeFileSync(NodePath.join(a, "q.txt"), "queued\n");
         monore(a, "commit", "-m", "for b to get");

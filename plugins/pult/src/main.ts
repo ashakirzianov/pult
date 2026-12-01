@@ -29,6 +29,7 @@ import { forAsks } from "./stars/forAsks.ts";
 import { tellRetiredAsks } from "./stars/retiredAsks.ts";
 import * as Stars from "./stars/stars.ts";
 import * as SettledThreads from "./threads/settled.ts";
+import * as MonoreDriver from "./monore/driver.ts";
 import * as MonoreKept from "./monore/kept.ts";
 import * as MonoreKind from "./monore/kind.ts";
 
@@ -52,7 +53,8 @@ const features: ReadonlyArray<string> = [
 
 export const activate = Effect.fn("PultPlugin.activate")(function* (host: PluginHost) {
   // First, so the server's services read a monore checkout as one from here on.
-  yield* MonoreKind.register;
+  const monore = yield* MonoreDriver.make;
+  yield* MonoreKind.register(monore);
   // What settling or archiving a thread does beyond upstream's settle.
   yield* SettledThreads.make();
   const deliverTo = yield* Delivery.make;
@@ -78,7 +80,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   yield* ChildFailures.make(stars, delivering.deliver);
   // Only where the desktop app opts its server in; elsewhere it builds to nothing.
   yield* Layer.build(InstallAtRest.layer);
-  const kept = yield* MonoreKept.make(stars.directory);
+  const kept = yield* MonoreKept.make(stars.directory, monore);
   const tools = Layer.mergeAll(
     yield* MessageTool.make(stars, delivering.deliver),
     yield* ListTool.make(stars),

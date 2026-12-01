@@ -45,8 +45,8 @@ export const resolveNearestCheckout = Effect.fn("devHome.resolveNearestCheckout"
       yield* fileSystem.stat(path.join(directory, ".git")).pipe(Effect.option),
     );
     // Pult: a monore checkout is known by its marker, a file holding the checkout's id, as the
-    // server's `MonoreVcsDriver` reads it. The nearer of the marker and `.git` decides
-    // (`pult/decisions`, `vcs-detection-nearest`), and both in one folder is refused.
+    // plugin's driver (`plugins/pult/src/monore/driver.ts`) reads it. The nearer of the marker and
+    // `.git` decides (`pult/decisions`, `vcs-detection-nearest`), and both in one folder is refused.
     const monoreMarker = yield* fileSystem
       .readFileString(path.join(directory, ".monore-checkout"))
       .pipe(Effect.orElseSucceed(() => ""));

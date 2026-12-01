@@ -28,6 +28,13 @@ import type {
 import type * as GitManager from "../git/GitManager.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";
 
+/**
+ * A registered kind's one line and no branches: what its copy refuses another base or a branch with,
+ * and a launch before its thread exists.
+ */
+export const NO_BRANCHES =
+  "A project kept in monore has one line, main, and no branches: pass baseRef main and no branch.";
+
 /** What a settle did with a thread's copy: removed it, or kept it and why. */
 export type SettledCopy =
   | { readonly removed: true }
@@ -69,6 +76,11 @@ export interface VcsWorkflow {
     input: VcsCreateWorktreeInput,
     progress?: GitVcsDriver.CreateWorktreeProgress,
   ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
+  /**
+   * Whether `createCopy` copies the checkout whose root is `root`: asked for a launch that names no
+   * workspace, and for whether a schedule's or a delegated child's worktree can be one.
+   */
+  readonly canCopy: (root: string) => Effect.Effect<boolean, GitCommandError>;
   /** `vcs.removeWorktree` of a copy: `force` lets uncommitted edits go. */
   readonly removeCopy: (input: VcsRemoveWorktreeInput) => Effect.Effect<void, GitCommandError>;
   /** The base `delegate_task`'s isolated child of the checkout at `cwd` starts at. */

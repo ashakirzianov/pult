@@ -13,7 +13,7 @@ import { AuthOrchestrationReadScope, AuthSessionId, RunId } from "@t3tools/contr
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as TestClock from "effect/testing/TestClock";
 
-// The real loader, bundled list, routes and driver, which the plugin itself never imports.
+// The real loader, bundled list and routes, which the plugin itself never imports.
 import * as EnvironmentAuth from "../../../../apps/server/src/auth/EnvironmentAuth.ts";
 import { bundledPlugins } from "../../../../apps/server/src/plugins/bundled.ts";
 import * as PluginsHttp from "../../../../apps/server/src/plugins/http.ts";
@@ -21,14 +21,6 @@ import * as PluginLoader from "../../../../apps/server/src/plugins/PluginLoader.
 import * as ExtensionUi from "../../../../apps/server/src/plugins/ExtensionUi.ts";
 import * as ServerSettings from "../../../../apps/server/src/serverSettings.ts";
 import * as VcsProcess from "../../../../apps/server/src/vcs/VcsProcess.ts";
-import {
-  skipped,
-  startMonoreTestServer,
-  suiteName,
-  UNKNOWN_TOKEN,
-  MONORE,
-  type MonoreTestServer,
-} from "../../../../apps/server/src/vcs/MonoreVcsDriver.testkit.ts";
 import {
   Context,
   Duration,
@@ -38,10 +30,17 @@ import {
   McpServer,
   VcsAutomaticFetchInterval,
   VcsStatusBroadcaster,
-  MonoreVcsDriver,
   VcsDriverRegistry,
 } from "../host.ts";
 import { fakeServer } from "../stars/testing.ts";
+import {
+  skipped,
+  startMonoreTestServer,
+  suiteName,
+  UNKNOWN_TOKEN,
+  MONORE,
+  type MonoreTestServer,
+} from "./driver.testkit.ts";
 import type { KeptView } from "./kept.ts";
 
 const environmentAuth = {
@@ -92,11 +91,10 @@ describe.skipIf(skipped)(suiteName("the kept monore checkout"), () => {
           McpServer.McpServer.layer,
           // The server's registry, which the plugin registers the monore kind into at activation.
           VcsDriverRegistry.layer.pipe(Layer.provide(vcsProcess)),
-          MonoreVcsDriver.layer.pipe(
-            // The real spawner: the server layer's fake one, which the Stars spawn through, has no output.
-            Layer.provide(vcsProcess),
-            Layer.provide(Layer.succeedContext(settingsContext)),
-          ),
+          // What its CLI runs through and with. The real spawner: the server layer's fake one, which
+          // the Stars spawn through, has no output.
+          vcsProcess,
+          Layer.succeedContext(settingsContext),
           Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
             refreshStatus: (cwd: string) =>
               Effect.sync(() => {

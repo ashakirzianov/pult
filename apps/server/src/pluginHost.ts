@@ -8,6 +8,7 @@ export * as Cause from "effect/Cause";
 export * as Config from "effect/Config";
 export * as Context from "effect/Context";
 // The Pult plugin's schedules: a file that is no schedule is told to its Star once per content, keyed by its hash.
+// Its monore kind: a review diff's hash.
 export * as Digest from "effect/crypto/Digest";
 // The Pult plugin's Stars: the sleep rule and the transcripts read the records' times.
 export * as DateTime from "effect/DateTime";
@@ -18,10 +19,14 @@ export * as Exit from "effect/Exit";
 // The Pult plugin's Stars: their folders, records and transcripts.
 export * as FileSystem from "effect/FileSystem";
 export * as Fiber from "effect/Fiber";
+// The Pult plugin's monore kind: a review diff's hash, as hex.
+export * as Hex from "effect/encoding/Hex";
 export * as Layer from "effect/Layer";
 export * as Option from "effect/Option";
 // The Pult plugin's Stars: their folders, records and transcripts.
 export * as Path from "effect/Path";
+// The Pult plugin's monore kind: a copy's folder name, and the nonce of a base it hands out.
+export * as Random from "effect/Random";
 // The Pult plugin's install-at-rest: the last reason it logged, so a quiet night logs it once.
 export * as Ref from "effect/Ref";
 export * as Schema from "effect/Schema";
@@ -47,6 +52,7 @@ export * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryR
 // dependencies for the plugins.
 export * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 // The Pult plugin's Stars: the user's home, against which the live install's Stars directory is refused to other homes.
+// Its monore kind: the home a worktrees setting's `~` names.
 export * as HostProcess from "@t3tools/shared/HostProcess";
 // The Pult plugin's Star messages: a thread sender's limits, checked again under the target's lock.
 // The user's message into a thread or a Star's wake, its uploads claimed, which reads a text upload with `DocumentText` (`plugins/pult/src/stars/deliver.ts`).
@@ -92,12 +98,16 @@ export * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 export * as VcsAutomaticFetchInterval from "./vcs/VcsAutomaticFetchInterval.ts";
 // The Pult plugin's kept monore checkout: the status it refreshes after a move.
 export * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
-// The Pult plugin's kept monore checkout: the CLI's registry, Get latest, and a refusal's code.
-export * as MonoreCli from "./vcs/MonoreCli.ts";
-// The Pult plugin's monore kind: its driver, marker and calls, registered at activation.
-export * as MonoreVcsDriver from "./vcs/MonoreVcsDriver.ts";
+// The Pult plugin's monore kind: the interface its driver is.
+export * as VcsDriver from "./vcs/VcsDriver.ts";
 // The Pult plugin's monore kind: where it registers, and where a settled thread's copy is detected.
 export * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
+// The Pult plugin's monore kind: the process runner its CLI runs through.
+export * as VcsProcess from "./vcs/VcsProcess.ts";
+// The Pult plugin's monore kind: the calls it registers, and what its copies refuse a branch with.
+export * as VcsWorkflow from "./vcs/VcsWorkflow.ts";
 // The Pult plugin's schedules: the watch of the Stars directory says when a Star's schedules changed.
 export * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
+// The Pult plugin's monore kind: where its copies are made, and the only place one is cleaned.
+export * as WorktreesDirectory from "./worktreesDirectory.ts";
 export type { PluginHost, PluginRouteHandler } from "./plugins/PluginLoader.ts";

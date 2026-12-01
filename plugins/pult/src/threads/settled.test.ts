@@ -17,11 +17,9 @@ import {
 import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 
-// The server's own process runner, which the plugin never imports: any git process would die.
-import * as VcsProcess from "../../../../apps/server/src/vcs/VcsProcess.ts";
-import { Effect, FileSystem, Layer, VcsDriverRegistry } from "../host.ts";
+import { Effect, FileSystem, Layer, VcsDriverRegistry, type VcsWorkflow } from "../host.ts";
 import * as MonoreKind from "../monore/kind.ts";
-import { at, fakeServer } from "../stars/testing.ts";
+import { at, fakeServer, recorder } from "../stars/testing.ts";
 import * as SettledThreads from "./settled.ts";
 
 const PROJECT = ProjectId.make("project-pult");
@@ -41,15 +39,19 @@ const harness = Effect.gen(function* () {
     ],
     { mergeWithExisting: false },
   );
-  // The real registry, the monore kind registered as activation registers it.
-  const vcs = yield* Layer.build(
-    VcsDriverRegistry.layer.pipe(
-      Layer.provide(Layer.mock(VcsProcess.VcsProcess)({})),
-      Layer.provide(server.layer),
-    ),
-  );
+  /** The settled copies the monore kind was asked to clean, each removed. */
+  const copies = recorder<Parameters<VcsWorkflow.VcsWorkflow["cleanSettledCopy"]>[0]>();
+  const workflow = {
+    cleanSettledCopy: (input) =>
+      Effect.sync(() => {
+        copies.push(input);
+        return { removed: true } as const;
+      }),
+  } as VcsWorkflow.VcsWorkflow;
+  // The real registry, the monore kind registered as activation registers it. Any git process dies.
+  const vcs = yield* Layer.build(VcsDriverRegistry.layer.pipe(Layer.provide(server.layer)));
   yield* Effect.gen(function* () {
-    yield* MonoreKind.register;
+    yield* MonoreKind.register(workflow);
     yield* SettledThreads.make();
   }).pipe(Effect.provide(Layer.mergeAll(server.layer, logger, Layer.succeedContext(vcs))));
   yield* server.threads.events.taken(1);
@@ -68,7 +70,7 @@ const harness = Effect.gen(function* () {
     );
   const settled = (id: string, shell: Partial<OrchestrationV2ThreadShell> = {}) =>
     server.threads.add(PROJECT, id, { settledOverride: "settled", settledAt: at(NOW), ...shell });
-  return { server, warnings, commit, settled };
+  return { server, copies, warnings, commit, settled };
 }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
 
 const listening = (
@@ -267,8 +269,8 @@ describe("the settle reactions", () => {
         yield* h.commit("thread.settled", linked);
         yield* h.commit("thread.settled", child);
         yield* h.commit("thread.settled", own);
-        yield* h.server.copies.taken(1);
-        assert.deepStrictEqual(h.server.copies.items, [
+        yield* h.copies.taken(1);
+        assert.deepStrictEqual(h.copies.items, [
           { cwd: root, path: ownCopy, activeThreadIds: [still.shell.id] },
         ]);
         assert.deepStrictEqual(h.warnings, []);

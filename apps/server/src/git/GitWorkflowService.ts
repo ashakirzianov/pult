@@ -167,6 +167,13 @@ export class GitWorkflowService extends Context.Service<
      * checkout's head, refused during a conflict; null for a folder of any other kind.
      */
     readonly delegatedCopyBase: (cwd: string) => Effect.Effect<string | null, GitCommandError>;
+    /**
+     * Pult: whether `cwd` is the root of a registered kind's checkout; false for git, for a folder
+     * inside a checkout, and where that cannot be read.
+     */
+    readonly isCheckoutRoot: (cwd: string) => Effect.Effect<boolean>;
+    /** Pult: whether `cwd` is such a root and its kind copies it (`VcsWorkflow.canCopy`). */
+    readonly canCopy: (cwd: string) => Effect.Effect<boolean, GitCommandError>;
   }
 >()("t3/git/GitWorkflowService") {}
 
@@ -329,6 +336,19 @@ export const make = Effect.gen(function* () {
     if (handle.kind !== "git") return yield* notGit(operation, cwd, handle);
     return null;
   });
+
+  // Pult: the registered kind's calls, where cwd is its checkout's root, which detection answers
+  // real; null as `isCheckoutRoot` is false.
+  const workflowAtRoot = Effect.fn("GitWorkflowService.workflowAtRoot")(
+    function* (cwd: string) {
+      const handle = yield* registry.detect({ cwd });
+      if (handle?.workflow === undefined) return null;
+      return handle.repository.rootPath === (yield* fileSystem.realPath(cwd))
+        ? handle.workflow
+        : null;
+    },
+    Effect.orElseSucceed(() => null),
+  );
 
   // Pult: the handle, which callers route by kind; git's routes take `kind === "git"` alone.
   const detectRepositoryForStatus = Effect.fn("GitWorkflowService.detectRepositoryForStatus")(
@@ -705,6 +725,14 @@ export const make = Effect.gen(function* () {
       const handle = yield* registry.resolve({ cwd }).pipe(Effect.orElseSucceed(() => null));
       if (handle?.workflow === undefined) return null;
       return yield* handle.workflow.copyBase(cwd);
+    }),
+    isCheckoutRoot: Effect.fn("GitWorkflowService.isCheckoutRoot")(function* (cwd) {
+      return (yield* workflowAtRoot(cwd)) !== null;
+    }),
+    // Pult: the root first, so a Git project never runs the kind's CLI.
+    canCopy: Effect.fn("GitWorkflowService.canCopy")(function* (cwd) {
+      const workflow = yield* workflowAtRoot(cwd);
+      return workflow !== null && (yield* workflow.canCopy(cwd));
     }),
   });
 });

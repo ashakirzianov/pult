@@ -73,8 +73,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
-import * as MonoreCopies from "../vcs/MonoreCopies.ts";
-import * as MonoreVcsDriver from "../vcs/MonoreVcsDriver.ts";
+import * as VcsWorkflow from "../vcs/VcsWorkflow.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -256,7 +255,7 @@ export class ThreadLaunchMonoreLineError extends Schema.TaggedError<ThreadLaunch
   },
 ) {
   override get message(): string {
-    return `Project "${this.projectTitle}" (${this.workspaceRoot}): ${MonoreCopies.NO_BRANCHES}`;
+    return `Project "${this.projectTitle}" (${this.workspaceRoot}): ${VcsWorkflow.NO_BRANCHES}`;
   }
 }
 
@@ -291,7 +290,7 @@ export class ThreadLaunchService extends Context.Service<
     readonly isNonGitProject: (projectId: ProjectId) => Effect.Effect<boolean>;
     /**
      * Pult: whether the project's folder is the root of a monore checkout of a prefix, whose new
-     * thread gets a copy at main by default (`MonoreCopies.canCopy`).
+     * thread gets a copy at main by default (`GitWorkflowService.canCopy`).
      */
     readonly copiesMonoreRoot: (projectId: ProjectId) => Effect.Effect<boolean, GitCommandError>;
     readonly retryPreparation: (
@@ -323,7 +322,6 @@ const make = Effect.gen(function* () {
   const terminals = yield* TerminalManager.TerminalManager;
   const git = yield* GitWorkflow.GitWorkflowService;
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
-  const monore = yield* MonoreVcsDriver.MonoreVcsDriver;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -464,14 +462,6 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const isMonoreRoot = (cwd: string) =>
-    Effect.all([MonoreVcsDriver.nearestRepositoryMarker(cwd), fileSystem.realPath(cwd)]).pipe(
-      Effect.map(([nearest, root]) => nearest?.kind === "monore" && nearest.root === root),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.orElseSucceed(() => false),
-    );
-
   const checkWorktreeBase: ThreadLaunchService["Service"]["checkWorktreeBase"] = Effect.fn(
     "ThreadLaunchService.checkWorktreeBase",
   )(function* (input) {
@@ -520,12 +510,12 @@ const make = Effect.gen(function* () {
       ],
       { concurrency: "unbounded" },
     );
-    // Pult: where Git finds no repository, a monore checkout's root takes the driver's rules, main
-    // and no branch, as `MonoreCopies.create` does. A folder inside a checkout, or a failed
+    // Pult: where Git finds no repository, a registered kind's checkout's root takes the seam's
+    // rule, main and no branch, as its copy does. A folder inside a checkout, or a failed
     // detection, is refused as before.
-    if (repositoryRoot === null && (yield* isMonoreRoot(cwd))) {
+    if (repositoryRoot === null && (yield* git.isCheckoutRoot(cwd))) {
       if (
-        (baseRef === "main" || baseRef === MonoreVcsDriver.MONORE_HEAD_REF) &&
+        (baseRef === "main" || baseRef === "refs/heads/main") &&
         (branch === undefined || branch === "main" || isTemporaryWorktreeBranch(branch))
       )
         return;
@@ -608,9 +598,7 @@ const make = Effect.gen(function* () {
       .getById(projectId)
       .pipe(Effect.orElseSucceed(() => Option.none()));
     if (Option.isNone(project)) return false;
-    const root = project.value.workspaceRoot;
-    // The marker first, so a Git project's launch never runs the CLI.
-    return (yield* isMonoreRoot(root)) && (yield* monore.canCopy(root));
+    return yield* git.canCopy(project.value.workspaceRoot);
   });
 
   /**
@@ -800,7 +788,8 @@ const make = Effect.gen(function* () {
       // Pult: a monore root's worktree is a copy, on main with no branch to name
       // (`pult/decisions`, `monore-copies`).
       const copiesRoot =
-        input.workspaceStrategy.type === "worktree" && (yield* isMonoreRoot(project.workspaceRoot));
+        input.workspaceStrategy.type === "worktree" &&
+        (yield* git.isCheckoutRoot(project.workspaceRoot));
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
       const branchName =
         !copiesRoot &&

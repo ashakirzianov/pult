@@ -14,7 +14,7 @@ const CHECKOUT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 export type Exec = (file: string, args: readonly string[]) => string;
 
 export function commitNote(root: string, exec: Exec): string {
-  // The marker holds the checkout's id, as the server's `MonoreVcsDriver` reads it.
+  // The marker holds the checkout's id, as `plugins/pult/src/monore/driver.ts` reads it.
   const marker = NodePath.join(root, ".monore-checkout");
   const isMonore =
     NodeFS.existsSync(marker) && CHECKOUT_ID.test(NodeFS.readFileSync(marker, "utf8").trim());

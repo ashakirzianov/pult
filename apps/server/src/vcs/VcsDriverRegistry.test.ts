@@ -1,21 +1,23 @@
 import { assert, it, describe } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import { ChildProcessSpawner } from "effect/process";
 import { VcsProcessExitError } from "@t3tools/contracts";
 
+import type * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
-import * as MonoreVcsDriver from "./MonoreVcsDriver.ts";
 import type * as VcsWorkflow from "./VcsWorkflow.ts";
 
 const processOutput = (stdout: string): VcsProcess.VcsProcessOutput => ({
@@ -129,7 +131,31 @@ describe("VcsDriverRegistry", () => {
 
   // Pult: the nearest of a registered kind's marker and `.git` decides (`vcs-detection-nearest`,
   // `vcs-driver-seam`).
-  const CHECKOUT_ID = "c078d1e2-6c3d-421c-b76d-a859c655780a\n";
+  const MARKER = ".test-checkout";
+  /** A kind's driver, its one call the root of the nearest folder upward holding the marker. */
+  const markerDriver = (fs: FileSystem.FileSystem, path: Path.Path) => {
+    const detectRepository: VcsDriver.VcsDriver["Service"]["detectRepository"] = Effect.fn(
+      "markerDriver.detectRepository",
+    )(function* (cwd) {
+      let folder = path.resolve(cwd);
+      while (!(yield* fs.exists(path.join(folder, MARKER)).pipe(Effect.orDie))) {
+        const parent = path.dirname(folder);
+        if (parent === folder) return null;
+        folder = parent;
+      }
+      return {
+        kind: "monore",
+        rootPath: folder,
+        metadataPath: path.join(folder, MARKER),
+        freshness: {
+          source: "live-local",
+          observedAt: yield* DateTime.now,
+          expiresAt: Option.none(),
+        },
+      };
+    });
+    return { detectRepository } as VcsDriver.VcsDriver["Service"];
+  };
 
   it.effect("detects a registered kind's checkout, the nearest of its marker and .git", () =>
     Effect.gen(function* () {
@@ -143,11 +169,11 @@ describe("VcsDriverRegistry", () => {
       const both = path.join(rootDir, "both");
       yield* fs.makeDirectory(path.join(rootDir, "repo", ".git"), { recursive: true });
       yield* fs.makeDirectory(path.join(monoreInGit, "sub"), { recursive: true });
-      yield* fs.writeFileString(path.join(monoreInGit, ".monore-checkout"), CHECKOUT_ID);
+      yield* fs.writeFileString(path.join(monoreInGit, MARKER), "");
       yield* fs.makeDirectory(path.join(gitInMonore, ".git"), { recursive: true });
-      yield* fs.writeFileString(path.join(rootDir, "checkout", ".monore-checkout"), CHECKOUT_ID);
+      yield* fs.writeFileString(path.join(rootDir, "checkout", MARKER), "");
       yield* fs.makeDirectory(path.join(both, ".git"), { recursive: true });
-      yield* fs.writeFileString(path.join(both, ".monore-checkout"), CHECKOUT_ID);
+      yield* fs.writeFileString(path.join(both, MARKER), "");
       const calls: string[] = [];
       const probed = yield* Deferred.make<void>();
       const answer = yield* Deferred.make<void>();
@@ -156,8 +182,8 @@ describe("VcsDriverRegistry", () => {
       const workflow = {} as VcsWorkflow.VcsWorkflow;
       const registration = {
         kind: "monore",
-        marker: MonoreVcsDriver.MONORE_MARKER,
-        driver: yield* MonoreVcsDriver.makeVcsDriver,
+        marker: MARKER,
+        driver: markerDriver(fs, path),
         workflow,
       } as const;
       const kindAt = (registry: VcsDriverRegistry.VcsDriverRegistry["Service"], cwd: string) =>
@@ -212,7 +238,7 @@ describe("VcsDriverRegistry", () => {
         assert.isTrue(Exit.hasDies(second), "a second registration of a kind is a defect");
 
         // The marker gone, the repository around it is found again.
-        yield* fs.remove(path.join(monoreInGit, ".monore-checkout"));
+        yield* fs.remove(path.join(monoreInGit, MARKER));
         assert.equal((yield* registry.detect({ cwd: monoreInGit }))?.kind, "git");
 
         // Its scope closed, the kind is gone, and the checkout is none again.

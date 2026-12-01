@@ -1,27 +1,25 @@
-// Pult: a thread's copy of a project kept in monore, a second checkout of the root's prefix
+// A thread's copy of a project kept in monore, a second checkout of the root's prefix
 // made where git worktrees go, which `GitWorkflowService` answers the worktree calls with
 // (monore `pult/decisions`, `monore-copies`, `monore-copy-contract`, `monore-copy-cleanup`).
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import * as Random from "effect/Random";
-
 import { GitCommandError } from "@t3tools/contracts";
+import type * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 
-import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
-import * as MonoreCli from "./MonoreCli.ts";
-import type * as VcsWorkflow from "./VcsWorkflow.ts";
+import {
+  Effect,
+  FileSystem,
+  HostProcess,
+  Path,
+  Random,
+  ServerConfig,
+  ServerSettings,
+  VcsWorkflow,
+  WorktreesDirectory,
+} from "../host.ts";
+import * as MonoreCli from "./cli.ts";
 
 /** The line every copy is on, as the driver's status names any monore checkout's. */
 const MAIN = "main";
-
-export const NO_BRANCHES =
-  "A project kept in monore has one line, main, and no branches: pass baseRef main and no branch.";
 
 export interface MonoreCopies {
   /**
@@ -33,7 +31,7 @@ export interface MonoreCopies {
    * Whether `create` copies the checkout whose root is `root`: one of a prefix, not the whole tree.
    * Fails where monore lists no checkout there, as `create` does.
    */
-  readonly canCopy: (root: string) => Effect.Effect<boolean, GitCommandError>;
+  readonly canCopy: VcsWorkflow.VcsWorkflow["canCopy"];
   /** `vcs.removeWorktree` of a copy: `force` lets uncommitted edits go, never a stack or a conflict. */
   readonly remove: VcsWorkflow.VcsWorkflow["removeCopy"];
   /**
@@ -88,7 +86,7 @@ export const make = Effect.fn("MonoreCopies.make")(function* (
     const current = yield* settings.getSettings.pipe(
       Effect.mapError((cause) => fail("Could not read the worktrees setting.", cause)),
     );
-    const folder = resolveWorktreesDirectory(
+    const folder = WorktreesDirectory.resolveWorktreesDirectory(
       current.worktreesDirectory,
       worktreesDir,
       path,
@@ -145,7 +143,7 @@ export const make = Effect.fn("MonoreCopies.make")(function* (
         (input.refName !== MAIN && input.refName !== `refs/heads/${MAIN}` && at === undefined) ||
         (newRef !== undefined && newRef !== MAIN && !isTemporaryWorktreeBranch(newRef))
       ) {
-        return yield* fail(NO_BRANCHES);
+        return yield* fail(VcsWorkflow.NO_BRANCHES);
       }
 
       const root = yield* realPath(operation, input.cwd);

@@ -57,8 +57,8 @@ import {
   UsageLimitSources,
   VcsStatusBroadcaster,
   WorkspaceEntries,
-  MonoreVcsDriver,
   VcsDriverRegistry,
+  VcsProcess,
 } from "../host.ts";
 
 export const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -66,7 +66,7 @@ export const at = (iso: string) => DateTime.makeUnsafe(iso);
 const ON: ReadonlySet<string> = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 /** What a fake took, in order; `taken(count)` waits until it has taken `count` in all. */
-function recorder<T>() {
+export function recorder<T>() {
   const items: T[] = [];
   const waiters: Array<{ count: number; resume: () => void }> = [];
   const push = (item: T) => {
@@ -558,12 +558,6 @@ export const fakeServer = Effect.gen(function* () {
   } = { providers: [], sources: [], refreshed: [], onRefresh: () => {} };
   /** The threads whose previews closed; a close for a thread of `failFor` dies. */
   const previews = { closed: recorder<ThreadId>(), failFor: new Set<ThreadId>() };
-  /** The settled copies the monore driver was asked to clean, each removed. */
-  const copies = recorder<{
-    readonly cwd: string;
-    readonly path: string;
-    readonly activeThreadIds: ReadonlyArray<string>;
-  }>();
   /** The listening servers each scan finds, and those stopped. */
   const ports = {
     servers: [] as Array<DiscoveredLocalServer>,
@@ -636,14 +630,9 @@ export const fakeServer = Effect.gen(function* () {
         Effect.sync(() => ports.stopped.push(input)),
     }),
     ServerSettings.layerTest(),
-    Layer.mock(MonoreVcsDriver.MonoreVcsDriver)({
-      cleanSettledCopy: (input) =>
-        Effect.sync(() => {
-          copies.push(input);
-          return { removed: true } as const;
-        }),
-    }),
     Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
+    // The monore kind's CLI, which no test here runs: a process dies.
+    Layer.mock(VcsProcess.VcsProcess)({}),
     // Activation registers the monore kind here; a test that detects provides the real registry over it.
     Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({ register: () => Effect.void }),
     // Read only to claim a text upload, which no test sends.
@@ -672,7 +661,6 @@ export const fakeServer = Effect.gen(function* () {
     limits,
     previews,
     ports,
-    copies,
     tmp,
     directory,
     runPass,

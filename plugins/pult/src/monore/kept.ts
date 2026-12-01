@@ -16,9 +16,9 @@ import {
   ThreadManagementService,
   VcsAutomaticFetchInterval,
   VcsStatusBroadcaster,
-  MonoreCli,
-  MonoreVcsDriver,
 } from "../host.ts";
+import * as MonoreCli from "./cli.ts";
+import type * as MonoreDriver from "./driver.ts";
 
 /** The folder beside the Stars directory that holds the kept checkout. */
 const KEPT_FOLDER = "monore";
@@ -114,10 +114,12 @@ const inside = (folder: string, dir: string, path: Path.Path) => {
   return resolved === folder || resolved.startsWith(`${folder}${path.sep}`);
 };
 
-export const make = Effect.fn("MonoreKept.make")(function* (starsDirectory: string) {
+export const make = Effect.fn("MonoreKept.make")(function* (
+  starsDirectory: string,
+  driver: MonoreDriver.MonoreVcsDriver,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const driver = yield* MonoreVcsDriver.MonoreVcsDriver;
   const broadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
   const interval = yield* VcsAutomaticFetchInterval.VcsAutomaticFetchInterval;
   const projects = yield* ProjectService.ProjectService;

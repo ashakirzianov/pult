@@ -1,17 +1,6 @@
-// Pult: a monore checkout's source control through the `monore` CLI, answering the RPCs the
+// A monore checkout's source control through the `monore` CLI, answering the RPCs the
 // changes view and the Graph already call (`pult/decisions`, `monore-source-control-home`).
 // A checkout is known by its `.monore-checkout` marker, so detection runs no process.
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
-import * as Digest from "effect/crypto/Digest";
-import * as Hex from "effect/encoding/Hex";
-
 import {
   GitCommandError,
   GitManagerError,
@@ -35,12 +24,22 @@ import {
 
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
-import * as ServerSettings from "../serverSettings.ts";
-import * as VcsDriver from "./VcsDriver.ts";
-import * as VcsProcess from "./VcsProcess.ts";
-import * as MonoreCli from "./MonoreCli.ts";
-import * as MonoreCopies from "./MonoreCopies.ts";
-import type * as VcsWorkflow from "./VcsWorkflow.ts";
+import {
+  DateTime,
+  Digest,
+  Effect,
+  FileSystem,
+  Hex,
+  Option,
+  Path,
+  Schema,
+  ServerSettings,
+  VcsDriver,
+  VcsProcess,
+  type VcsWorkflow,
+} from "../host.ts";
+import * as MonoreCli from "./cli.ts";
+import * as MonoreCopies from "./copies.ts";
 
 export const MONORE_MARKER = ".monore-checkout";
 /** A checkout's id, as the CLI writes it into the marker. */
@@ -138,66 +137,50 @@ const nowFreshness = Effect.gen(function* () {
 });
 
 /**
- * The nearest folder from `cwd` upward holding `.monore-checkout` (a file whose
- * content is a checkout's id) or `.git`, and which: a monore checkout inside a
- * git repository is monore's, a repository inside a checkout git's (`pult/decisions`,
- * `vcs-detection-nearest`). Both in one folder fails; null with neither.
+ * The real path of the nearest folder from `cwd` upward holding `.monore-checkout` (a file whose
+ * content is a checkout's id), null with none. The registry compares it with `.git`
+ * (`pult/decisions`, `vcs-detection-nearest`).
  */
-export const nearestRepositoryMarker = Effect.fn("MonoreVcsDriver.nearestRepositoryMarker")(
-  function* (cwd: string, options?: { readonly monoreOnly?: boolean }) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const fail = (detail: string, cause?: unknown) =>
-      new VcsRepositoryDetectionError({
-        operation: "MonoreVcsDriver.nearestRepositoryMarker",
-        cwd,
-        detail,
-        ...(cause === undefined ? {} : { cause }),
-      });
-    const isMarker = Effect.fn("MonoreVcsDriver.isMarker")(
-      function* (folder: string) {
-        const marker = path.join(folder, MONORE_MARKER);
-        const info = yield* fileSystem.stat(marker).pipe(Effect.option);
-        if (Option.isNone(info) || info.value.type !== "File") return false;
-        const text = yield* fileSystem.readFileString(marker);
-        return CHECKOUT_ID.test(text.trim());
-      },
-      Effect.mapError((cause) => fail("Could not read a .monore-checkout marker.", cause)),
-    );
-    let folder = path.resolve(cwd);
-    while (true) {
-      const [monore, git] = yield* Effect.all([
-        isMarker(folder),
-        options?.monoreOnly
-          ? Effect.succeed(false)
-          : fileSystem
-              .exists(path.join(folder, ".git"))
-              .pipe(Effect.mapError((cause) => fail("Could not inspect a .git entry.", cause))),
-      ]);
-      if (monore && git) {
-        return yield* fail(
-          `${folder} holds both a .monore-checkout marker and .git; remove one of them.`,
-        );
-      }
-      if (monore) {
-        // Real, as git's toplevel is, so one checkout keys one queue of commands.
-        const root = yield* fileSystem
-          .realPath(folder)
-          .pipe(Effect.mapError((cause) => fail("Could not resolve the checkout's root.", cause)));
-        return { kind: "monore" as const, root };
-      }
-      if (git) return { kind: "git" as const, root: folder };
-      const parent = path.dirname(folder);
-      if (parent === folder) return null;
-      folder = parent;
+const nearestRepositoryMarker = Effect.fn("MonoreVcsDriver.nearestRepositoryMarker")(function* (
+  cwd: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const fail = (detail: string, cause?: unknown) =>
+    new VcsRepositoryDetectionError({
+      operation: "MonoreVcsDriver.nearestRepositoryMarker",
+      cwd,
+      detail,
+      ...(cause === undefined ? {} : { cause }),
+    });
+  const isMarker = Effect.fn("MonoreVcsDriver.isMarker")(
+    function* (folder: string) {
+      const marker = path.join(folder, MONORE_MARKER);
+      const info = yield* fileSystem.stat(marker).pipe(Effect.option);
+      if (Option.isNone(info) || info.value.type !== "File") return false;
+      const text = yield* fileSystem.readFileString(marker);
+      return CHECKOUT_ID.test(text.trim());
+    },
+    Effect.mapError((cause) => fail("Could not read a .monore-checkout marker.", cause)),
+  );
+  let folder = path.resolve(cwd);
+  while (true) {
+    if (yield* isMarker(folder)) {
+      // Real, as git's toplevel is, so one checkout keys one queue of commands.
+      return yield* fileSystem
+        .realPath(folder)
+        .pipe(Effect.mapError((cause) => fail("Could not resolve the checkout's root.", cause)));
     }
-  },
-);
+    const parent = path.dirname(folder);
+    if (parent === folder) return null;
+    folder = parent;
+  }
+});
 
 /**
- * The monore kind's driver, which Pult's plugin registers (`VcsDriverRegistry.register`):
- * detection by the marker, no remotes (so no source control provider attaches), and none of
- * git's process-level operations. The source control itself is `MonoreVcsDriver`.
+ * The monore kind's driver, which `./kind.ts` registers (`VcsDriverRegistry.register`): detection by
+ * the marker, no remotes (so no source control provider attaches), and none of git's process-level
+ * operations. The source control itself is `MonoreVcsDriver`.
  */
 export const makeVcsDriver = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -217,15 +200,15 @@ export const makeVcsDriver = Effect.gen(function* () {
     Effect.fail(unsupported("checkpoints", "A monore checkout keeps no turn checkpoints yet."));
 
   const detectRepository: VcsDriver.VcsDriver["Service"]["detectRepository"] = (cwd) =>
-    provide(nearestRepositoryMarker(cwd, { monoreOnly: true })).pipe(
-      Effect.flatMap((found) =>
-        found === null
+    provide(nearestRepositoryMarker(cwd)).pipe(
+      Effect.flatMap((root) =>
+        root === null
           ? Effect.succeed(null)
           : nowFreshness.pipe(
               Effect.map((freshness): VcsRepositoryIdentity => ({
                 kind: "monore",
-                rootPath: found.root,
-                metadataPath: path.join(found.root, MONORE_MARKER),
+                rootPath: root,
+                metadataPath: path.join(root, MONORE_MARKER),
                 freshness,
               })),
             ),
@@ -301,24 +284,23 @@ type TipAnswer =
   | { readonly unread: NonNullable<VcsStatusRemoteResult["monoreTip"]> };
 
 /**
- * A monore checkout's calls (`VcsWorkflow`), which the plugin registers with `makeVcsDriver`:
+ * A monore checkout's calls (`VcsWorkflow`), which `./kind.ts` registers with `makeVcsDriver`:
  * `remoteStatus` reads the tip, which `getLog` and `getRefs` then show; `getLatest` is Get latest,
  * a refusal keeping its code (`MonoreCli.refusalCode`); `runStackedAction`'s `commit` commits, `push`
  * lands, `commit_push` is Commit & Land; the copies are `MonoreCopies`'.
  */
-export class MonoreVcsDriver extends Context.Service<
-  MonoreVcsDriver,
-  VcsWorkflow.VcsWorkflow & {
-    /** This machine's checkouts, as the CLI's registry lists them; `cwd` is where the CLI runs. */
-    readonly checkouts: (
-      cwd: string,
-    ) => Effect.Effect<ReadonlyArray<MonoreCli.MonoreCheckout>, GitCommandError>;
-    /** Whether a checkout's root gets a copy (`MonoreCopies`). */
-    readonly canCopy: MonoreCopies.MonoreCopies["canCopy"];
-  }
->()("t3/vcs/MonoreVcsDriver") {}
+export interface MonoreVcsDriver extends VcsWorkflow.VcsWorkflow {
+  /** This machine's checkouts, as the CLI's registry lists them; `cwd` is where the CLI runs. */
+  readonly checkouts: (
+    cwd: string,
+  ) => Effect.Effect<ReadonlyArray<MonoreCli.MonoreCheckout>, GitCommandError>;
+}
 
-const make = Effect.gen(function* () {
+/**
+ * Made once, at activation, since its queue of write verbs is per value: the registered kind's
+ * calls and the kept checkout's are the same one (`pult/decisions`, `monore-kept-checkouts`).
+ */
+export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const vcsProcess = yield* VcsProcess.VcsProcess;
@@ -377,84 +359,84 @@ const make = Effect.gen(function* () {
     return read !== undefined && read.base === base ? read : { tip: base, base, behind: 0 };
   };
 
-  const localStatus: MonoreVcsDriver["Service"]["localStatus"] = Effect.fn(
-    "MonoreVcsDriver.localStatus",
-  )(function* (root) {
-    const read = yield* status("MonoreVcsDriver.localStatus", root);
-    const [edits, stack] = yield* Effect.all(
-      [
-        diff("MonoreVcsDriver.localStatus.diff", root, []),
-        read.stack.length === 0
-          ? Effect.succeed(null)
-          : diff("MonoreVcsDriver.localStatus.stack", root, [read.base, read.head]),
-      ],
-      { concurrency: "unbounded" },
-    );
-    const counted = new Map(patchFileStats(edits.stdout).map((file) => [file.path, file]));
-    const files = read.changes.map((change) => ({
-      path: change.path,
-      insertions: counted.get(change.path)?.additions ?? 0,
-      deletions: counted.get(change.path)?.deletions ?? 0,
-    }));
-    const stackFiles = stack === null ? [] : patchFileStats(stack.stdout);
-    return {
-      isRepo: true,
-      hasPrimaryRemote: true,
-      isDefaultRef: true,
-      refName: "main",
-      headSha: read.head,
-      hasWorkingTreeChanges: read.changes.length > 0,
-      workingTree: {
-        rootPath: read.dir,
-        files,
-        insertions: files.reduce((sum, file) => sum + file.insertions, 0),
-        deletions: files.reduce((sum, file) => sum + file.deletions, 0),
-      },
-      ...(stack === null
-        ? {}
-        : {
-            branchChanges: {
-              baseRef: read.base,
-              insertions: stackFiles.reduce((sum, file) => sum + file.additions, 0),
-              deletions: stackFiles.reduce((sum, file) => sum + file.deletions, 0),
-            },
-          }),
-      monore: {
-        conflicts: (read.conflict?.paths ?? []).map(({ path, markers }) => ({ path, markers })),
-        interrupted: interruptedVerb(read.interrupted),
-      },
-    } satisfies VcsStatusLocalResult;
-  });
-
-  const remoteStatus: MonoreVcsDriver["Service"]["remoteStatus"] = Effect.fn(
-    "MonoreVcsDriver.remoteStatus",
-  )(function* (root) {
-    // The tip is monore's fetch: read on the broadcaster's cadence, whatever its upstream refresh says.
-    const readTip = cli
-      .json(
-        { operation: "MonoreVcsDriver.remoteStatus", cwd: root, args: ["tip", "--json"] },
-        MonoreCli.MonoreTip,
-      )
-      .pipe(
-        Effect.map((tip): TipAnswer => ({ tip })),
-        Effect.mapError(tipUnread),
-        Effect.catchTags({
-          MonoreTipUnread: (unread) => Effect.succeed<TipAnswer>({ unread: unread.reason }),
-        }),
+  const localStatus: MonoreVcsDriver["localStatus"] = Effect.fn("MonoreVcsDriver.localStatus")(
+    function* (root) {
+      const read = yield* status("MonoreVcsDriver.localStatus", root);
+      const [edits, stack] = yield* Effect.all(
+        [
+          diff("MonoreVcsDriver.localStatus.diff", root, []),
+          read.stack.length === 0
+            ? Effect.succeed(null)
+            : diff("MonoreVcsDriver.localStatus.stack", root, [read.base, read.head]),
+        ],
+        { concurrency: "unbounded" },
       );
-    const [read, tip] = yield* Effect.all(
-      [status("MonoreVcsDriver.remoteStatus.status", root), readTip],
-      { concurrency: "unbounded" },
-    );
-    if ("tip" in tip) tips.set(root, tip.tip);
-    return {
-      hasUpstream: true,
-      aheadCount: read.stack.length,
-      behindCount: "tip" in tip ? tip.tip.behind : 0,
-      pr: null,
-      ...("unread" in tip ? { monoreTip: tip.unread } : {}),
-    } satisfies VcsStatusRemoteResult;
-  });
+      const counted = new Map(patchFileStats(edits.stdout).map((file) => [file.path, file]));
+      const files = read.changes.map((change) => ({
+        path: change.path,
+        insertions: counted.get(change.path)?.additions ?? 0,
+        deletions: counted.get(change.path)?.deletions ?? 0,
+      }));
+      const stackFiles = stack === null ? [] : patchFileStats(stack.stdout);
+      return {
+        isRepo: true,
+        hasPrimaryRemote: true,
+        isDefaultRef: true,
+        refName: "main",
+        headSha: read.head,
+        hasWorkingTreeChanges: read.changes.length > 0,
+        workingTree: {
+          rootPath: read.dir,
+          files,
+          insertions: files.reduce((sum, file) => sum + file.insertions, 0),
+          deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+        },
+        ...(stack === null
+          ? {}
+          : {
+              branchChanges: {
+                baseRef: read.base,
+                insertions: stackFiles.reduce((sum, file) => sum + file.additions, 0),
+                deletions: stackFiles.reduce((sum, file) => sum + file.deletions, 0),
+              },
+            }),
+        monore: {
+          conflicts: (read.conflict?.paths ?? []).map(({ path, markers }) => ({ path, markers })),
+          interrupted: interruptedVerb(read.interrupted),
+        },
+      } satisfies VcsStatusLocalResult;
+    },
+  );
+
+  const remoteStatus: MonoreVcsDriver["remoteStatus"] = Effect.fn("MonoreVcsDriver.remoteStatus")(
+    function* (root) {
+      // The tip is monore's fetch: read on the broadcaster's cadence, whatever its upstream refresh says.
+      const readTip = cli
+        .json(
+          { operation: "MonoreVcsDriver.remoteStatus", cwd: root, args: ["tip", "--json"] },
+          MonoreCli.MonoreTip,
+        )
+        .pipe(
+          Effect.map((tip): TipAnswer => ({ tip })),
+          Effect.mapError(tipUnread),
+          Effect.catchTags({
+            MonoreTipUnread: (unread) => Effect.succeed<TipAnswer>({ unread: unread.reason }),
+          }),
+        );
+      const [read, tip] = yield* Effect.all(
+        [status("MonoreVcsDriver.remoteStatus.status", root), readTip],
+        { concurrency: "unbounded" },
+      );
+      if ("tip" in tip) tips.set(root, tip.tip);
+      return {
+        hasUpstream: true,
+        aheadCount: read.stack.length,
+        behindCount: "tip" in tip ? tip.tip.behind : 0,
+        pr: null,
+        ...("unread" in tip ? { monoreTip: tip.unread } : {}),
+      } satisfies VcsStatusRemoteResult;
+    },
+  );
 
   /** A changeset's record: in the checkout's own log, else on main's line. */
   const findChangeset = Effect.fn("MonoreVcsDriver.findChangeset")(function* (
@@ -486,7 +468,7 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const getDiffPreview: MonoreVcsDriver["Service"]["getDiffPreview"] = Effect.fn(
+  const getDiffPreview: MonoreVcsDriver["getDiffPreview"] = Effect.fn(
     "MonoreVcsDriver.getDiffPreview",
   )(function* (root, input) {
     // Stock clients send `ignoreWhitespace` and `trackedOnly`: the CLI's diff keeps whitespace,
@@ -686,7 +668,7 @@ const make = Effect.gen(function* () {
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   });
 
-  const getDiffFileContents: MonoreVcsDriver["Service"]["getDiffFileContents"] = Effect.fn(
+  const getDiffFileContents: MonoreVcsDriver["getDiffFileContents"] = Effect.fn(
     "MonoreVcsDriver.getDiffFileContents",
   )(function* (root, input) {
     if (input.changeType === "rename-pure" || input.changeType === "rename-changed") {
@@ -733,7 +715,7 @@ const make = Effect.gen(function* () {
     };
   };
 
-  const getLog: MonoreVcsDriver["Service"]["getLog"] = Effect.fn("MonoreVcsDriver.getLog")(
+  const getLog: MonoreVcsDriver["getLog"] = Effect.fn("MonoreVcsDriver.getLog")(
     function* (root, input) {
       const limit = input.limit ?? DEFAULT_LOG_LIMIT;
       const skip = input.skip ?? 0;
@@ -882,7 +864,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const getRefs: MonoreVcsDriver["Service"]["getRefs"] = Effect.fn("MonoreVcsDriver.getRefs")(
+  const getRefs: MonoreVcsDriver["getRefs"] = Effect.fn("MonoreVcsDriver.getRefs")(
     function* (root) {
       const read = yield* status("MonoreVcsDriver.getRefs", root);
       const tip = lastTip(root, read.base);
@@ -896,7 +878,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const getLatest: MonoreVcsDriver["Service"]["getLatest"] = Effect.fn("MonoreVcsDriver.getLatest")(
+  const getLatest: MonoreVcsDriver["getLatest"] = Effect.fn("MonoreVcsDriver.getLatest")(
     function* (root) {
       return yield* writeLocks.withLock(
         root,
@@ -919,7 +901,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const runStackedAction: MonoreVcsDriver["Service"]["runStackedAction"] = Effect.fn(
+  const runStackedAction: MonoreVcsDriver["runStackedAction"] = Effect.fn(
     "MonoreVcsDriver.runStackedAction",
   )(function* (root, input, options) {
     const operation = "MonoreVcsDriver.runStackedAction";
@@ -1060,7 +1042,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const resolveConflict: MonoreVcsDriver["Service"]["resolveConflict"] = Effect.fn(
+  const resolveConflict: MonoreVcsDriver["resolveConflict"] = Effect.fn(
     "MonoreVcsDriver.resolveConflict",
   )(function* (root, input) {
     yield* cli
@@ -1072,12 +1054,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(refused), (write) => writeLocks.withLock(root, write));
   });
 
-  const checkouts: MonoreVcsDriver["Service"]["checkouts"] = (cwd) =>
+  const checkouts: MonoreVcsDriver["checkouts"] = (cwd) =>
     cli.checkouts({ operation: "MonoreVcsDriver.checkouts", cwd }).pipe(Effect.mapError(refused));
 
   const copies = yield* MonoreCopies.make(cli, writeLocks);
 
-  return MonoreVcsDriver.of({
+  return {
     localStatus,
     remoteStatus,
     getDiffPreview,
@@ -1093,7 +1075,5 @@ const make = Effect.gen(function* () {
     removeCopy: copies.remove,
     copyBase: copies.base,
     cleanSettledCopy: copies.cleanSettled,
-  });
+  } satisfies MonoreVcsDriver;
 });
-
-export const layer = Layer.effect(MonoreVcsDriver, make);

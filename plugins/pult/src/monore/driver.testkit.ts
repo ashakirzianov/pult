@@ -1,17 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
 // @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
-// Pult: a real `monore` against `scm-server serve` on a memory store, for the suites that drive an
-// monore checkout (this driver's, and the Pult plugin's kept checkout). Skipped, with the reason
+// A real `monore` against `scm-server serve` on a memory store, for the suites that drive a monore
+// checkout (the driver's, the copies' and the kept checkout's). Skipped, with the reason
 // printed, unless MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the two binaries.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 
-import * as MonoreVcsDriver from "./MonoreVcsDriver.ts";
-import * as VcsDriverRegistry from "./VcsDriverRegistry.ts";
+import { Effect, Layer } from "../host.ts";
+import * as MonoreDriver from "./driver.ts";
+import * as MonoreKind from "./kind.ts";
 
 export const MONORE = process.env.MONORE_TEST_BIN;
 const SERVER = process.env.MONORE_TEST_SERVER_BIN;
@@ -22,17 +21,9 @@ export const suiteName = (name: string) =>
     ? `${name} (skipped: MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name no monore CLI and scm-server of JSON format 1)`
     : name;
 
-/** The monore kind registered into the registry for the layer's scope, as Pult's plugin registers it. */
+/** The plugin's driver registered into the registry for the layer's scope, as `activate` registers it. */
 export const layerRegistered = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
-    yield* registry.register({
-      kind: "monore",
-      marker: MonoreVcsDriver.MONORE_MARKER,
-      driver: yield* MonoreVcsDriver.makeVcsDriver,
-      workflow: yield* MonoreVcsDriver.MonoreVcsDriver,
-    });
-  }),
+  Effect.flatMap(MonoreDriver.make, MonoreKind.register),
 );
 
 /** A token of the right shape that no key holds. */
