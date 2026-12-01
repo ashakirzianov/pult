@@ -2,7 +2,9 @@
  * The release workflow's smoke test (`.github/workflows/pult-release.yml`),
  * modelled on upstream's `scripts/smoke-desktop-app.ts`: mounts Pult.app's
  * dmg, launches the app against a temporary `T3CODE_HOME` seeded with
- * upstream's fixture database, and passes once the page is connected to the
+ * upstream's fixture database, attaches to its window through Chromium's
+ * DevTools port (a packaged build's main process ignores the inspector flag
+ * Playwright's `_electron.launch` needs), and passes once the page is connected to the
  * app's own server (`html[data-pult-local="connected"]`), the fixture's
  * thread is in the panel, and the server lists its bundled `pult` plugin as
  * loaded, its `about` listing `stars`. A build whose server, plugin or page cannot start fails here,
@@ -22,8 +24,9 @@
  * port from 3773 and its updater stays off; Chromium's mock Keychain
  * (`--use-mock-keychain`) keeps its safe storage off the installed app's
  * `pult Safe Storage` item; a marker in its home keeps it from installing the
- * `t3` command on its first launch. At the end it quits the app, then kills the process group
- * Playwright made it lead, nothing found by name; the server, in a group of
+ * `t3` command on its first launch. At the end, a failure or a signal to this
+ * script included, it quits the app (SIGTERM), then kills the process group
+ * the app leads, nothing found by name; the server, in a group of
  * its own, stops once it loses the app (`apps/server/src/launcherWatch.ts`).
  * It takes the bundle off Launch Services, which registered it at its
  * launch. A mount it cannot detach fails the test, naming it.
@@ -32,15 +35,20 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 
-import { _electron, type ElectronApplication, type Page } from "playwright-core";
+import { type Browser, chromium, type Page } from "playwright-core";
+
+import { APP_SCHEME } from "../../src/identity.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "../../../..");
 // An older schema on purpose: the packaged server migrates it forward, as for every upgrading user.
 const FIXTURE_DB = NodePath.join(root, "scripts/fixtures/desktop-launch/statev2.sqlite");
 const THREAD_TITLE = "Release launch check";
+// Only the app's window is on it: its others, such as "could not start", are `data:` pages.
+const APP_URL = `${APP_SCHEME}://app/`;
 const STEP_TIMEOUT_MS = 90_000;
 
 /** The part of upstream's `window.desktopBridge` the plugin check reads. */
@@ -67,22 +75,37 @@ NodeFS.copyFileSync(FIXTURE_DB, NodePath.join(t3Home, "userdata/statev2.sqlite")
 NodeFS.writeFileSync(NodePath.join(t3Home, "userdata/cli-command-first-launch"), "");
 
 let step = "mounting the dmg";
-let app: ElectronApplication | undefined;
+let app: NodeChildProcess.ChildProcess | undefined;
+let browser: Browser | undefined;
 let page: Page | undefined;
 let mounted = false;
 let appBundle: string | undefined;
-try {
+
+// A stray error, or a signal (the app, in a group of its own, gets no Ctrl+C), fails the test, so
+// the cleanup below runs. One during the cleanup doesn't stop it, but a stray error still exits 1.
+const interrupted = new Promise<never>((_, reject) => {
+  process.on("uncaughtException", (error) => {
+    console.error(error);
+    process.exitCode = 1;
+    reject(error);
+  });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    process.on(signal, () => reject(new Error(`Interrupted by ${signal}.`)));
+  }
+});
+
+async function check(dmg: string): Promise<void> {
   NodeChildProcess.execFileSync("hdiutil", [
     "attach",
     "-nobrowse",
     "-readonly",
     "-mountpoint",
     mount,
-    NodePath.resolve(values.dmg),
+    NodePath.resolve(dmg),
   ]);
   mounted = true;
   const bundle = NodeFS.readdirSync(mount).find((name) => name.endsWith(".app"));
-  if (bundle === undefined) throw new Error(`No .app in ${values.dmg}.`);
+  if (bundle === undefined) throw new Error(`No .app in ${dmg}.`);
   appBundle = NodePath.join(mount, bundle);
   const plist = NodePath.join(mount, bundle, "Contents/Info.plist");
   const executable = NodeChildProcess.execFileSync(
@@ -92,21 +115,27 @@ try {
   ).trim();
 
   step = "launching the app";
-  app = await _electron.launch({
-    executablePath: NodePath.join(mount, bundle, "Contents/MacOS", executable),
-    // Playwright adds its own switches, the mock Keychain among them, only to an Electron it starts itself.
-    args: [`--user-data-dir=${userData}`, "--use-mock-keychain"],
-    // HOME stays real: the server's providers and the shell environment read it.
-    env: {
-      ...inheritedEnv(),
-      T3CODE_HOME: t3Home,
-      T3CODE_TELEMETRY_ENABLED: "false",
-      T3CODE_DISABLE_AUTO_UPDATE: "true",
+  app = NodeChildProcess.spawn(
+    NodePath.join(mount, bundle, "Contents/MacOS", executable),
+    [`--user-data-dir=${userData}`, "--use-mock-keychain", "--remote-debugging-port=0"],
+    {
+      // The app leads a process group of its own, which the cleanup kills.
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      // HOME stays real: the server's providers and the shell environment read it.
+      env: {
+        ...inheritedEnv(),
+        T3CODE_HOME: t3Home,
+        T3CODE_TELEMETRY_ENABLED: "false",
+        T3CODE_DISABLE_AUTO_UPDATE: "true",
+      },
     },
-    timeout: STEP_TIMEOUT_MS,
-  });
-  step = "waiting for the first window";
-  page = await app.firstWindow({ timeout: STEP_TIMEOUT_MS });
+  );
+  const endpoint = await devToolsEndpoint(app);
+  step = "attaching to the app";
+  browser = await chromium.connectOverCDP(endpoint, { timeout: STEP_TIMEOUT_MS });
+  step = "waiting for the app's window";
+  page = await appWindow(browser);
   step = "waiting for the page to connect to the app's own server";
   await page.locator('html[data-pult-local="connected"]').waitFor({
     state: "attached",
@@ -145,6 +174,10 @@ try {
   if (!features?.includes("stars")) {
     throw new Error(`The pult plugin's about lists ${JSON.stringify(features)}, without stars.`);
   }
+}
+
+try {
+  await Promise.race([check(values.dmg), interrupted]);
   console.log(
     "Pult smoke test passed: the server started with its plugin keeping the Stars, the page connected, the thread shows.",
   );
@@ -152,12 +185,15 @@ try {
   console.error(`Pult smoke test failed while ${step}.`);
   console.error(error instanceof Error ? error.message : error);
   NodeFS.mkdirSync(artifactsDir, { recursive: true });
-  if (page !== undefined) {
-    const local = await page
-      .evaluate(() => document.documentElement.dataset.pultLocal ?? "(absent)")
+  // Without the app's window, the one that shows instead, such as "could not start".
+  const shown = page ?? browser?.contexts()[0]?.pages()[0];
+  if (shown !== undefined) {
+    const local = await shown
+      .locator("html")
+      .getAttribute("data-pult-local", { timeout: 10_000 })
       .catch(() => "(unreadable)");
-    console.error(`data-pult-local: ${local}`);
-    await page
+    console.error(`data-pult-local: ${local ?? "(absent)"}`);
+    await shown
       .screenshot({ path: NodePath.join(artifactsDir, "window.png"), timeout: 10_000 })
       .catch(() => {});
   }
@@ -172,18 +208,22 @@ try {
   }
   process.exitCode = 1;
 } finally {
-  if (app !== undefined) {
-    // A hung app never finishes closing; Playwright drops the process handle once it closes, so read it first.
-    const child = app.process();
-    const closed = app.close().catch(() => {});
-    await Promise.race([closed, NodeTimersPromises.setTimeout(10_000, undefined, { ref: false })]);
-    // The group Playwright started the app as the leader of (`detached`), whatever of it is left.
-    if (child.pid !== undefined) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // ESRCH: the group is gone already.
-      }
+  // No pid: the app never started.
+  if (app?.pid !== undefined) {
+    if (app.exitCode === null && app.signalCode === null) {
+      const exited = new Promise((resolve) => app?.once("exit", resolve));
+      // The app quits on SIGTERM as from its menu (`DesktopLifecycle.ts`); a hung one never does.
+      app.kill("SIGTERM");
+      await Promise.race([
+        exited,
+        NodeTimersPromises.setTimeout(10_000, undefined, { ref: false }),
+      ]);
+    }
+    // The group the app leads (`detached`), whatever of it is left.
+    try {
+      process.kill(-app.pid, "SIGKILL");
+    } catch {
+      // ESRCH: the group is gone already.
     }
   }
   // Launched, the bundle is registered with Launch Services, a newer Pult than the installed one
@@ -204,10 +244,67 @@ try {
   }
 }
 
-/** The runner's environment without the settings of a Pult or T3 Code it may run under. */
+/**
+ * The DevTools address the app prints on stderr. The app's output, private on a Mac in use, is
+ * printed only if the launch fails before that, its last 30 lines in the error.
+ */
+function devToolsEndpoint(child: NodeChildProcess.ChildProcess): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const output: string[] = [];
+    const fail = (reason: string) =>
+      reject(new Error([reason, "\nLast app output:", ...output].join("\n")));
+    const timer = setTimeout(
+      () => fail(`DevTools did not open within ${STEP_TIMEOUT_MS} ms.`),
+      STEP_TIMEOUT_MS,
+    );
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    // Not `exit`, which can come before the last output; the timer ends the wait if another
+    // process holds a pipe open.
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      fail(`The app exited (code ${code}, signal ${signal}) before DevTools opened.`);
+    });
+    for (const stream of [child.stdout!, child.stderr!]) {
+      // By line, since a chunk can end inside the address, and to the end of the run, so that a
+      // full pipe never blocks the app.
+      NodeReadline.createInterface({ input: stream }).on("line", (line) => {
+        output.push(line);
+        if (output.length > 30) output.shift();
+        if (stream !== child.stderr) return;
+        const endpoint = /^DevTools listening on (ws:\/\/\S+)$/.exec(line)?.[1];
+        if (endpoint === undefined) return;
+        clearTimeout(timer);
+        resolve(endpoint);
+      });
+    }
+  });
+}
+
+/** The app's window, by its URL; Playwright lists a window only once its first load commits. */
+async function appWindow(connected: Browser): Promise<Page> {
+  const deadline = Date.now() + STEP_TIMEOUT_MS;
+  for (;;) {
+    if (!connected.isConnected()) throw new Error("The app closed its DevTools connection.");
+    const pages = connected.contexts().flatMap((context) => context.pages());
+    const found = pages.find((candidate) => candidate.url().startsWith(APP_URL));
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) {
+      const urls = pages.map((candidate) => candidate.url().slice(0, 80));
+      throw new Error(`No window at ${APP_URL}; the app's windows: ${JSON.stringify(urls)}.`);
+    }
+    await NodeTimersPromises.setTimeout(250);
+  }
+}
+
+/** The runner's environment without the settings of a Pult or T3 Code it may run under, or Node's options. */
 function inheritedEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !/^(T3CODE_|VITE_|PULT_|ELECTRON_)/.test(name)),
+    Object.entries(process.env).filter(
+      ([name]) => !/^(T3CODE_|VITE_|PULT_|ELECTRON_|NODE_OPTIONS$)/.test(name),
+    ),
   );
 }
 
