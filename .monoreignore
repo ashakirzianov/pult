@@ -14,3 +14,30 @@
 /README.md
 /docs/README.md
 /.github/SECURITY.md
+# Upstream's logos and icons, all removed but the 12 web icons our builds use in `/assets/dev/` and `/assets/prod/`, which are Pult's, tracked.
+/assets/
+/apps/mobile/assets/android-icon-background-dev.png
+/apps/mobile/assets/android-icon-background-nightly.png
+/apps/mobile/assets/android-icon-foreground.png
+/apps/mobile/assets/android-icon-mark.png
+/apps/mobile/assets/android-notification-icon.png
+/apps/mobile/assets/android-splash-icon-dev.png
+/apps/mobile/assets/android-splash-icon-nightly.png
+/apps/mobile/assets/android-splash-icon-prod.png
+/apps/mobile/assets/widget/T3Mark.svg
+/apps/marketing/public/95/t3-code-concepts/
+/apps/marketing/public/apple-touch-icon.png
+/apps/marketing/public/favicon-16x16.png
+/apps/marketing/public/favicon-32x32.png
+/apps/marketing/public/favicon.ico
+/apps/marketing/src/assets/app-desktop.webp
+/apps/marketing/src/assets/icon-nightly.webp
+/apps/marketing/src/assets/icon.webp
+/apps/marketing/src/assets/social-card.webp
+# Pult's icons at upstream's paths, tracked.
+/apps/web/public/apple-touch-icon.png
+/apps/web/public/favicon-16x16.png
+/apps/web/public/favicon-32x32.png
+/apps/web/public/favicon.ico
+/apps/web/public/icon-192x192.png
+/apps/web/public/icon-512x512.png

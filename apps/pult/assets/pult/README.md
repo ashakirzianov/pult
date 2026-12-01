@@ -10,6 +10,10 @@ Traced by hand, not supplied: `mark.svg`, the P of `small-icon.png` in one colou
 
 Drawn for Pult.app's installer: `dmg-background.svg`, its window's background, from `logo-color.svg`'s wordmark, colours and staff. Its text is in macOS's Helvetica, and the artifact script renders it at both scales with `sips` (`desktop/src/brand.ts`, `dmgBackground`).
 
-`vp run icons:export` renders every desktop and web icon from them into `prod/` and `dev/`, and the dev web icons into `apps/pult/public`. `vp run icons:check` fails if a written icon differs from a fresh render. Do not edit the rendered files. Pult.app's brand (`desktop/src/brand.ts`, `icons`) takes its packaged icons from `prod/` and a development run's dock icon from `dev/`. Dev is black and white: its icon is `icon.svg` with the four coloured fills set to white, and its small P is solid black.
+`prod/` and `dev/` hold the icons rendered from `icon.svg`, and from `small-icon.png` at 32 px and below. Dev is black and white: its icon is `icon.svg` with the four coloured fills set to white, and its small P is solid black. Their renderer isn't in this repository: it is `scripts/pult/render-icons.ts` in the prior line, `ashakirzianov/pult-app`, whose output these are, byte for byte (the root's `icons:*` scripts are upstream's, for T3's icons). Do not edit the rendered files. Pult.app's brand (`desktop/src/brand.ts`, `icons`) takes its packaged icons from `prod/` and a development run's dock icon from `dev/`.
 
-Upstream's `assets/dev`, `assets/prod` and their Icon Composer projects stay as upstream ships them, and nothing of Pult's reads them.
+The web client's icons are copies, at upstream's names: prod's are `t3-black-web-*` in the root's `assets/prod/`, dev's `blueprint-web-*` in `assets/dev/`, and dev's again in `apps/web/public/`. After a render, copy the 180, 16 and 32 px icons and the `.ico` to each, and scale the 192 and 512 px ones down from the same variant's `universal-1024.png`, from the repository's root (prod's 192 here):
+
+```sh
+sips -z 192 192 apps/pult/assets/pult/prod/universal-1024.png --out assets/prod/t3-black-web-icon-192x192.png
+```

@@ -35,7 +35,7 @@ const brand: DesktopBrandOverride = {
   baseName: { production: APP_BASE_NAME, development: `${APP_BASE_NAME} Host` },
   // "Pult", not "Pult (Beta)"; development stays "Pult Host (Dev)".
   productionStageLabel: false,
-  // Rendered by `vp run icons:export` (`assets/pult/README.md`); nightly builds are not Pult's.
+  // How they are rendered is in `assets/pult/README.md`; nightly builds are not Pult's.
   icons: {
     production: icons("prod"),
     nightly: icons("prod"),
