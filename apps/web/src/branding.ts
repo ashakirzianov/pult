@@ -18,7 +18,7 @@ function readInjectedDesktopAppBranding(): DesktopAppBranding | null {
 declare const __T3CODE_WEB_BRAND__: WebBrand | undefined;
 const webBrand: WebBrand =
   typeof __T3CODE_WEB_BRAND__ === "undefined"
-    ? { baseName: "T3 Code", productionStageLabel: true }
+    ? { baseName: "T3 Code", productionStageLabel: true, wordmarkUrl: null }
     : __T3CODE_WEB_BRAND__;
 
 const injectedDesktopAppBranding = readInjectedDesktopAppBranding();
@@ -28,6 +28,7 @@ export const HOSTED_APP_CHANNEL =
   hostedAppChannel === "latest" || hostedAppChannel === "nightly" ? hostedAppChannel : null;
 export const HOSTED_APP_CHANNEL_LABEL = resolveHostedAppChannelLabel(HOSTED_APP_CHANNEL);
 export const APP_BASE_NAME = injectedDesktopAppBranding?.baseName ?? webBrand.baseName;
+export const APP_WORDMARK_URL = webBrand.wordmarkUrl;
 export const APP_STAGE_LABEL =
   injectedDesktopAppBranding?.stageLabel ??
   resolveWebAppStageLabel({

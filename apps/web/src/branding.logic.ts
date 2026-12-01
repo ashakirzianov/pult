@@ -21,6 +21,8 @@ export function resolveHostedAppChannelLabel(channel: string | null | undefined)
 export interface WebBrand {
   readonly baseName: string;
   readonly productionStageLabel: boolean;
+  /** The wordmark's image URL; `null` draws T3 Code's. */
+  readonly wordmarkUrl: string | null;
 }
 
 /**

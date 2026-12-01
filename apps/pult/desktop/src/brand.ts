@@ -54,6 +54,7 @@ const brand: DesktopBrandOverride = {
   // No T3 Code profile is Pult's to import.
   legacyLocalStorageProfiles: [],
   rendererAssetsDir: "apps/pult/dist",
+  webWordmark: "apps/pult/assets/pult/logo-color.svg",
   // The workbench's extension host loads extensions with `new Function`.
   rendererAllowsEval: true,
   // The workbench's webviews (the Markdown preview's) answer their resources from a service worker

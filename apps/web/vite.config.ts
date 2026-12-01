@@ -32,6 +32,10 @@ const brand = await loadDesktopBrand();
 const webBrand: WebBrand = {
   baseName: brand.baseName.production,
   productionStageLabel: brand.productionStageLabel,
+  wordmarkUrl:
+    brand.webWordmark === null
+      ? null
+      : `data:image/svg+xml;base64,${NodeFS.readFileSync(`${import.meta.dirname}/../../${brand.webWordmark}`, "base64")}`,
 };
 
 // Signal single-origin dev explicitly; loadRepoEnv can restore deleted URL keys from .env.

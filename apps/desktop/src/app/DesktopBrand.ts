@@ -35,6 +35,11 @@ export interface DesktopBrand {
   readonly legacyLocalStorageProfiles: ReadonlyArray<string>;
   /** The packaged renderer's assets, relative to the app's root; `null` is the server's web client. */
   readonly rendererAssetsDir: string | null;
+  /**
+   * The wordmark of the web client the server ships, an SVG relative to the
+   * repository's root; `null` keeps T3 Code's.
+   */
+  readonly webWordmark: string | null;
   /** The renderer needs `'unsafe-eval'` in its script sources. */
   readonly rendererAllowsEval: boolean;
   /**
@@ -124,6 +129,7 @@ export const T3CODE_DESKTOP_BRAND: DesktopBrand = {
   },
   legacyLocalStorageProfiles: ["T3 Code (Alpha)", "t3code"],
   rendererAssetsDir: null,
+  webWordmark: null,
   rendererAllowsEval: false,
   rendererHostsWebviews: false,
   serverTelemetryDefault: null,

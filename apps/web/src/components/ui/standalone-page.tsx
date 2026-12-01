@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { APP_BASE_NAME, APP_WORDMARK_URL } from "../../branding";
+import { cn } from "../../lib/utils";
 import { T3Wordmark } from "../T3Wordmark";
 
 export function StandalonePage({ children }: { readonly children: ReactNode }) {
@@ -22,12 +24,22 @@ export function StandalonePageHeader({
 }) {
   return (
     <>
-      <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-        <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-          <span className="text-lg font-medium tracking-tight">Code</span>
-        </span>
+      {/* Pult: a brand's own wordmark in place of T3 Code's, an image with no baseline to share. */}
+      <div
+        className={cn(
+          "flex justify-between gap-3 text-muted-foreground",
+          APP_WORDMARK_URL === null ? "items-baseline" : "items-center",
+        )}
+      >
+        {APP_WORDMARK_URL !== null ? (
+          <img alt={APP_BASE_NAME} className="h-6 w-auto shrink-0" src={APP_WORDMARK_URL} />
+        ) : (
+          <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+            <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
+            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+            <span className="text-lg font-medium tracking-tight">Code</span>
+          </span>
+        )}
         {context ? <span className="text-sm">{context}</span> : null}
       </div>
       <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
