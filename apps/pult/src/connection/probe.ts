@@ -150,7 +150,7 @@ const explainFailure = Effect.fn("pult.probe.explainFailure")(function* (
     case "RemoteEnvironmentAuthUndeclaredStatusError":
       return yield* new ProbeError({
         kind: "incompatible",
-        detail: `${host} answered, but not as a T3 Code server.`,
+        detail: `${host} answered, but not as a Pult or T3 Code server.`,
       });
     case "EnvironmentAuthInvalidError":
     case "EnvironmentScopeRequiredError":

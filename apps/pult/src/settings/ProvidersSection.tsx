@@ -606,7 +606,7 @@ function SecretInput({
   if (typeof field.secret === "object") {
     return (
       <span className="pult-settings-row-description">
-        From {field.secret.from}, change it in T3 Code
+        From {field.secret.from}, change it in the server's web app
       </span>
     );
   }

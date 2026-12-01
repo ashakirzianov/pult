@@ -288,7 +288,7 @@ function VersionRow({ environmentId, local }: { environmentId: string; local: bo
       <div className="pult-settings-row-text">
         <div className="pult-settings-row-label">Version</div>
         <div className="pult-settings-row-description">
-          {[app === undefined ? undefined : `Pult ${app}`, `T3 Code ${versions.serverVersion}`]
+          {[app === undefined ? undefined : `Pult ${app}`, `Server ${versions.serverVersion}`]
             .filter((part) => part !== undefined)
             .join(" · ")}
           {offer === null ? "" : ` · Pult ${offer.version} available`}

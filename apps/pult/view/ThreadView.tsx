@@ -291,7 +291,7 @@ function followNavigation(router: AnyRouter, mount: Mount, arrived: () => void) 
   toastManager.add({
     type: "info",
     title: "Not in Pult yet",
-    description: "This page is part of T3 Code's own app.",
+    description: "Pult does not show this page.",
   });
   goHome();
 }

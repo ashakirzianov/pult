@@ -167,7 +167,7 @@ export async function pickEnvironment(
 async function connect(): Promise<void> {
   const quickInput = await getService(IQuickInputService);
   const value = await quickInput.input({
-    title: "Connect to a T3 Code environment",
+    title: "Connect to an environment",
     prompt: "A pairing link from `t3 pair`, or the server's URL",
     placeHolder: "https://host/pair#token=…  or  http://localhost:3773",
     ignoreFocusLost: true,

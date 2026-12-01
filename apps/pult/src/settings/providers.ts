@@ -337,7 +337,7 @@ function accountRow(input: {
     active,
     description,
     error: terminal
-      ? "This sign-in needs a terminal, which Pult does not have yet; sign in from T3 Code."
+      ? "This sign-in needs a terminal, which Pult does not have yet; cancel it here, then sign in from the server's web app."
       : auth?.phase === "failed"
         ? auth.message
         : null,
