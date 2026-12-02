@@ -275,6 +275,7 @@ it.effect("the server activates the plugin, which lists stars in about and serve
           "star-channel-settings",
           "usage-limits",
           "monore-kept",
+          "thread-drafts",
           "star-schedules",
         ],
       },
@@ -1160,6 +1161,204 @@ it.effect(
       expect(yield* call(scopeOf({ thread: fenced.shell.id }))).toEqual({
         refused: "capability_denied",
       });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
+it.effect(
+  "an agent prepares a draft that a page edits and sends, and the draft tools read it as threads are read",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-12-02T01:00:00.000Z"));
+      const server = yield* fakeServer;
+      const context = yield* Layer.build(
+        PluginLoader.layer(bundledPlugins).pipe(
+          Layer.provideMerge(ExtensionUi.layer),
+          Layer.provideMerge(Layer.mergeAll(server.layer, McpHttpServer.layerInProcessMcpServer)),
+        ),
+      );
+      const loader = Context.get(context, PluginLoader.PluginLoader);
+      const mcp = Context.get(context, McpServer.McpServer);
+      const call = (thread: string, name: string, args: Record<string, unknown>) =>
+        mcp.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scopeOf({ thread })),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          Effect.map((result) => {
+            const text = result.content[0];
+            const body = text?.type === "text" ? JSON.parse(text.text) : undefined;
+            return result.isError === true ? { refused: body.code } : body;
+          }),
+        );
+      const web = HttpRouter.toWebHandler(
+        PluginsHttp.layerRoutes(loader).pipe(
+          Layer.provideMerge(Layer.succeed(EnvironmentAuth.EnvironmentAuth, environmentAuth)),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
+      const send = (method: string, path: string, body?: unknown) =>
+        Effect.promise(async () => {
+          const response = await web.handler(
+            new Request(`http://127.0.0.1/api/plugins/pult${path}`, {
+              method,
+              headers: { authorization: "Bearer writer", "content-type": "application/json" },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+            }),
+          );
+          const text = await response.text();
+          return { status: response.status, body: text === "" ? undefined : JSON.parse(text) };
+        });
+      const repo = yield* server.projects.service.create({
+        projectId: ProjectId.make("p-repo"),
+        title: "Repo",
+        workspaceRoot: `${server.tmp}/repo`,
+        createWorkspaceRootIfMissing: true,
+      });
+      const worker = server.threads.add(repo.id, "worker", {
+        activeRunId: RunId.make("worker-run"),
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+      });
+      const full = server.threads.add(repo.id, "full", {
+        activeRunId: RunId.make("full-run"),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      const fenced = server.threads.add(repo.id, "fenced", {
+        activeRunId: RunId.make("fenced-run"),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        linkOrigin: { sessionId: "link-1", label: "Laptop", access: "read-only" },
+      });
+
+      // Modes above the caller's are refused, as for a launch; omitted, the project, model and modes are the caller's.
+      expect(
+        yield* call(worker.shell.id, "pult_thread_draft_create", {
+          title: "Design talk",
+          runtimeMode: "full-access",
+        }),
+      ).toEqual({ refused: expect.stringContaining("escalation") });
+      const created = yield* call(worker.shell.id, "pult_thread_draft_create", {
+        title: "Design talk",
+        message: "Let us talk about X.",
+        tags: ["pult:child"],
+        clientRequestId: "once",
+      });
+      // A retry with the same key is the same draft.
+      expect(
+        yield* call(worker.shell.id, "pult_thread_draft_create", {
+          title: "Design talk",
+          clientRequestId: "once",
+        }),
+      ).toEqual(created);
+      const { draftId } = created as { draftId: string };
+      expect(server.threads.receipts.size).toBe(0);
+      expect(yield* call(worker.shell.id, "pult_thread_draft_read", { draftId })).toEqual({
+        draftId,
+        title: "Design talk",
+        message: "Let us talk about X.",
+        projectId: repo.id,
+        tags: ["pult:child"],
+        modelSelection: worker.shell.modelSelection,
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+        snoozedUntil: null,
+      });
+
+      // The page reads it with its text, and saves the user's edit and snooze; the tools read them.
+      const page = yield* send("GET", "/drafts");
+      expect(page.status).toBe(200);
+      expect(page.body.drafts).toMatchObject([{ id: draftId, message: "Let us talk about X." }]);
+      expect(typeof page.body.directory).toBe("string");
+      expect(
+        (yield* send("POST", `/drafts/${draftId}`, {
+          message: "Edited by the user.",
+          snoozedUntil: "2026-12-02T09:00:00.000Z",
+        })).status,
+      ).toBe(200);
+      expect(yield* call(full.shell.id, "pult_thread_draft_list", { snoozed: true })).toEqual({
+        drafts: [
+          {
+            draftId,
+            title: "Design talk",
+            projectId: repo.id,
+            tags: ["pult:child"],
+            snoozedUntil: "2026-12-02T09:00:00.000Z",
+          },
+        ],
+        nextCursor: null,
+        total: 1,
+      });
+      expect(
+        yield* call(full.shell.id, "pult_thread_draft_list", { snoozed: false }),
+      ).toMatchObject({
+        drafts: [],
+      });
+
+      // An agent changes it within its modes; one below the draft's may not.
+      expect(
+        yield* call(full.shell.id, "pult_thread_draft_update", {
+          draftId,
+          title: "Design talk on X",
+          runtimeMode: "full-access",
+        }),
+      ).toEqual({ draftId });
+      expect(
+        yield* call(worker.shell.id, "pult_thread_draft_update", { draftId, title: "Mine" }),
+      ).toEqual({ refused: expect.stringContaining("escalation") });
+      // Work a fenced link started changes no draft, which holds no link.
+      for (const tool of ["pult_thread_draft_update", "pult_thread_draft_delete"])
+        expect(yield* call(fenced.shell.id, tool, { draftId })).toEqual({
+          refused: "capability_denied",
+        });
+      expect(yield* call(worker.shell.id, "pult_thread_draft_read", { draftId })).toMatchObject({
+        title: "Design talk on X",
+        message: "Edited by the user.",
+        runtimeMode: "full-access",
+      });
+
+      // Sent from a page: started with its thread, it is listed only on asking and is its thread's.
+      expect((yield* send("POST", `/drafts/${draftId}/start`, { threadId: "sent" })).status).toBe(
+        200,
+      );
+      expect((yield* send("GET", "/drafts")).body.drafts).toEqual([]);
+      yield* TestClock.adjust("1 minute");
+      const other = (yield* call(worker.shell.id, "pult_thread_draft_create", {
+        title: "Another",
+      })) as { draftId: string };
+      expect(yield* call(full.shell.id, "pult_thread_draft_read", { draftId })).toEqual({
+        draftId,
+        title: "Design talk on X",
+        threadId: "sent",
+      });
+      // Listed without its started one, then with it beside the open one, newest first.
+      expect(yield* call(full.shell.id, "pult_thread_draft_list", {})).toMatchObject({
+        drafts: [{ draftId: other.draftId, title: "Another" }],
+        total: 1,
+      });
+      expect(yield* call(full.shell.id, "pult_thread_draft_list", { started: true })).toMatchObject(
+        { drafts: [{ draftId: other.draftId }, { draftId, threadId: "sent" }], total: 2 },
+      );
+      expect(
+        yield* call(full.shell.id, "pult_thread_draft_list", { started: true, titleContains: "x" }),
+      ).toMatchObject({ drafts: [{ draftId, title: "Design talk on X" }], total: 1 });
+      expect(yield* call(full.shell.id, "pult_thread_draft_delete", { draftId })).toEqual({
+        refused: "invalid_request",
+      });
+      expect((yield* send("POST", `/drafts/${draftId}`, { message: "late" })).status).toBe(409);
+
+      // Discarded from a page or deleted by an agent, a draft is gone for both.
+      expect((yield* send("POST", `/drafts/${other.draftId}/discard`)).status).toBe(200);
+      expect(
+        yield* call(worker.shell.id, "pult_thread_draft_read", { draftId: other.draftId }),
+      ).toEqual({ refused: "invalid_request" });
+      const third = (yield* call(worker.shell.id, "pult_thread_draft_create", {
+        title: "Third",
+      })) as { draftId: string };
+      expect(
+        yield* call(worker.shell.id, "pult_thread_draft_delete", { draftId: third.draftId }),
+      ).toEqual({ draftId: third.draftId });
+      expect((yield* send("GET", "/drafts")).body.drafts).toEqual([]);
+      expect((yield* send("POST", `/drafts/${third.draftId}/discard`)).status).toBe(404);
     }).pipe(Effect.scoped, Effect.provide(services)),
 );
 

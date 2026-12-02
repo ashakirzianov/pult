@@ -152,8 +152,9 @@ function showsCards(
     draft !== null &&
     // The pane's own draft, though its composer may have moved it to another environment's project (`ThreadView.tsx`).
     (isDraftOf(target, draft.session) ||
-      localStorage.getItem(draftKey(target.environmentId, target.projectId, target.tags)) ===
-        draft.id)
+      localStorage.getItem(
+        draftKey(target.environmentId, target.projectId, target.tags, target.draft),
+      ) === draft.id)
   );
 }
 

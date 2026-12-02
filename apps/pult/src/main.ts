@@ -53,6 +53,7 @@ import { registerExtensionRowCommands, startExtensionUi } from "./extensions/ind
 import { startSecrets } from "./secrets/model.ts";
 import { registerSecretCommands } from "./secrets/open.ts";
 import { startUnsentCarry } from "./stars/carrying.ts";
+import { startServerDrafts } from "./drafts/model.ts";
 import { registerStarCommands } from "./stars/commands.ts";
 import { startStarSync } from "./stars/syncing.ts";
 import { startStars } from "./stars/model.ts";
@@ -102,6 +103,7 @@ startExtensionUi();
 startSecrets();
 startStarNotices();
 startUnsentCarry();
+startServerDrafts();
 startStarSync();
 registerLimits();
 registerThreadPane();

@@ -35,6 +35,7 @@ import { GroupModelChangeKind } from "@codingame/monaco-vscode-api/vscode/vs/wor
 import { GroupsOrder } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorGroupsService";
 import { IEditorService } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorService.service";
 
+import { serverDraft } from "../drafts/model.ts";
 import { SettingsInput } from "../settings/pane.tsx";
 import { isHiddenProject } from "../stars/hidden.ts";
 import { starById, starOfProject, starOfThread, starTarget } from "../stars/model.ts";
@@ -66,10 +67,11 @@ export interface ThreadSelection {
   readonly threadId: string;
 }
 
-/** A project's draft of a new thread, one per project, as upstream reuses a project's draft. */
+/** A project's draft of a new thread, one per project, as upstream reuses a project's draft; or a server's draft (`draft`, its id), as many as a project holds. */
 export interface DraftSelection {
   readonly environmentId: string;
   readonly projectId: string;
+  readonly draft?: string;
 }
 
 /** The Explorer workspace: files opened under no thread, their tabs a set of their own. */
@@ -478,9 +480,15 @@ function isSettingsTab(editor: unknown): editor is SettingsInput {
  * own tab set, led by the draft's tab (`DraftInput`), whose pane mounts
  * upstream's composer on the draft the view remembers for the project, or a
  * new one. The draft's tabs are kept as a working set like a thread's. A
- * Star's project's draft is the Star's, which is selected instead.
+ * Star's project's draft is the Star's, which is selected instead; a
+ * server's draft (`draft`) is its own, in a Star's project too.
  */
-export function selectDraft(environmentId: string, projectId: string): Promise<void> {
+export function selectDraft(
+  environmentId: string,
+  projectId: string,
+  draft?: string,
+): Promise<void> {
+  if (draft !== undefined) return enqueue(() => switchTo({ environmentId, projectId, draft }));
   const star = starOfProject(environmentId, projectId);
   if (star !== undefined) return selectStar(star.id);
   return enqueue(() => switchTo({ environmentId, projectId }));
@@ -503,7 +511,11 @@ function promoteDraft(promoted: DraftSelection, next: ThreadSelection): Promise<
   );
   return enqueue(async () => {
     const draft = selectedDraft();
-    if (draft?.projectId !== promoted.projectId || draft.environmentId !== promoted.environmentId)
+    if (
+      draft?.projectId !== promoted.projectId ||
+      draft.environmentId !== promoted.environmentId ||
+      draft.draft !== promoted.draft
+    )
       return;
     const groups = await getService(IEditorGroupsService);
     const storage = await getService(IStorageService);
@@ -608,7 +620,9 @@ async function switchTo(next: Selection): Promise<void> {
         : !(editor instanceof StarInput) &&
           editor.environmentId === lead.environmentId &&
           (isDraft(lead)
-            ? editor instanceof DraftInput && editor.projectId === lead.projectId
+            ? editor instanceof DraftInput &&
+              editor.projectId === lead.projectId &&
+              editor.draft === lead.draft
             : editor instanceof ThreadInput && editor.threadId === lead.threadId);
     await closeLeadTabs((editor) => !isOwn(editor));
     const ordered = groups.getGroups(GroupsOrder.GRID_APPEARANCE);
@@ -619,7 +633,7 @@ async function switchTo(next: Selection): Promise<void> {
       (isStar(lead)
         ? instantiation.createInstance(StarInput, lead.starId)
         : isDraft(lead)
-          ? instantiation.createInstance(DraftInput, lead.environmentId, lead.projectId)
+          ? instantiation.createInstance(DraftInput, lead.environmentId, lead.projectId, lead.draft)
           : instantiation.createInstance(ThreadInput, lead.environmentId, lead.threadId));
     await group.openEditor(tab, {
       pinned: true,
@@ -657,7 +671,7 @@ function workingSetName(selection: Selection): string {
   if (isExplorer(selection)) return "pult.explorer";
   if (isStar(selection)) return `pult.star/${selection.starId}`;
   return isDraft(selection)
-    ? `pult.draft/${selection.environmentId}/${selection.projectId}`
+    ? `pult.draft/${selection.environmentId}/${selection.projectId}${selection.draft === undefined ? "" : `/${selection.draft}`}`
     : `pult.thread/${selection.environmentId}/${selection.threadId}`;
 }
 
@@ -706,7 +720,11 @@ function isUsablePlace({ selection }: Place): boolean {
   if (isExplorer(selection)) return true;
   if (isStar(selection)) return starEnabled.get() && starById(selection.starId) !== undefined;
   if (isDraft(selection))
-    return threadStore.project(selection.environmentId, selection.projectId) !== undefined;
+    return (
+      threadStore.project(selection.environmentId, selection.projectId) !== undefined &&
+      (selection.draft === undefined ||
+        serverDraft(selection.environmentId, selection.draft) !== undefined)
+    );
   if ("threadId" in selection) {
     const thread = threadStore.thread(selection.environmentId, selection.threadId);
     return thread !== undefined && !thread.settled;

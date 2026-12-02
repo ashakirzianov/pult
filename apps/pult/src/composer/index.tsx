@@ -27,7 +27,7 @@ import { detailsCards } from "../details/cards.ts";
 import { connection } from "../connection/connection.ts";
 import { allowNativeTextMenu } from "../nativeTextMenu.ts";
 import { BarTip } from "../threads/barEntries.tsx";
-import { draftPromoted, isShellTab, threadView } from "../threads/pane.tsx";
+import { draftPromoted, draftTarget, isShellTab, threadView } from "../threads/pane.tsx";
 import { starStore } from "../stars/model.ts";
 import { starComposerOptions } from "../stars/tab.tsx";
 import { TurnsInput } from "../turns/input.ts";
@@ -112,14 +112,15 @@ export function selectedTarget(): ViewTarget | null {
   const target = selectionTarget();
   const environmentId = connection.environment(target?.environmentId ?? "")?.environmentId;
   if (target === undefined || environmentId === undefined) return null;
-  return "threadId" in target
-    ? { kind: "thread", environmentId, threadId: target.threadId }
-    : {
-        kind: "draft",
-        environmentId,
-        projectId: target.projectId,
-        ...(target.tags === undefined ? {} : { tags: target.tags }),
-      };
+  if ("threadId" in target) return { kind: "thread", environmentId, threadId: target.threadId };
+  // A server's draft's, with the tags its thread is created with.
+  if (target.draft !== undefined) return draftTarget(environmentId, target.projectId, target.draft);
+  return {
+    kind: "draft",
+    environmentId,
+    projectId: target.projectId,
+    ...(target.tags === undefined ? {} : { tags: target.tags }),
+  };
 }
 
 /** The composer Cite cites the active editor `active` into, and the strip shows under a file: a row's reply's (`rowComposer`, `src/extensions/`), else the selection's (`selectedTarget`). */
@@ -218,8 +219,8 @@ export async function startComposerStrip(): Promise<void> {
       (mounts) => {
         if (current.disposed) return;
         const promoted = (environmentId: string, threadId: string) => {
-          // A tagged draft, a Star's or a reply's, is no draft selection's.
-          if (target.kind === "draft" && target.tags === undefined)
+          // A tagged draft, a Star's or a reply's, is no draft selection's; a server's is.
+          if (target.kind === "draft" && (target.tags === undefined || target.draft !== undefined))
             draftPromoted(target, { environmentId, threadId });
         };
         const view = mounts.mountComposer(host, target, promoted, options);

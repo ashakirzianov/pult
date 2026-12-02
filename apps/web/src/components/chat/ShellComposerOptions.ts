@@ -1,6 +1,7 @@
 // Pult's hook point, not upstream's: how the app around the view presents one mount's composer, and
-// what its sends carry. Pult sets it on a Star's tab and channels' drafts, its composer strip and the
-// replies to extensions' rows (`apps/pult/src/stars/tab.tsx`, `view/ThreadView.tsx`, `src/extensions/index.ts`).
+// what its sends carry. Pult sets it on a Star's tab and channels' drafts, its composer strip, the
+// replies to extensions' rows and the server's drafts of new threads (`apps/pult/src/stars/tab.tsx`,
+// `view/ThreadView.tsx`, `src/extensions/index.ts`, `src/threads/pane.tsx`).
 import type { ExtensionComposed, MessageHeader } from "@t3tools/contracts";
 import { createContext, use, useSyncExternalStore } from "react";
 
@@ -17,6 +18,10 @@ export interface ShellComposerOptions {
   readonly placeholder: ShellValue<string> | null;
   /** The tags a thread created by this composer's draft is created with (a Star channel's); null for none. */
   readonly creationTags: ReadonlyArray<string> | null;
+  /** The title a thread created by this composer's draft takes, read as it is sent, in place of one from its message (a server's draft's); null for upstream's. */
+  readonly creationTitle: ShellValue<string> | null;
+  /** The height, a CSS length, the message input grows to before it scrolls (a draft's tab, the pane's height less the composer's own); null for upstream's. */
+  readonly inputMaxHeight: string | null;
   /** The header the message that creates a thread from this composer's draft carries (a Star channel's, `messageHeader.ts`); null for none. */
   readonly creationHeader: ShellValue<MessageHeader> | null;
   /** The reply this composer writes (an answer to an ask): where it goes and the replies suggested; null for a plain message. */
@@ -57,6 +62,8 @@ export const ShellComposerOptions = createContext<ShellComposerOptions>({
   draftHero: true,
   placeholder: null,
   creationTags: null,
+  creationTitle: null,
+  inputMaxHeight: null,
   creationHeader: null,
   reply: null,
   send: null,

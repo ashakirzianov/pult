@@ -588,6 +588,8 @@ async function renderShellDraft(
         draftHero: true,
         placeholder: null,
         creationTags: ["pult:channel:review"],
+        creationTitle: null,
+        inputMaxHeight: null,
         creationHeader: { get: () => CHANNEL_HEADER, subscribe: () => () => {} },
         reply,
         send,

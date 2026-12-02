@@ -25,7 +25,14 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { DateTime, Option, Schema } from "effect";
-import { type ReactNode, StrictMode, useEffect, useRef, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  StrictMode,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -65,6 +72,10 @@ import { captionLabel, MessageCaption } from "./MessageCaption.tsx";
 import {
   draftKey,
   heldDraft,
+  onDidSyncServerDrafts,
+  serverComposerDraft,
+  serverDraftGone,
+  serverDraftTitle,
   isDraftOf,
   isPromotion,
   isTaggedDraft,
@@ -79,7 +90,8 @@ import { threadViewHost } from "./host.ts";
 /**
  * What a pane shows, in its environment: a thread, or a project's draft until
  * the server creates its thread; with `tags`, the project's draft whose
- * thread is created with them, apart from its own (`draftKey`).
+ * thread is created with them, apart from its own (`draftKey`); with `draft`,
+ * the server's draft of that id, its thread created with its `tags`.
  */
 type ViewTarget =
   | { readonly kind: "thread"; readonly environmentId: string; readonly threadId: string }
@@ -88,6 +100,7 @@ type ViewTarget =
       readonly environmentId: string;
       readonly projectId: string;
       readonly tags?: ReadonlyArray<string>;
+      readonly draft?: string;
     };
 
 /** What a view shows: its mount's target, or nothing while no element mounts it. */
@@ -102,7 +115,7 @@ function targetPath(target: Shown): string {
   if (target.kind === "thread") {
     return `/${encodeURIComponent(target.environmentId)}/${encodeURIComponent(target.threadId)}`;
   }
-  const draftId = heldDraft(target.environmentId, target.projectId, target.tags);
+  const draftId = heldDraft(target.environmentId, target.projectId, target.tags, target.draft);
   return draftId === null ? "/" : `/draft/${encodeURIComponent(draftId)}`;
 }
 
@@ -117,8 +130,8 @@ function isShown(shown: Shown, target: ViewTarget): boolean {
   if (shown.kind === "draft")
     return (
       target.kind === "draft" &&
-      draftKey(shown.environmentId, shown.projectId, shown.tags) ===
-        draftKey(target.environmentId, target.projectId, target.tags)
+      draftKey(shown.environmentId, shown.projectId, shown.tags, shown.draft) ===
+        draftKey(target.environmentId, target.projectId, target.tags, target.draft)
     );
   return false;
 }
@@ -164,11 +177,19 @@ function makeMount() {
       onPromoted = promoted;
       consumesCitation = options.consumesCitation;
       draftSent = options.draftSent;
-      // A tagged draft rests without the hero, whose project picker would move it to another project's draft.
+      // A tagged draft rests without the hero, whose project picker would move it to another project's draft; a server's keeps it, for its workspace's pickers, a project picked there opening that project's own draft.
       const draftHero =
-        next.kind === "draft" && next.tags !== undefined ? false : (options.draftHero ?? true);
+        next.kind === "draft" && next.tags !== undefined && next.draft === undefined
+          ? false
+          : (options.draftHero ?? true);
       const placeholder = options.placeholder ?? null;
       const creationTags = next.kind === "draft" ? (next.tags ?? null) : null;
+      // A server's draft's thread takes its title.
+      const creationTitle =
+        next.kind === "draft" && next.draft !== undefined
+          ? serverDraftTitle(next.environmentId, next.draft)
+          : null;
+      const inputMaxHeight = next.kind === "draft" ? (options.inputMaxHeight ?? null) : null;
       const creationHeader = next.kind === "draft" ? (options.creationHeader ?? null) : null;
       const reply = options.reply ?? null;
       const send = options.send ?? null;
@@ -180,6 +201,8 @@ function makeMount() {
         additions.composer.draftHero !== draftHero ||
         additions.composer.placeholder !== placeholder ||
         JSON.stringify(additions.composer.creationTags) !== JSON.stringify(creationTags) ||
+        additions.composer.creationTitle !== creationTitle ||
+        additions.composer.inputMaxHeight !== inputMaxHeight ||
         additions.composer.creationHeader !== creationHeader ||
         additions.composer.reply !== reply ||
         additions.composer.send !== send ||
@@ -192,6 +215,8 @@ function makeMount() {
             draftHero,
             placeholder,
             creationTags,
+            creationTitle,
+            inputMaxHeight,
             creationHeader,
             reply,
             send,
@@ -218,7 +243,9 @@ function makeMount() {
     /** The draft became `threadId` on `environmentId`'s server: the view is that thread's from now on. */
     promote(environmentId: string, threadId: string) {
       if (target.kind !== "draft") return;
-      localStorage.removeItem(draftKey(target.environmentId, target.projectId, target.tags));
+      localStorage.removeItem(
+        draftKey(target.environmentId, target.projectId, target.tags, target.draft),
+      );
       target = { kind: "thread", environmentId, threadId };
       changed();
       onPromoted(environmentId, threadId);
@@ -279,12 +306,13 @@ function followNavigation(router: AnyRouter, mount: Mount, arrived: () => void) 
       // The pane's own draft, though its composer may have moved it to another environment's project.
       const own =
         target.kind === "draft" &&
-        (localStorage.getItem(draftKey(target.environmentId, target.projectId, target.tags)) ===
-          shown.draftId ||
+        (localStorage.getItem(
+          draftKey(target.environmentId, target.projectId, target.tags, target.draft),
+        ) === shown.draftId ||
           isDraftOf(target, session));
       if (own) {
         localStorage.setItem(
-          draftKey(target.environmentId, target.projectId, target.tags),
+          draftKey(target.environmentId, target.projectId, target.tags, target.draft),
           shown.draftId,
         );
         return arrive();
@@ -460,15 +488,17 @@ function Notice({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** A draft without a draft yet starts one in its project, the way upstream's New Thread does; a tagged one is minted by the shell (`startTaggedDraft`). */
+/** A draft without a draft yet starts one in its project, the way upstream's New Thread does; a tagged one is minted by the shell (`startTaggedDraft`), a server's by its syncer once the page knows it (`serverComposerDraft`). */
 function DraftStart({
   environmentId,
   projectId,
   tags,
+  draft,
 }: {
   readonly environmentId: string;
   readonly projectId: string;
   readonly tags: ReadonlyArray<string> | undefined;
+  readonly draft: string | undefined;
 }) {
   const project = useProjects().find(
     (candidate) => candidate.id === projectId && candidate.environmentId === environmentId,
@@ -476,8 +506,20 @@ function DraftStart({
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   const started = useRef(false);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     if (project === undefined || started.current) return;
+    if (draft !== undefined) {
+      const tryStart = () => {
+        if (started.current) return;
+        const draftId = serverComposerDraft(environmentId, draft);
+        if (draftId === null) return setGone(serverDraftGone(environmentId, draft));
+        started.current = true;
+        void router.navigate({ to: "/draft/$draftId", params: { draftId }, replace: true });
+      };
+      tryStart();
+      return onDidSyncServerDrafts(tryStart);
+    }
     started.current = true;
     if (tags !== undefined) {
       const draftId = startTaggedDraft(environmentId, projectId, tags);
@@ -488,8 +530,18 @@ function DraftStart({
       scopeProjectRef(EnvironmentId.make(environmentId), ProjectId.make(projectId)),
       { replace: true },
     );
-  }, [environmentId, handleNewThread, project, projectId, router, tags]);
-  return <Notice>{project === undefined ? "Loading the project…" : "Starting a thread…"}</Notice>;
+  }, [draft, environmentId, handleNewThread, project, projectId, router, tags]);
+  return (
+    <Notice>
+      {project === undefined
+        ? "Loading the project…"
+        : gone
+          ? "This draft is no longer there: it was sent or discarded."
+          : draft !== undefined
+            ? "Loading the draft…"
+            : "Starting a thread…"}
+    </Notice>
+  );
 }
 
 function makeLanding(mount: Mount) {
@@ -499,10 +551,11 @@ function makeLanding(mount: Mount) {
     return target.kind === "draft" ? (
       // Keyed: a view going from one project's draft to another's starts the other's.
       <DraftStart
-        key={draftKey(target.environmentId, target.projectId, target.tags)}
+        key={draftKey(target.environmentId, target.projectId, target.tags, target.draft)}
         environmentId={target.environmentId}
         projectId={target.projectId}
         tags={target.tags}
+        draft={target.draft}
       />
     ) : (
       <Notice>This thread is not available. It may have been deleted.</Notice>
@@ -548,6 +601,8 @@ export interface MountOptions {
   readonly replyBox?: NonNullable<ShellComposerOptions["replyBox"]>;
   /** The header the message that creates a thread from the mount's draft carries, read as it is sent (a Star channel's first message, the line `[To your channel <slug>]`). */
   readonly creationHeader?: ShellValue<MessageHeader>;
+  /** The height, a CSS length, the mount's message input grows to before it scrolls (a draft's tab). */
+  readonly inputMaxHeight?: string;
   /** Told once the mount's draft has become a thread on the server, its send, whichever mount of the draft sent it. */
   readonly draftSent?: (environmentId: string, threadId: string) => void;
   /**
@@ -576,6 +631,8 @@ const NO_ADDITIONS: Additions = {
     draftHero: true,
     placeholder: null,
     creationTags: null,
+    creationTitle: null,
+    inputMaxHeight: null,
     creationHeader: null,
     reply: null,
     send: null,

@@ -5,7 +5,18 @@
 // routes serve everything the page knows of a Star, each answer decoded
 // strictly, so an answer of another shape fails loudly.
 
-import type { MessageHeaderCaption, MessageHeaderOpen } from "@t3tools/contracts";
+import type {
+  MessageHeaderCaption,
+  MessageHeaderOpen,
+  ModelSelection,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  ProviderInteractionMode,
+  RuntimeMode,
+} from "@t3tools/contracts";
+
+import type { ServerDraft } from "../../view/draftSync.ts";
+
+export type { ServerDraft };
 
 /** The plugin's feature of keeping the Stars: where `about` lists it, the server finds, keeps and serves its Stars, and the page draws them. */
 export const STARS_FEATURE = "stars";
@@ -744,3 +755,79 @@ export const decodeKept = (body: unknown): KeptAnswer => keptAnswer(body, "kept"
 /** The kept monore checkout and its mover's state. */
 export const readMonoreKept = (credential: Credential) =>
   ask(credential, "GET", "/monore/kept", decodeKept);
+
+/** The plugin's drafts of new threads (monore `pult/tasks/thread-drafts.task`): `GET drafts`, and a draft's save, start and discard, asked only where `about` lists it. */
+export const DRAFTS_FEATURE = "thread-drafts";
+
+/** What the page saves of a draft: each field given replaces the draft's. */
+export type ServerDraftChange = Partial<
+  Pick<
+    ServerDraft,
+    | "message"
+    | "workspaceStrategy"
+    | "modelSelection"
+    | "runtimeMode"
+    | "interactionMode"
+    | "snoozedUntil"
+  >
+>;
+
+/** `GET drafts`' answer: the folder the drafts are kept in, which the page follows, and the drafts not yet started, newest first. */
+export interface DraftsAnswer {
+  readonly directory: string;
+  readonly drafts: ReadonlyArray<ServerDraft>;
+}
+
+const oneOf =
+  <T extends string>(values: ReadonlyArray<T>): Decode<T> =>
+  (value, at) =>
+    values.includes(value as T) ? (value as T) : fail(at, values.join(", "));
+
+/** An object with a string `key`, passed on as the contracts' `T`, which the composer store checks again. */
+const shaped =
+  <T>(key: string): Decode<T> =>
+  (value, at) =>
+    isFields(value) && typeof value[key] === "string"
+      ? (value as T)
+      : fail(at, `an object with ${key}`);
+
+const serverDraft = struct<ServerDraft>({
+  id: string,
+  title: string,
+  projectId: string,
+  message: string,
+  workspaceStrategy: nullable(shaped<OrchestrationV2ThreadLaunchWorkspaceStrategy>("type")),
+  tags: arrayOf(string),
+  modelSelection: nullable(shaped<ModelSelection>("model")),
+  runtimeMode: oneOf<RuntimeMode>([
+    "approval-required",
+    "auto-accept-edits",
+    "auto",
+    "full-access",
+  ]),
+  interactionMode: oneOf<ProviderInteractionMode>(["default", "plan"]),
+  snoozedUntil: nullable(string),
+  created: string,
+});
+
+/** `GET drafts`' answer, decoded; a throw for any other shape. */
+const decodeDrafts = (body: unknown): DraftsAnswer =>
+  struct<DraftsAnswer>({ directory: string, drafts: arrayOf(serverDraft) })(body, "drafts");
+
+const draftPath = (id: string) => `/drafts/${encodeURIComponent(id)}`;
+
+/** The server's drafts not yet started. */
+export const readDrafts = (credential: Credential) =>
+  ask(credential, "GET", "/drafts", decodeDrafts);
+
+/** Saves the page's change of a draft; refused for a draft gone or started. */
+export const saveDraft = (credential: Credential, id: string, change: ServerDraftChange) =>
+  ask(credential, "POST", draftPath(id), (body) => serverDraft(body, "draft"), change);
+
+/** Marks the draft started as `threadId`, which its send created. */
+export const startDraft = (credential: Credential, id: string, threadId: string) =>
+  ask(credential, "POST", `${draftPath(id)}/start`, () => undefined, { threadId });
+
+/** Discards the draft, for every page. */
+export const discardDraft = (credential: Credential, id: string) =>
+  ask(credential, "POST", `${draftPath(id)}/discard`, () => undefined);

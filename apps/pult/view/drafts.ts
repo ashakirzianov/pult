@@ -19,9 +19,24 @@ import {
   type DraftSessionState,
   useComposerDraftStore,
 } from "~/composerDraftStore";
+import type { ShellValue } from "~/components/chat/ShellComposerOptions";
 import { newDraftId, newThreadId } from "~/lib/utils";
 
+import {
+  afterSave,
+  afterTake,
+  reconcile,
+  type Seen,
+  type ServerDraft,
+  strategyOf,
+  syncedOf,
+  type SyncedFields,
+  workspaceOf,
+} from "./draftSync.ts";
+
 const DRAFT_KEY_PREFIX = "pult-shell.draft:";
+/** A server's draft (`syncServerDrafts`), by its environment and id, apart from the projects' own. */
+const SERVER_DRAFT_KEY_PREFIX = "pult-shell.server-draft:";
 
 /**
  * A project's draft is the composer store's, minted by upstream's new-thread
@@ -30,10 +45,19 @@ const DRAFT_KEY_PREFIX = "pult-shell.draft:";
  * A tagged draft, whose thread is created with its tags (a Star channel's,
  * `pult:channel:<slug>`), is another draft of the project, one per tags,
  * minted here (`startTaggedDraft`) under its key as its logical project, so
- * upstream's handler never takes it for the project's.
+ * upstream's handler never takes it for the project's. A server's draft
+ * (`draft`, its id) is minted the same way under a key of its own, by its
+ * environment and id (`syncServerDrafts`).
  */
-export const draftKey = (environmentId: string, projectId: string, tags?: ReadonlyArray<string>) =>
-  `${DRAFT_KEY_PREFIX}${environmentId}/${projectId}${tags === undefined ? "" : `#${JSON.stringify(tags)}`}`;
+export const draftKey = (
+  environmentId: string,
+  projectId: string,
+  tags?: ReadonlyArray<string>,
+  draft?: string,
+) =>
+  draft !== undefined
+    ? `${SERVER_DRAFT_KEY_PREFIX}${environmentId}/${draft}`
+    : `${DRAFT_KEY_PREFIX}${environmentId}/${projectId}${tags === undefined ? "" : `#${JSON.stringify(tags)}`}`;
 
 /** Whether the draft is the one the target names: a tagged one by its key, the project's by its project and no tags. */
 export function isDraftOf(
@@ -41,20 +65,22 @@ export function isDraftOf(
     readonly environmentId: string;
     readonly projectId: string;
     readonly tags?: ReadonlyArray<string>;
+    readonly draft?: string;
   },
   session: DraftSessionState,
 ): boolean {
-  const key = draftKey(target.environmentId, target.projectId, target.tags);
-  return target.tags === undefined
+  const key = draftKey(target.environmentId, target.projectId, target.tags, target.draft);
+  return target.tags === undefined && target.draft === undefined
     ? !isTaggedDraft(session) &&
         session.projectId === target.projectId &&
         session.environmentId === target.environmentId
     : session.logicalProjectKey === key;
 }
 
-/** Whether the draft is a tagged one, minted by `startTaggedDraft`. */
+/** Whether the draft is one the shell minted: a tagged one (`startTaggedDraft`) or a server's (`syncServerDrafts`). */
 export const isTaggedDraft = (session: DraftSessionState) =>
-  session.logicalProjectKey.startsWith(DRAFT_KEY_PREFIX);
+  session.logicalProjectKey.startsWith(DRAFT_KEY_PREFIX) ||
+  session.logicalProjectKey.startsWith(SERVER_DRAFT_KEY_PREFIX);
 
 /** Mints the project's draft created with `tags`, remembered under its key; the composer store sets its model and modes as for any draft. */
 export function startTaggedDraft(
@@ -80,8 +106,11 @@ export function heldDraft(
   environmentId: string,
   projectId: string,
   tags?: ReadonlyArray<string>,
+  draft?: string,
 ): DraftId | null {
-  const draftId = localStorage.getItem(draftKey(environmentId, projectId, tags)) as DraftId | null;
+  const draftId = localStorage.getItem(
+    draftKey(environmentId, projectId, tags, draft),
+  ) as DraftId | null;
   const session =
     draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
   return session !== null && session.projectId === projectId && session.promotedTo == null
@@ -108,12 +137,13 @@ export function isPromotion(
     readonly environmentId: string;
     readonly projectId: string;
     readonly tags?: ReadonlyArray<string>;
+    readonly draft?: string;
   },
   environmentId: string,
   threadId: string,
 ): boolean {
   const draftId = localStorage.getItem(
-    draftKey(draft.environmentId, draft.projectId, draft.tags),
+    draftKey(draft.environmentId, draft.projectId, draft.tags, draft.draft),
   ) as DraftId | null;
   if (draftId === null) return false;
   const store = useComposerDraftStore.getState();
@@ -130,11 +160,15 @@ export function isPromotion(
   );
 }
 
-/** A project's unsent draft, as its card shows it; a tagged one, which has no card, with its tags. */
+/** A project's unsent draft, as its card shows it; a tagged one, which has no card, with its tags; a server's with its id (`src/panel/drafts.ts`). */
 export interface ProjectDraft {
   readonly environmentId: string;
   readonly projectId: string;
   readonly tags?: ReadonlyArray<string>;
+  /** A server's draft's id; its card's `preview` is its title. */
+  readonly draft?: string;
+  /** Until when a server's draft is snoozed, on the Snoozed shelf. */
+  readonly snoozedUntil?: string | null;
   /** The prompt's first line, its context references by their labels; or its attachments' count; or empty. */
   readonly preview: string;
   readonly createdAt: string;
@@ -246,7 +280,7 @@ export const projectDrafts = {
   },
 };
 
-/** A composer the shell shows: a thread's, or a project's draft's, its own or a tagged one (`draftKey`). */
+/** A composer the shell shows: a thread's, or a project's draft's, its own, a tagged one or a server's (`draftKey`). */
 export type ComposerTarget =
   | { readonly kind: "thread"; readonly environmentId: string; readonly threadId: string }
   | {
@@ -254,13 +288,14 @@ export type ComposerTarget =
       readonly environmentId: string;
       readonly projectId: string;
       readonly tags?: ReadonlyArray<string>;
+      readonly draft?: string;
     };
 
 /** The composer store's key for a thread's composer, or a project's draft's while the store holds it. */
 export function composerKey(target: ComposerTarget) {
   return target.kind === "thread"
     ? scopeThreadRef(EnvironmentId.make(target.environmentId), ThreadId.make(target.threadId))
-    : heldDraft(target.environmentId, target.projectId, target.tags);
+    : heldDraft(target.environmentId, target.projectId, target.tags, target.draft);
 }
 
 /** Whether the composer of a thread or of a project's draft holds anything the user wrote or attached, for the status strip's composer entry. */
@@ -322,4 +357,322 @@ export function addThreadToComposer(
       ],
       { insertAtCaret: false },
     );
+}
+
+/** A server's draft as the syncer is handed it, in the environment the page holds it by. */
+interface SyncedDraft {
+  readonly environmentId: string;
+  readonly draft: ServerDraft;
+}
+
+/** What the syncer needs of the page's drafts model (`src/drafts/model.ts`), handed in, since the view reaches none of the shell. */
+export interface ServerDraftSource {
+  get(): ReadonlyArray<SyncedDraft>;
+  subscribe(listener: () => void): () => void;
+  /** Whether the environment's drafts have been read, so a draft it does not list is gone. */
+  read(environmentId: string): boolean;
+  save(environmentId: string, id: string, change: Partial<SyncedFields>): Promise<ServerDraft>;
+  markStarted(environmentId: string, id: string, threadId: string): Promise<void>;
+}
+
+/** How long the user's typing pauses before the edit is saved. */
+const SAVE_PAUSE_MS = 1000;
+/** What the syncer last saw of a server's draft, beside its key (`draftKey`), so a reload takes up where it left off. */
+const SEEN_KEY_PREFIX = "pult-shell.server-draft-seen:";
+
+let source: ServerDraftSource | undefined;
+
+interface Synced {
+  readonly draftId: DraftId;
+  seen: Seen;
+  timer?: ReturnType<typeof setTimeout> | undefined;
+  /** A save on its way, after which the syncer looks again. */
+  saving?: true;
+}
+
+/** Each server draft's composer and both sides as last seen, by `draftKey`. */
+const synced = new Map<string, Synced>();
+/** The drafts whose start is being marked, by `draftKey`, so it is marked once. */
+const starting = new Set<string>();
+const serverDraftListeners = new Set<() => void>();
+
+const serverKey = ({ environmentId, draft }: SyncedDraft) =>
+  draftKey(environmentId, draft.projectId, draft.tags, draft.id);
+
+const seenKeyOf = (key: string) => SEEN_KEY_PREFIX + key.slice(SERVER_DRAFT_KEY_PREFIX.length);
+
+function setSeen(key: string, entry: Synced, seen: Seen): void {
+  entry.seen = seen;
+  localStorage.setItem(seenKeyOf(key), JSON.stringify(seen));
+}
+
+/** The composer's side of a server's draft, in the syncer's fields. */
+function localOf(draftId: DraftId, fallback: SyncedFields): SyncedFields | null {
+  const store = useComposerDraftStore.getState();
+  const session = store.getDraftSession(draftId);
+  const composer = store.getComposerDraft(draftId);
+  if (session === null || composer === null) return null;
+  const provider = composer.activeProvider;
+  return {
+    message: composer.prompt,
+    workspaceStrategy: strategyOf(session),
+    modelSelection:
+      composer.modelSelectionExplicit === true && provider !== null
+        ? (composer.modelSelectionByProvider[provider] ?? fallback.modelSelection)
+        : fallback.modelSelection,
+    runtimeMode: composer.runtimeMode ?? session.runtimeMode,
+    interactionMode: composer.interactionMode ?? session.interactionMode,
+  };
+}
+
+/** True while the syncer writes to the composer store, whose changes it then does not answer. */
+let writing = false;
+
+/** Runs the syncer's own writes to the store, unanswered. */
+function written<T>(write: () => T): T {
+  const outer = writing;
+  writing = true;
+  try {
+    return write();
+  } finally {
+    writing = outer;
+  }
+}
+
+/** Puts the server's fields into the draft's composer. */
+function apply(draftId: DraftId, fields: Partial<SyncedFields>): void {
+  written(() => applyNow(draftId, fields));
+}
+
+function applyNow(draftId: DraftId, fields: Partial<SyncedFields>): void {
+  const store = useComposerDraftStore.getState();
+  if (fields.message !== undefined) store.setPrompt(draftId, fields.message);
+  if (fields.modelSelection !== undefined && fields.modelSelection !== null)
+    store.setModelSelection(draftId, fields.modelSelection, {
+      explicit: true,
+      replaceOptions: true,
+    });
+  if (fields.runtimeMode !== undefined) store.setRuntimeMode(draftId, fields.runtimeMode);
+  if (fields.interactionMode !== undefined)
+    store.setInteractionMode(draftId, fields.interactionMode);
+  const workspace =
+    fields.workspaceStrategy === undefined ? undefined : workspaceOf(fields.workspaceStrategy);
+  if (workspace !== undefined) store.setDraftThreadContext(draftId, workspace);
+}
+
+/** Mints the server's draft into the composer store under its key, as the server has it. */
+function mint(each: SyncedDraft): DraftId {
+  const { environmentId, draft } = each;
+  const key = serverKey(each);
+  const draftId = newDraftId();
+  const fields = syncedOf(draft);
+  // Known before the store's first change, which the syncer's other callers may answer.
+  localStorage.setItem(key, draftId);
+  const entry: Synced = { draftId, seen: { server: fields, local: fields } };
+  synced.set(key, entry);
+  written(() =>
+    useComposerDraftStore.getState().setLogicalProjectDraftThreadId(
+      key,
+      scopeProjectRef(EnvironmentId.make(environmentId), ProjectId.make(draft.projectId)),
+      draftId,
+      // Its thread is created on the draft's environment: load balancing never moves it.
+      {
+        threadId: newThreadId(),
+        environmentSelection: "manual",
+        createdAt: draft.created,
+        runtimeMode: draft.runtimeMode,
+        interactionMode: draft.interactionMode,
+      },
+    ),
+  );
+  apply(draftId, fields);
+  setSeen(key, entry, { server: fields, local: localOf(draftId, fields) ?? fields });
+  return draftId;
+}
+
+/** Saves the user's edits of a draft since the last save, after a pause in typing; and takes the server's changes to what the user left alone. */
+function step(each: SyncedDraft, typed: boolean): void {
+  const key = serverKey(each);
+  const entry = synced.get(key);
+  // A save on its way looks again once it is through.
+  if (entry === undefined || entry.saving) return;
+  const server = syncedOf(each.draft);
+  const local = localOf(entry.draftId, server);
+  if (local === null) return;
+  const { take, save } = reconcile(server, local, entry.seen);
+  if (Object.keys(take).length > 0) {
+    apply(entry.draftId, take);
+    setSeen(key, entry, afterTake(entry.seen, take, localOf(entry.draftId, server) ?? local));
+  }
+  clearTimeout(entry.timer);
+  entry.timer = undefined;
+  if (Object.keys(save).length === 0) return;
+  const run = () => {
+    entry.timer = undefined;
+    const current =
+      source?.get().find((candidate) => serverKey(candidate) === key)?.draft ?? each.draft;
+    const sent = localOf(entry.draftId, syncedOf(current));
+    if (source === undefined || sent === null) return;
+    const change = reconcile(syncedOf(current), sent, entry.seen).save;
+    if (Object.keys(change).length === 0) return;
+    entry.saving = true;
+    source
+      .save(each.environmentId, current.id, change)
+      .then(
+        (saved) => setSeen(key, entry, afterSave(entry.seen, syncedOf(saved), change, sent)),
+        (error: unknown) =>
+          // Kept in the composer, and saved again on the next change of either side (a reconnect reads the drafts again).
+          console.warn(
+            `[pult-shell] could not save the draft ${current.id}: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+      )
+      .finally(() => {
+        delete entry.saving;
+        // What was typed while the save was on its way.
+        syncAll(true);
+      });
+  };
+  if (typed) entry.timer = setTimeout(run, SAVE_PAUSE_MS);
+  else run();
+}
+
+/** The composer's draft of a server's draft: the syncer's, else one this page minted before a reload, with what it last saw. */
+function heldServerDraft(each: SyncedDraft): DraftId | null {
+  const key = serverKey(each);
+  const known = synced.get(key)?.draftId;
+  if (known !== undefined) return known;
+  const draftId = localStorage.getItem(key) as DraftId | null;
+  if (draftId === null || useComposerDraftStore.getState().getDraftSession(draftId) === null)
+    return null;
+  const kept = localStorage.getItem(seenKeyOf(key));
+  const fields = syncedOf(each.draft);
+  const seen = kept === null ? { server: fields, local: fields } : (JSON.parse(kept) as Seen);
+  synced.set(key, { draftId, seen });
+  return draftId;
+}
+
+/** Marks a draft whose send created its thread started, once; the server then lists it no more. */
+function markIfSent(each: SyncedDraft, draftId: DraftId): boolean {
+  const thread = useComposerDraftStore.getState().getPromotedDraftRedirect(draftId);
+  if (thread === null) return false;
+  const key = serverKey(each);
+  const entry = synced.get(key);
+  // Its text went with the send: no save follows it.
+  clearTimeout(entry?.timer);
+  if (entry !== undefined) entry.timer = undefined;
+  if (source !== undefined && !starting.has(key)) {
+    starting.add(key);
+    source.markStarted(each.environmentId, each.draft.id, thread.threadId).then(
+      () => forget(key),
+      (error: unknown) => {
+        starting.delete(key);
+        console.warn(
+          `[pult-shell] could not mark the draft ${each.draft.id} started as ${thread.threadId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      },
+    );
+  }
+  return true;
+}
+
+function forget(key: string): void {
+  const entry = synced.get(key);
+  clearTimeout(entry?.timer);
+  synced.delete(key);
+  starting.delete(key);
+  localStorage.removeItem(key);
+  localStorage.removeItem(seenKeyOf(key));
+}
+
+/** Every server draft the composer store holds or should: minted where missing, synced where held, its start marked once sent, and a draft its server no longer lists dropped. */
+function syncAll(typed: boolean): void {
+  if (source === undefined || writing) return;
+  written(() => syncNow(typed));
+  for (const listener of serverDraftListeners) listener();
+}
+
+function syncNow(typed: boolean): void {
+  if (source === undefined) return;
+  const listed = source.get();
+  const keys = new Set(listed.map(serverKey));
+  for (const each of listed) {
+    const draftId = heldServerDraft(each);
+    if (draftId !== null && markIfSent(each, draftId)) continue;
+    const session =
+      draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
+    // A send on its way is left alone until it creates the thread or fails.
+    if (session?.promotedTo != null) continue;
+    if (draftId === null) mint(each);
+    else step(each, typed);
+  }
+  // A draft discarded, deleted or started elsewhere leaves this page too, but one being sent here.
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const key = localStorage.key(index);
+    if (key === null || !key.startsWith(SERVER_DRAFT_KEY_PREFIX) || keys.has(key)) continue;
+    const environmentId = key.slice(SERVER_DRAFT_KEY_PREFIX.length).split("/")[0] ?? "";
+    if (!source.read(environmentId)) continue;
+    const draftId = localStorage.getItem(key) as DraftId;
+    const store = useComposerDraftStore.getState();
+    if (store.getDraftSession(draftId)?.promotedTo != null) continue;
+    if (store.getPromotedDraftRedirect(draftId) === null && store.getDraftSession(draftId) !== null)
+      store.clearDraftThread(draftId);
+    forget(key);
+  }
+}
+
+/**
+ * Keeps each server's draft (monore `pult/tasks/thread-drafts.task`) in the
+ * composer store, the editing buffer, which is not patched: minted under a
+ * key of its own by its environment and id, as a tagged draft is; the user's
+ * edits saved after a pause in typing, the last save winning; the server's
+ * changes taken into what the page left alone; marked started with its
+ * thread once its send created it; dropped once its server lists it no more.
+ */
+export function syncServerDrafts(drafts: ServerDraftSource): void {
+  source = drafts;
+  drafts.subscribe(() => syncAll(false));
+  useComposerDraftStore.subscribe(() => syncAll(true));
+  syncAll(false);
+}
+
+/** The composer's draft of the server's draft `id`, minted now if the page knows the draft; null while it does not. */
+export function serverComposerDraft(environmentId: string, id: string): DraftId | null {
+  const each = source
+    ?.get()
+    .find((candidate) => candidate.environmentId === environmentId && candidate.draft.id === id);
+  if (each === undefined) return null;
+  return heldServerDraft(each) ?? written(() => mint(each));
+}
+
+/** Whether the server's draft `id` is gone: its environment's drafts read, and it not among them. */
+export function serverDraftGone(environmentId: string, id: string): boolean {
+  return (
+    source !== undefined &&
+    source.read(environmentId) &&
+    !source.get().some((each) => each.environmentId === environmentId && each.draft.id === id)
+  );
+}
+
+const titles = new Map<string, ShellValue<string>>();
+
+/** The title of the server's draft `id` as the page last read it, which its thread takes (`ShellComposerOptions.creationTitle`); the same value for the same draft. */
+export function serverDraftTitle(environmentId: string, id: string): ShellValue<string> {
+  const key = `${environmentId}/${id}`;
+  let title = titles.get(key);
+  if (title === undefined) {
+    title = {
+      get: () =>
+        source?.get().find((each) => each.environmentId === environmentId && each.draft.id === id)
+          ?.draft.title ?? "New thread",
+      subscribe: (listener) => source?.subscribe(listener) ?? (() => {}),
+    };
+    titles.set(key, title);
+  }
+  return title;
+}
+
+/** Calls `listener` after each pass of the syncer. */
+export function onDidSyncServerDrafts(listener: () => void): () => void {
+  serverDraftListeners.add(listener);
+  return () => serverDraftListeners.delete(listener);
 }

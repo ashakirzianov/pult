@@ -74,6 +74,11 @@ body,
   height: 100%;
 }
 
+/* A draft's tab: the size its message input grows to is the pane's (`DRAFT_INPUT_MAX_HEIGHT`, src/threads/pane.tsx). */
+.pult-thread-content-draft {
+  container-type: size;
+}
+
 /* A preview browser's tab (src/preview): upstream's preview pane fills it. */
 .pult-preview-pane {
   height: 100%;

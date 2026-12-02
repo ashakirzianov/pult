@@ -13,7 +13,7 @@ import { onDidSelectThread, openExplorerFiles, selectedDraft } from "../threads/
 import { type ShelfName, threadStore } from "../threads/store.ts";
 import { openExplorerShelf, showThreads } from "./explorer.ts";
 import { selectedCardKey, selectionSnapshot } from "./jump.ts";
-import { hasNoDraftCard, projectDrafts } from "./drafts.ts";
+import { hasNoDraftCard, projectDrafts, snoozedDrafts } from "./drafts.ts";
 import {
   closedShelves,
   draftCards,
@@ -89,6 +89,7 @@ export function TrayShelves() {
   const selection = useSyncExternalStore(onDidSelectThread, selectionSnapshot);
   const now = useMinuteClock();
   const remembered = useSyncExternalStore(projectDrafts.subscribe, projectDrafts.get);
+  const snoozed = useSyncExternalStore(snoozedDrafts.subscribe, snoozedDrafts.get);
   const dragging = useSyncExternalStore(shelfDrag.subscribe, shelfDrag.get) !== null;
   // Empty, the run shows only while a shelf is dragged, a place to drop it.
   if (closed.length === 0 && !dragging) return null;
@@ -147,11 +148,13 @@ export function TrayShelves() {
       }
       case "working":
       case "snoozed": {
-        const count = on(shelf).length + extensionsOn(shelf);
+        const shelfDrafts = shelf === "snoozed" ? snoozed : [];
+        const count = on(shelf).length + extensionsOn(shelf) + shelfDrafts.length;
         return {
           badge: count > 0 ? count : undefined,
           empty: count === 0,
-          selected: holdsSelected(shelf),
+          selected:
+            holdsSelected(shelf) || shelfDrafts.some((draft) => draftKey(draft) === selectedCard),
           title: label,
         };
       }

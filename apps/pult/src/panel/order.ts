@@ -142,8 +142,8 @@ export const keyOf = (thread: Pick<ShellThread, "environmentId" | "id">) =>
   scopedKey(thread.environmentId, thread.id);
 
 /** A draft card's key, beside the threads' in the selection's snapshot. */
-export const draftKey = (draft: Pick<ProjectDraft, "environmentId" | "projectId">) =>
-  `draft:${scopedKey(draft.environmentId, draft.projectId)}`;
+export const draftKey = (draft: Pick<ProjectDraft, "environmentId" | "projectId" | "draft">) =>
+  `draft:${scopedKey(draft.environmentId, draft.projectId)}${draft.draft === undefined ? "" : `/${draft.draft}`}`;
 
 export const environmentKey = (environmentId: string) => `environment:${environmentId}`;
 
@@ -223,16 +223,23 @@ export function explorerEntries<File extends FileRef>(
 /**
  * Inbox's draft cards: the drafts of held environments with something in
  * them, newest first, and the `selected` one even while empty, first; none
- * of a Star's project (`isStars`), whose draft is the Star's own.
+ * of a Star's project (`isStars`), whose draft is the Star's own. A server's
+ * draft selected is listed only as its server lists it (snoozed, it is
+ * Snoozed's).
  */
 export function draftCards(
   drafts: ReadonlyArray<ProjectDraft>,
-  selected: Pick<ProjectDraft, "environmentId" | "projectId"> | undefined,
+  selected: Pick<ProjectDraft, "environmentId" | "projectId" | "draft"> | undefined,
   environmentIds: ReadonlySet<string>,
   isStars: (draft: Pick<ProjectDraft, "environmentId" | "projectId">) => boolean = () => false,
 ): ReadonlyArray<ProjectDraft> {
   const held = drafts.filter((draft) => environmentIds.has(draft.environmentId) && !isStars(draft));
-  if (selected === undefined || !environmentIds.has(selected.environmentId)) return held;
+  if (
+    selected === undefined ||
+    selected.draft !== undefined ||
+    !environmentIds.has(selected.environmentId)
+  )
+    return held;
   if (held.some((draft) => draftKey(draft) === draftKey(selected))) return held;
   return [
     {

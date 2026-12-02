@@ -70,6 +70,7 @@ import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
+  type CSSProperties,
   memo,
   use,
   useEffect,
@@ -582,6 +583,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const offersAccess = use(ShellComposerOptions).send === null;
   // Pult: an ask's reply box offers no model, nor the settings beside it, and opens no menu.
   const replyBox = use(ShellComposerOptions).replyBox !== null;
+  // Pult: a draft's tab lets the input grow to the pane's height (`ShellComposerOptions.inputMaxHeight`).
+  const inputMaxHeight = use(ShellComposerOptions).inputMaxHeight;
   const replyLocked = useShellReplyLocked();
   const gt = useGT();
   const m = useMessages();
@@ -4234,6 +4237,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
                 )}
+                style={
+                  inputMaxHeight === null
+                    ? undefined
+                    : ({ "--shell-input-max-height": inputMaxHeight } as CSSProperties)
+                }
               >
                 {previewFile ? (
                   <ComposerFilePreviewDialog
@@ -4271,7 +4279,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       buildContextClipboardFragment={buildContextClipboardFragmentStable}
                       importContextFragment={importContextFragmentStable}
                       skills={selectedProviderSkills}
-                      className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
+                      className={cn(
+                        showMobilePendingAnswerActions && "max-sm:pb-12",
+                        inputMaxHeight !== null && "max-h-(--shell-input-max-height)",
+                      )}
                       onChange={onPromptChangeStable}
                       onCommandKeyDown={onComposerCommandKeyStable}
                       onPageScrollKeyDown={onPageScrollKeyDown}

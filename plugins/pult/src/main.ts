@@ -22,6 +22,9 @@ import { runCommand } from "./schedules/command.ts";
 import * as Schedules from "./schedules/schedules.ts";
 import * as ChildFailures from "./stars/childFailures.ts";
 import * as Delivery from "./stars/deliver.ts";
+import * as Drafts from "./drafts/drafts.ts";
+import { draftsRoute } from "./drafts/routes.ts";
+import * as DraftTools from "./drafts/tools.ts";
 import * as ListTool from "./stars/listTool.ts";
 import * as MessageTool from "./stars/messageTool.ts";
 import * as SleepTool from "./stars/sleepTool.ts";
@@ -50,6 +53,7 @@ const features: ReadonlyArray<string> = [
   "star-channel-settings",
   "usage-limits",
   "monore-kept",
+  "thread-drafts",
 ];
 
 export const activate = Effect.fn("PultPlugin.activate")(function* (host: PluginHost) {
@@ -82,11 +86,13 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   // Only where the desktop app opts its server in; elsewhere it builds to nothing.
   yield* Layer.build(InstallAtRest.layer);
   const kept = yield* MonoreKept.make(stars.directory, monore);
+  const drafts = yield* Drafts.make(host.extension.dataDir);
   const tools = Layer.mergeAll(
     yield* MessageTool.make(stars, delivering.deliver),
     yield* ListTool.make(stars),
     yield* SleepTool.make(stars),
     yield* UsageLimitsTool.make(),
+    yield* DraftTools.make(drafts),
   );
   yield* host.serve((request, path) => {
     if ((request.method === "GET" || request.method === "HEAD") && path === "/about")
@@ -104,6 +110,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
       );
     return (
       starsRoute(stars, schedules, delivering.pageWakeModel, request, path) ??
+      draftsRoute(drafts, request, path) ??
       Effect.succeed(HttpServerResponse.empty({ status: 404 }))
     );
   });

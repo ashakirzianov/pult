@@ -437,7 +437,13 @@ export function useComposerSend(input: ComposerSendInput) {
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
   // Pult: what the app around the view has this composer's sends carry (`ShellComposerOptions`).
-  const { creationTags, creationHeader, reply, send: shellSend } = use(ShellComposerOptions);
+  const {
+    creationTags,
+    creationTitle,
+    creationHeader,
+    reply,
+    send: shellSend,
+  } = use(ShellComposerOptions);
 
   const onSend = async (
     e?: { preventDefault: () => void },
@@ -1598,7 +1604,9 @@ export function useComposerSend(input: ComposerSendInput) {
       composerRef.current?.resetCursorState();
     }
 
-    const title = deriveComposerSendTitle(sendSnapshot);
+    // Pult: a server's draft names its thread's title, which then stays (no seed to generate one from).
+    const shellTitle = isLocalDraftThread ? (creationTitle?.get() ?? null) : null;
+    const title = shellTitle ?? deriveComposerSendTitle(sendSnapshot);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1718,7 +1726,7 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
+          ...(shellTitle === null ? { titleSeed: title } : {}), // Pult.
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,

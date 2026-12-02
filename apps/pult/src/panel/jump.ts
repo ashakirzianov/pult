@@ -201,7 +201,7 @@ function jump(target: JumpTarget<URI> | undefined): Promise<void> {
     case "file":
       return showExplorerFile(target.file);
     case "draft":
-      return selectDraft(target.draft.environmentId, target.draft.projectId);
+      return selectDraft(target.draft.environmentId, target.draft.projectId, target.draft.draft);
     case "secret":
       return getService(ICommandService).then((commands) =>
         commands.executeCommand<void>(

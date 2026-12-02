@@ -26,6 +26,7 @@ import type {
 } from "../../view/main.tsx";
 
 import { connection } from "../connection/index.ts";
+import { serverDraft, serverDrafts } from "../drafts/model.ts";
 import { detailsCards } from "../details/cards.ts";
 import { allowFileDrops } from "../nativeFileDrop.ts";
 import { allowNativeScroll } from "../nativeScroll.ts";
@@ -57,7 +58,7 @@ let loaded: ThreadViewMounts | undefined;
 export type PaneTarget = import("../../view/main.tsx").ViewTarget;
 
 type PromotionListener = (
-  draft: { readonly environmentId: string; readonly projectId: string },
+  draft: { readonly environmentId: string; readonly projectId: string; readonly draft?: string },
   thread: { readonly environmentId: string; readonly threadId: string },
 ) => void;
 
@@ -252,11 +253,41 @@ export function ThreadContent({
   if (failure !== undefined) return <div className="pult-thread-empty">{failure}</div>;
   return (
     <>
-      <div ref={element} className="pult-thread-content" />
+      <div
+        ref={element}
+        className={`pult-thread-content${target.kind === "draft" ? " pult-thread-content-draft" : ""}`}
+      />
       {bar === undefined || barEntries === undefined ? null : barEntries(bar)}
     </>
   );
 }
+
+/**
+ * A draft's target in its environment: a server's draft (`draft`) with the
+ * tags its thread is created with, its record's as the page last read them,
+ * none before.
+ */
+export function draftTarget(
+  environmentId: string,
+  projectId: string,
+  draft: string | undefined,
+): Extract<PaneTarget, { kind: "draft" }> {
+  return draft === undefined
+    ? { kind: "draft", environmentId, projectId }
+    : {
+        kind: "draft",
+        environmentId,
+        projectId,
+        draft,
+        tags: serverDraft(environmentId, draft)?.tags ?? [],
+      };
+}
+
+/** How far short of the pane's height a draft's message input stops growing: the composer's own rows and the room above it (`pult-thread-content-draft`, a size container). */
+const DRAFT_INPUT_MAX_HEIGHT = "calc(100cqh - 10rem)";
+
+/** A draft's tab's mount: its message input grows to the pane's height. */
+const DRAFT_OPTIONS: MountOptions = { inputMaxHeight: DRAFT_INPUT_MAX_HEIGHT };
 
 /**
  * An editor pane the shell renders itself, registered below VS Code's extension API
@@ -321,7 +352,7 @@ class ThreadPane extends SimpleEditorPane {
     }
     const target: PaneTarget =
       input instanceof DraftInput
-        ? { kind: "draft", environmentId: input.environmentId, projectId: input.projectId }
+        ? draftTarget(input.environmentId, input.projectId, input.draft)
         : input instanceof ThreadInput || input instanceof StarThreadInput
           ? { kind: "thread", environmentId: input.environmentId, threadId: input.threadId }
           : { kind: "thread", environmentId: "", threadId: "" };
@@ -340,19 +371,41 @@ class ThreadPane extends SimpleEditorPane {
       promotedTo?: { environmentId: string; threadId: string };
     } = { input };
     this.shown = shown;
-    const promoted = (environmentId: string, threadId: string) => {
-      if (this.shown !== shown || target.kind !== "draft") return;
-      shown.promotedTo = { environmentId, threadId };
-      draftPromoted(target, shown.promotedTo);
+    const render = (shownTarget: PaneTarget) => {
+      const promoted = (environmentId: string, threadId: string) => {
+        if (this.shown !== shown || shownTarget.kind !== "draft") return;
+        shown.promotedTo = { environmentId, threadId };
+        draftPromoted(shownTarget, shown.promotedTo);
+      };
+      this.root?.render(
+        <ThreadContent
+          target={shownTarget}
+          generation={this.generation}
+          onPromoted={promoted}
+          {...(input instanceof DraftInput ? { options: DRAFT_OPTIONS } : {})}
+        />,
+      );
     };
-    this.root.render(
-      <ThreadContent target={target} generation={this.generation} onPromoted={promoted} />,
-    );
+    render(target);
+    // A server's draft's thread is created with its tags as the page reads them, which a tab restored before the read, or an agent's change, makes new: its view mounts again with them.
+    let shownTags = JSON.stringify(target.kind === "draft" ? target.tags : undefined);
+    const stopFollowing =
+      input instanceof DraftInput && input.draft !== undefined
+        ? serverDrafts.subscribe(() => {
+            if (this.shown !== shown || shown.promotedTo !== undefined) return;
+            const next = draftTarget(input.environmentId, input.projectId, input.draft);
+            if (JSON.stringify(next.tags) === shownTags) return;
+            shownTags = JSON.stringify(next.tags);
+            this.generation += 1;
+            render(next);
+          })
+        : () => {};
     return {
       // Disposed as the group clears the input, before the next one renders. A
       // draft become a thread keeps its view for that thread's tab, which
       // replaces it next; it goes if the pane is hidden or shows another input instead.
       dispose: () => {
+        stopFollowing();
         if (this.shown === shown && shown.promotedTo === undefined) this.release();
       },
     };
@@ -509,9 +562,11 @@ export class DraftInput extends SimpleEditorInput {
   private labelKey: string | undefined;
   private labelIcon: URI | undefined;
 
+  /** `draft`: a server's draft's id, its tab named by its title (`pult/decisions`, `thread-drafts`). */
   constructor(
     readonly environmentId: string,
     readonly projectId: string,
+    readonly draft?: string,
   ) {
     super(undefined);
     this.addCapability(
@@ -523,20 +578,29 @@ export class DraftInput extends SimpleEditorInput {
     const unsubscribe = threadStore.subscribe(() => this.updateLabel());
     this._register({ dispose: unsubscribe });
     this._register({ dispose: projectIcons.onDidChange(() => this.updateLabel()) });
+    if (draft !== undefined)
+      this._register({ dispose: serverDrafts.subscribe(() => this.updateLabel()) });
   }
 
   private project(): ShellProject | undefined {
     return threadStore.project(this.environmentId, this.projectId);
   }
 
+  /** The tab's name: a server's draft's title, else "New Thread". */
+  private draftName(): string {
+    return this.draft === undefined
+      ? "New Thread"
+      : (serverDraft(this.environmentId, this.draft)?.title ?? "New Thread");
+  }
+
   /** Setting the name fires the label change that redraws the description, title and icon. */
   private updateLabel(): void {
-    const key = this.project()?.name;
+    const key = `${this.project()?.name}\u0000${this.draftName()}`;
     const icon = this.getIcon();
     if (key === this.labelKey && icon === this.labelIcon) return;
     this.labelKey = key;
     this.labelIcon = icon;
-    this.setName("New Thread");
+    this.setName(this.draftName());
   }
 
   override getDescription(): string {
@@ -545,7 +609,7 @@ export class DraftInput extends SimpleEditorInput {
 
   override getTitle(): string {
     const project = this.project();
-    return project === undefined ? "New Thread" : `${project.name}: New Thread`;
+    return project === undefined ? this.draftName() : `${project.name}: ${this.draftName()}`;
   }
 
   override getIcon(): URI | undefined {
@@ -566,6 +630,7 @@ export class DraftInput extends SimpleEditorInput {
     return (
       other instanceof DraftInput &&
       other.projectId === this.projectId &&
+      other.draft === this.draft &&
       other.environmentId === this.environmentId
     );
   }
@@ -750,6 +815,7 @@ interface SerializedThreadInput {
 interface SerializedDraftInput {
   readonly environmentId?: string;
   readonly projectId: string;
+  readonly draft?: string;
 }
 
 interface SerializedStarInput {
@@ -808,16 +874,17 @@ export function registerThreadPane(): void {
         return JSON.stringify({
           environmentId: editor.environmentId,
           projectId: editor.projectId,
+          ...(editor.draft === undefined ? {} : { draft: editor.draft }),
         } satisfies SerializedDraftInput);
       }
       deserialize(
         instantiation: IInstantiationService,
         serialized: string,
       ): EditorInput | undefined {
-        const { environmentId, projectId } = JSON.parse(serialized) as SerializedDraftInput;
+        const { environmentId, projectId, draft } = JSON.parse(serialized) as SerializedDraftInput;
         return environmentId === undefined
           ? undefined
-          : instantiation.createInstance(DraftInput, environmentId, projectId);
+          : instantiation.createInstance(DraftInput, environmentId, projectId, draft);
       }
     },
   );

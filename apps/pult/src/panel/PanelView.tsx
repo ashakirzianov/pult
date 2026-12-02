@@ -36,6 +36,7 @@ import {
   hasNoDraftCard,
   type ProjectDraft,
   projectDrafts,
+  snoozedDrafts,
   threadsWithUnsentMessages,
 } from "./drafts.ts";
 import { ExplorerShelf } from "./ExplorerShelf.tsx";
@@ -183,6 +184,7 @@ export function PanelView() {
   // Read on the selection's change, which re-renders the panel.
   const draft = selectedDraft();
   const drafts = useSyncExternalStore(projectDrafts.subscribe, projectDrafts.get);
+  const snoozedDraftCards = useSyncExternalStore(snoozedDrafts.subscribe, snoozedDrafts.get);
   const working = state.threads.filter((thread) => thread.shelf === "working");
   const snoozed = state.threads.filter((thread) => thread.shelf === "snoozed");
   const settled = state.threads.filter((thread) => thread.shelf === "settled");
@@ -207,6 +209,9 @@ export function PanelView() {
       key={draftKey(candidate)}
       environmentId={candidate.environmentId}
       projectId={candidate.projectId}
+      {...(candidate.draft === undefined
+        ? {}
+        : { draft: candidate.draft, snoozedUntil: candidate.snoozedUntil ?? null })}
       environment={chip(candidate.environmentId)}
       preview={candidate.preview}
       selected={isSelectedDraft(candidate)}
@@ -339,10 +344,13 @@ export function PanelView() {
       case "working":
       case "snoozed": {
         const threads = name === "working" ? working : snoozed;
-        const count = threads.length + extensionsOn(name).length;
+        // Snoozed leads with the servers' snoozed drafts.
+        const shelfDrafts = name === "snoozed" ? snoozedDraftCards : [];
+        const count = threads.length + extensionsOn(name).length + shelfDrafts.length;
         return (
           <Shelf key={name} name={name} empty={count === 0}>
             {extensionsOn(name).map(extensionRow)}
+            {shelfDrafts.map(draftCard)}
             {threads.map(card)}
           </Shelf>
         );
