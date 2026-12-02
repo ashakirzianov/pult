@@ -1243,6 +1243,7 @@
   height: 100%;
 }
 
+/* The line gives up its room in turn: the plan first, then the chips, the name last. A flex item shrinks by its shrink factor times its base size, so the steep factors leave the later ones whole until the earlier ones are at their minimum; steep enough that a later one's share, even a long name's, rounds below Chromium's 1/64 px, since a cut of 2/64 px already ellipsizes a text. */
 .pult-limits-name {
   flex: 0 1 auto;
   min-width: 0;
@@ -1253,12 +1254,18 @@
 }
 
 .pult-limits-plan {
-  flex: none;
+  flex: 0 1000000000000 auto;
+  /* Room for the ellipsis, so a cut plan reads as cut rather than as a stray glyph. */
+  min-width: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--vscode-descriptionForeground);
 }
 
 /* The account's chips at the line's end, together. */
 .pult-limits-account-top .pult-card-environment {
+  flex-shrink: 1000000;
   margin-right: 0;
 }
 
