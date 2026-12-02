@@ -11,7 +11,7 @@
 // is a frontmatter ref naming one (`frontmatter.ts`).
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 
-import { markdownTree, type SourceLocation } from "./markdown.ts";
+import { markdownTree, type SourceLocation, turnsTree } from "./markdown.ts";
 import { type Passage, selectedPassage, type SourceText } from "./selection.ts";
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
@@ -82,7 +82,7 @@ const urlText = (value: string) =>
 function kept(element: string, name: string, value: string): string | undefined {
   if (name.startsWith("on")) return undefined;
   // The pane opens the file a chip names and copies its text; only a chip the shell drew has them (`chip`).
-  if (name === "data-pult-file" || name === "data-pult-text") return undefined;
+  if (name === "data-pult-file" || name === "data-pult-text" || name === TURN) return undefined;
   if (!URL_ATTRIBUTES.has(name)) return value;
   if (name === "ping" || name === "srcdoc") return undefined;
   const url = urlText(value);
@@ -125,13 +125,13 @@ async function imageShown(
   return read(src.replace(/[\t\n\r]/g, "").trim()).catch(() => ({ refused: "could not be read" }));
 }
 
-/** The images of the tree, each `src` with what it shows. */
+/** The images under `nodes`, each `src` with what it shows. */
 async function readImages(
-  tree: DefaultTreeAdapterTypes.Document,
+  nodes: readonly Node[],
   read: ((path: string) => Promise<ImageShown>) | undefined,
 ): Promise<ReadonlyMap<string, ImageShown>> {
   const sources = new Set<string>();
-  imageSources(tree.childNodes, sources);
+  imageSources(nodes, sources);
   const shown = await Promise.all(
     [...sources].map(async (src) => [src, await imageShown(src, read)] as const),
   );
@@ -223,16 +223,79 @@ export type Chips = (
 
 const NO_CHIPS = { codes: new Map<string, Chip>(), refs: new Map<string, Chip>() };
 
-interface Built {
-  scripts: boolean;
+/** What a document's nodes are built by. */
+interface BuiltDocument {
+  /** It shares its page with others (a turn): its stylesheets, which would reach them, are left out. */
+  readonly shared?: true;
   /** A Markdown file's inline code and frontmatter refs drawn as file chips, by their text. */
   readonly chips: ReturnType<Chips>;
   /** The page's images a file path or another URL names, by `src`. */
   readonly images: ReadonlyMap<string, ImageShown>;
-  readonly origins: WeakMap<Text, SourceText>;
   /** Where a text node of `value` at `at` came from. */
   readonly origin: (at: SourceLocation, value: string) => SourceText;
 }
+
+interface Built extends BuiltDocument {
+  scripts: boolean;
+  readonly origins: WeakMap<Text, SourceText>;
+  /** On a page of turns, the element each turn's nodes are in, built by its own document and ended with its `after`. */
+  readonly turns?: ReadonlyMap<
+    Node,
+    { readonly by: BuiltDocument; readonly index: number; readonly after: Turn["after"] }
+  >;
+}
+
+/** A Markdown document of a page of turns. */
+export interface Turn {
+  readonly source: string;
+  readonly readImage?: ((path: string) => Promise<ImageShown>) | undefined;
+  readonly chips?: Chips | undefined;
+  /** The shell's own elements after the turn's text. */
+  readonly after: (doc: Document) => ReadonlyArray<globalThis.Node>;
+}
+
+/** What would open a turn's element in the top layer, over every other turn, left out of a page of several. */
+const TOP_LAYER = new Set([
+  "popover",
+  "popovertarget",
+  "popovertargetaction",
+  "command",
+  "commandfor",
+]);
+
+/** The attribute the shell puts on each turn's element, its index; a turn's own markup never has it (`kept`). */
+const TURN = "data-pult-turn";
+
+/** What the document `nodes` are of is built by: its images read and its chips drawn. */
+async function builtDocument(
+  nodes: readonly Node[],
+  origin: BuiltDocument["origin"],
+  readImage: ((path: string) => Promise<ImageShown>) | undefined,
+  chipsOf: Chips | undefined,
+): Promise<BuiltDocument> {
+  const images = await readImages(nodes, readImage);
+  const codes = new Set<string>();
+  const refs = new Set<string>();
+  if (chipsOf !== undefined) inlineCodes(nodes, codes, refs);
+  const chips = codes.size + refs.size === 0 ? NO_CHIPS : chipsOf!([...codes], [...refs]);
+  return { images, chips, origin };
+}
+
+/** A page parsed, with what its nodes are built by. */
+interface Parsed {
+  readonly tree: DefaultTreeAdapterTypes.Document;
+  readonly by: BuiltDocument;
+  readonly turns?: Built["turns"];
+}
+
+/** What a page of turns is built by outside them, where no text has a source. */
+const OUTSIDE_TURNS: BuiltDocument = {
+  images: new Map(),
+  chips: NO_CHIPS,
+  origin: () => {
+    throw new Error("unreachable: text of a page of turns has a source outside them");
+  },
+};
 
 /** Where each HTML text node of `source` came from: its text there, as written when it decodes nothing. */
 const htmlOrigins = (source: string) => (at: SourceLocation, value: string) => {
@@ -256,7 +319,7 @@ function build(doc: Document, parent: ParentNode, nodes: readonly Node[], built:
       if (SCRIPT_TYPE.test(type)) built.scripts = true;
     }
     if (node.attrs.some((attr) => attr.name.startsWith("on"))) built.scripts = true;
-    if (DROPPED.has(name)) continue;
+    if (DROPPED.has(name) || (built.shared === true && name === "style")) continue;
     if (name === "meta" && node.attrs.some((attr) => attr.name === "http-equiv")) continue;
     const src =
       name === "img" && node.namespaceURI === HTML_NAMESPACE
@@ -289,6 +352,7 @@ function build(doc: Document, parent: ParentNode, nodes: readonly Node[], built:
       continue;
     }
     for (const attr of node.attrs) {
+      if (built.shared === true && TOP_LAYER.has(attr.name)) continue;
       const value =
         image !== undefined && attr.name === "src" && attr.namespace === undefined
           ? image.url
@@ -306,7 +370,14 @@ function build(doc: Document, parent: ParentNode, nodes: readonly Node[], built:
         // A name the DOM refuses is dropped.
       }
     }
-    build(doc, element, node.childNodes, built);
+    const turn = built.turns?.get(node);
+    if (turn === undefined) build(doc, element, node.childNodes, built);
+    else {
+      element.setAttribute(TURN, String(turn.index));
+      element.setAttribute("role", "article");
+      build(doc, element, node.childNodes, { ...built, ...turn.by });
+      element.append(...turn.after(doc));
+    }
     parent.append(element);
   }
 }
@@ -332,6 +403,19 @@ export interface ReaderFrame {
       readonly chips?: Chips;
     },
   ): Promise<{ readonly scripts: boolean } | undefined>;
+  /**
+   * Renders a page of `turns`, Markdown documents one after another, as `show` renders one. Each
+   * reads its own images and draws its own chips, and a selection names the one it is of. True
+   * once it rendered, false when a later render superseded it.
+   */
+  showTurns(
+    turns: ReadonlyArray<Turn>,
+    options: { readonly fresh?: boolean; readonly wrapCode: boolean },
+  ): Promise<boolean>;
+  /** The index of the turn `node` is in, on a page of turns. */
+  turnOf(node: globalThis.Element): number | undefined;
+  /** Scrolls a page of turns to the start of the turn. */
+  revealTurn(index: number): void;
   /** The reader's selection in the page shown, with the lines of the source given to `show` it came from. */
   selection(): Passage | undefined;
   /**
@@ -503,15 +587,8 @@ export function createReaderFrame(options?: {
   let current: Document | undefined;
   let loading: Array<(doc: Document) => void> = [];
   let latest = 0;
-  let last:
-    | {
-        source: string;
-        markdown: boolean;
-        wrapCode: boolean;
-        readImage: ((path: string) => Promise<ImageShown>) | undefined;
-        chips: Chips | undefined;
-      }
-    | undefined;
+  /** The last render: its source, for `reveal` (none for a page of turns), and the same render again. */
+  let last: { readonly source: string | undefined; readonly again: () => unknown } | undefined;
   // Renders still parsing, not yet in a document.
   let rendering = 0;
   // Where the reader is in the page, kept across the document's reloads.
@@ -579,7 +656,7 @@ export function createReaderFrame(options?: {
       const offset = starts[Math.min(line - origin.line, starts.length - 1)]!;
       target = { text, offset, line: origin.line };
     }
-    const written = last?.source.split(LINE_BREAK)[line - 1]?.trim() ?? "";
+    const written = last?.source?.split(LINE_BREAK)[line - 1]?.trim() ?? "";
     if (!covered && written !== "" && next !== undefined)
       target = { text: next, offset: 0, line: line + 1 };
     const scroller = shown!.scrollingElement;
@@ -617,8 +694,7 @@ export function createReaderFrame(options?: {
     loading = [];
     for (const resolve of waiting) resolve(doc);
     // A render under way lands in this document, and whoever asked for it is told so.
-    if (waiting.length === 0 && rendering === 0 && last !== undefined)
-      void frame.show(last.source, last);
+    if (waiting.length === 0 && rendering === 0 && last !== undefined) void last.again();
   });
 
   /** The frame's document once loaded, waited for while the browser loads it (again). */
@@ -630,62 +706,112 @@ export function createReaderFrame(options?: {
   // Its base URL would be the shell's: its own makes a fragment the page's, and no other relative URL resolves.
   element.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><base href="about:srcdoc">`;
 
-  const frameOptions = options;
-  const frame: ReaderFrame = {
+  /** Renders the page `parse` gives, unless a later render superseded it. */
+  const render = async (
+    source: string | undefined,
+    fresh: boolean,
+    parse: () => Promise<Parsed>,
+  ): Promise<{ readonly scripts: boolean } | undefined> => {
+    const revision = ++latest;
+    last = { source, again: () => render(source, false, parse) };
+    rendering++;
+    let parsed: Parsed;
+    let doc: Document;
+    try {
+      parsed = await parse();
+      doc = await frameDocument();
+    } finally {
+      rendering--;
+    }
+    if (revision !== latest) return undefined;
+    const { tree, by, turns } = parsed;
+    const built: Built = {
+      ...by,
+      scripts: false,
+      origins,
+      ...(turns === undefined ? {} : { turns }),
+    };
+    const html = tree.childNodes.find((node) => "tagName" in node && node.tagName === "html");
+    if (html === undefined || !("tagName" in html)) return built;
+    const root = doc.createElement("html");
+    if (html.attrs.some((attr) => attr.name.startsWith("on"))) built.scripts = true;
+    for (const attr of html.attrs) {
+      const value = kept("html", attr.name, attr.value);
+      if (value !== undefined) root.setAttribute(attr.name, value);
+    }
+    build(doc, root, html.childNodes, built);
+    // The policy's and the base URL's elements lead the page's head, where the frame's parser applied them.
+    const head = root.querySelector(":scope > head");
+    head?.prepend(...doc.head.querySelectorAll(":scope > meta[http-equiv], :scope > base"));
+    const scroller = doc.scrollingElement;
+    if (fresh) position = { top: 0, left: 0 };
+    else if (doc === shown && scroller !== null)
+      position = { top: scroller.scrollTop, left: scroller.scrollLeft };
+    shown = doc;
+    const { top, left } = position;
+    doc.replaceChild(root, doc.documentElement);
+    doc.scrollingElement?.scrollTo(left, top);
+    if (revealing !== undefined) revealShown();
+    options?.onRendered?.(doc);
+    return built;
+  };
+
+  return {
     element,
-    async show(source, options) {
-      const revision = ++latest;
-      const markdown = options?.markdown === true;
-      const wrapCode = options?.wrapCode === true;
-      const readImage = options?.readImage;
-      const chipsOf = options?.chips;
-      last = { source, markdown, wrapCode, readImage, chips: chipsOf };
-      rendering++;
-      let parsed: { tree: DefaultTreeAdapterTypes.Document; origin: Built["origin"] };
-      let images: Built["images"];
-      let doc: Document;
-      try {
-        parsed = markdown
-          ? await markdownTree(source, element, wrapCode)
+    show(source, shows) {
+      return render(source, shows?.fresh === true, async () => {
+        const markdown = shows?.markdown === true;
+        const { tree, origin } = markdown
+          ? await markdownTree(source, element, shows.wrapCode === true)
           : {
               tree: parse(source, { scriptingEnabled: false, sourceCodeLocationInfo: true }),
               origin: htmlOrigins(source),
             };
-        images = await readImages(parsed.tree, readImage);
-        doc = await frameDocument();
-      } finally {
-        rendering--;
-      }
-      if (revision !== latest) return undefined;
-      const { tree, origin } = parsed;
-      const codes = new Set<string>();
-      const refs = new Set<string>();
-      if (markdown && chipsOf !== undefined) inlineCodes(tree.childNodes, codes, refs);
-      const chips = codes.size + refs.size === 0 ? NO_CHIPS : chipsOf!([...codes], [...refs]);
-      const built: Built = { scripts: false, images, chips, origins, origin };
-      const html = tree.childNodes.find((node) => "tagName" in node && node.tagName === "html");
-      if (html === undefined || !("tagName" in html)) return built;
-      const root = doc.createElement("html");
-      if (html.attrs.some((attr) => attr.name.startsWith("on"))) built.scripts = true;
-      for (const attr of html.attrs) {
-        const value = kept("html", attr.name, attr.value);
-        if (value !== undefined) root.setAttribute(attr.name, value);
-      }
-      build(doc, root, html.childNodes, built);
-      // The policy's and the base URL's elements lead the page's head, where the frame's parser applied them.
-      const head = root.querySelector(":scope > head");
-      head?.prepend(...doc.head.querySelectorAll(":scope > meta[http-equiv], :scope > base"));
-      const scroller = doc.scrollingElement;
-      if (options?.fresh) position = { top: 0, left: 0 };
-      else if (doc === shown && scroller !== null)
-        position = { top: scroller.scrollTop, left: scroller.scrollLeft };
-      shown = doc;
-      const { top, left } = position;
-      doc.replaceChild(root, doc.documentElement);
-      doc.scrollingElement?.scrollTo(left, top);
-      if (revealing !== undefined) revealShown();
-      frameOptions?.onRendered?.(doc);
-      return built;
+        const chips = markdown ? shows.chips : undefined;
+        return { tree, by: await builtDocument(tree.childNodes, origin, shows?.readImage, chips) };
+      });
+    },
+    async showTurns(turns, { fresh = false, wrapCode }) {
+      const shown = await render(undefined, fresh, async () => {
+        const page = await turnsTree(
+          turns.map((turn) => turn.source),
+          element,
+          wrapCode,
+        );
+        const built = await Promise.all(
+          turns.map(async ({ readImage, chips, after }, index) => {
+            const { element: root, origin } = page.turns[index]!;
+            const placed: BuiltDocument["origin"] = (at, value) => ({
+              ...origin(at, value),
+              document: index,
+            });
+            return [
+              root,
+              {
+                by: {
+                  ...(await builtDocument([root], placed, readImage, chips)),
+                  shared: true as const,
+                },
+                index,
+                after,
+              },
+            ] as const;
+          }),
+        );
+        return { tree: page.tree, by: OUTSIDE_TURNS, turns: new Map(built) };
+      });
+      return shown !== undefined;
+    },
+    turnOf(node) {
+      const turn = node.closest(`[${TURN}]`)?.getAttribute(TURN);
+      return turn == null ? undefined : Number(turn);
+    },
+    revealTurn(index) {
+      const turn = shown?.querySelector(`[${TURN}="${index}"]`);
+      const scroller = shown?.scrollingElement;
+      if (turn == null || scroller == null) return;
+      scroller.scrollTop += turn.getBoundingClientRect().top;
+      position = { top: scroller.scrollTop, left: scroller.scrollLeft };
     },
     selection() {
       return shown === undefined || shown !== element.contentDocument
@@ -789,7 +915,6 @@ export function createReaderFrame(options?: {
       view?.CSS.highlights.delete(FIND_CURRENT);
     },
   };
-  return frame;
 }
 
 /**
@@ -815,7 +940,9 @@ function guard(doc: Document, element: HTMLIFrameElement): void {
     } catch {
       // A malformed escape names the fragment as written.
     }
-    (doc.getElementById(id) ?? doc.getElementsByName(id)[0])?.scrollIntoView();
+    // Two turns of a page may name the same fragment, as their footnotes do.
+    const own = link.closest(`[${TURN}]`)?.querySelector(`[id="${CSS.escape(id)}"]`);
+    (own ?? doc.getElementById(id) ?? doc.getElementsByName(id)[0])?.scrollIntoView();
   };
   doc.addEventListener("click", stay, true);
   doc.addEventListener("auxclick", stay, true);

@@ -67,6 +67,7 @@ import { registerSelectThreadCommand, restoreThreadSelection } from "./threads/s
 import { desktopSecrets, localStorageSecrets } from "./secrets.ts";
 import { registerCiteCommand } from "./composer/cite.ts";
 import { registerReader } from "./reader/pane.ts";
+import { registerTurns } from "./turns/pane.ts";
 import { registerComposerCommands, startComposerStrip } from "./composer/index.tsx";
 import { registerStatusCommands, startStatusBar } from "./status/index.tsx";
 import { openVsxGallery, workbenchServices } from "./services.ts";
@@ -107,6 +108,7 @@ registerThreadPane();
 registerSettingsPane();
 registerPreviewTabs();
 registerReader();
+registerTurns();
 registerColorSchemeCommand();
 registerMode();
 registerStarSettings();

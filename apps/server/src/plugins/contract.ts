@@ -5,6 +5,7 @@
  */
 import type {
   ExtensionComposed,
+  ExtensionSendResult,
   ExtensionSlot,
   ExtensionSlotItem,
   MessageHeaderCaption,
@@ -124,12 +125,17 @@ export interface UiAction {
   readonly value: string | undefined;
 }
 
-/** What a handled composer's Send hands its extension. */
+/** What a handled composer's Send, or a reply box's, hands its extension. */
 export interface UiSend {
   readonly slot: Slot;
   readonly key: string;
+  /** The `file` of the last turn the page showed at a reply box's Send, with none before it unread; undefined from a handled composer. */
+  readonly last: string | undefined;
   readonly message: Composed;
 }
+
+/** A send's answer: the thread a handled composer's landed in, which the page opens; nothing for a reply box's. */
+export type UiSent = ExtensionSendResult;
 
 /** What `activate` gets. */
 export interface ExtensionHost {
@@ -170,7 +176,7 @@ export interface ExtensionHost {
    * publish. The order of a publish and an answer on the socket is not promised.
    */
   readonly ui: {
-    /** Replaces the extension's whole list for `slot`; a malformed item, a key repeated in it or a `then` the page cannot draw fails the call. */
+    /** Replaces the extension's whole list for `slot`; a malformed item, a key repeated in it or an item the page cannot draw (a `then`, a page) fails the call. */
     readonly publish: <S extends Slot>(
       slot: S,
       items: ReadonlyArray<SlotItem<S>>,
@@ -179,9 +185,9 @@ export interface ExtensionHost {
     readonly onAction: (
       handle: (action: UiAction) => Effect.Effect<void, ActionRefused>,
     ) => Effect.Effect<void, HostCallError>;
-    /** At `activate`, once: every send of a composer the extension handles, answered with the thread it landed in. */
+    /** At `activate`, once: every send of a composer the extension handles, answered with the thread it landed in, or a page's reply box, answered with none (`{}`). */
     readonly onSend: (
-      handle: (send: UiSend) => Effect.Effect<{ readonly thread: string }, SendRefused>,
+      handle: (send: UiSend) => Effect.Effect<UiSent, SendRefused>,
     ) => Effect.Effect<void, HostCallError>;
   };
 }

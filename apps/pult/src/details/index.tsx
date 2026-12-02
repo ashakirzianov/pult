@@ -29,6 +29,7 @@ import { selectedTarget } from "../composer/index.tsx";
 import { PULT_SCHEME } from "../files/paths.ts";
 import { starById, starOfThread, starStore, starTarget } from "../stars/model.ts";
 import { DraftInput, StarInput, StarThreadInput, ThreadInput } from "../threads/pane.tsx";
+import { TurnsInput } from "../turns/input.ts";
 import { onDidSelectThread } from "../threads/selection.ts";
 import { threadStore } from "../threads/store.ts";
 import type { DetailsCards, DetailsCardsTarget } from "../../view/main.tsx";
@@ -225,7 +226,9 @@ export async function startDetails(): Promise<void> {
   const panel = fileDetailsPanel(layout, groups);
   update = () => {
     const editor = editors.activeEditor;
+    // Beside a row's page of turns as beside a file.
     const file =
+      editor instanceof TurnsInput ||
       EditorResourceAccessor.getCanonicalUri(editor, {
         supportSideBySide: SideBySideEditor.PRIMARY,
         filterByScheme: [PULT_SCHEME, "pult-diff", "file", "untitled"],

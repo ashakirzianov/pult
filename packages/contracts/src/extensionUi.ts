@@ -50,9 +50,10 @@ export const ExtensionInput = Schema.Union([
 export type ExtensionInput = typeof ExtensionInput.Type;
 
 /**
- * What an action, or a handled reply's send, does to its row, as its extension knows it before it
- * runs: the page draws the row so at the click, until the extension publishes the row changed or
- * refuses. The rest of the row stays as published.
+ * What an action, or a send of a handled reply or a reply box, does to its row, as its extension
+ * knows it before it runs: the page draws the row so at the click, until the extension publishes
+ * the row changed (its shelf, status, actions or page's turns) or refuses. The rest of the row
+ * stays as published. A handler that finds another outcome publishes that one instead.
  */
 export const ExtensionThen = Schema.Struct({
   shelf: ExtensionShelf,
@@ -109,21 +110,69 @@ export const ExtensionReply = Schema.Struct({
 });
 export type ExtensionReply = typeof ExtensionReply.Type;
 
+/** A thread (its project's icon, its title), or a named component. */
+export const ExtensionPoster = Schema.Union([Schema.Struct({ thread: NonEmpty }), ExtensionNamed]);
+export type ExtensionPoster = typeof ExtensionPoster.Type;
+
+/** One turn of a row's page. */
+export const ExtensionTurn = Schema.Struct({
+  /**
+   * A Markdown file's absolute path on the extension's environment, named once on its page. It is
+   * written once, before it is published, and never changed: the page reads it once.
+   */
+  file: NonEmpty,
+  /** The user ("You"), or a poster, whose name opens its thread or its Star's channel. */
+  author: Schema.Union([Schema.Struct({ user: Schema.Literal(true) }), ExtensionPoster]),
+  /** When it was written, ISO 8601. */
+  at: Schema.String,
+});
+export type ExtensionTurn = typeof ExtensionTurn.Type;
+
+/**
+ * The reply box under a page's turns: text, citations, attachments and a draft kept per row, with
+ * no model, mode or worktree control, and no menus: a typed `@`, `/`, `$` or `#` is text. Its send goes to the extension's send handler with `last`
+ * (`ExtensionSendInput`) and no model, and the page stays whatever the answer.
+ */
+export const ExtensionReplyBox = Schema.Struct({
+  /** A project on the extension's environment that the box's draft is kept in; the page shows nothing of it. */
+  project: NonEmpty,
+  placeholder: Schema.optional(Schema.String),
+  chips: Schema.Array(ExtensionChip).check(Schema.isMaxLength(4)),
+  /** What a send does to the row, from any shelf, Settled among them. */
+  then: Schema.optional(ExtensionThen),
+});
+export type ExtensionReplyBox = typeof ExtensionReplyBox.Type;
+
+/** A page of turns, in order, titled by its row; while the row is on Settled, its status after the last one. */
+export const ExtensionPage = Schema.Struct({
+  turns: Schema.Array(ExtensionTurn).check(Schema.isMinLength(1)),
+  reply: Schema.optional(ExtensionReplyBox),
+});
+export type ExtensionPage = typeof ExtensionPage.Type;
+
 /** A row on one of the thread shelves, drawn as a thread's card is. */
 export const ExtensionShelfRow = Schema.Struct({
   key: NonEmpty,
   shelf: ExtensionShelf,
   title: Schema.String,
-  /** A thread (its project's icon, its title), or a named component. */
-  poster: Schema.Union([Schema.Struct({ thread: NonEmpty }), ExtensionNamed]),
+  /**
+   * The row's own icon, on its card in place of its poster's and on its page's tab. A status with
+   * the same icon is drawn on the card without it.
+   */
+  icon: Schema.optional(ExtensionIcon),
+  poster: ExtensionPoster,
   status: Schema.Struct({
     icon: ExtensionIcon,
     label: Schema.String,
     time: Schema.optional(ExtensionTime),
   }),
   actions: Schema.Array(ExtensionAction),
-  /** A click selects the poster, opens `file` among its tabs, and shows `reply`'s composer. */
+  /**
+   * A click selects the poster, then opens `page` among its tabs, or opens `file` there and shows
+   * `reply`'s composer. A publish refuses `page` beside either of the others.
+   */
   open: Schema.Struct({
+    page: Schema.optional(ExtensionPage),
     file: Schema.optional(NonEmpty),
     reply: Schema.optional(ExtensionReply),
   }),
@@ -135,7 +184,7 @@ export const EXTENSION_SLOTS = { "shelf-row": ExtensionShelfRow } as const;
 export type ExtensionSlot = keyof typeof EXTENSION_SLOTS;
 export type ExtensionSlotItem<Slot extends ExtensionSlot> = (typeof EXTENSION_SLOTS)[Slot]["Type"];
 
-/** What a handled composer's Send hands the extension; the last three null unless picked there. */
+/** What a handled composer's Send, or a reply box's, hands the extension; the last three null unless picked there, always from a reply box. */
 export const ExtensionComposed = Schema.Struct({
   text: Schema.String,
   context: Schema.optional(OrchestrationMessageContext),
@@ -169,12 +218,15 @@ export const ExtensionSendInput = Schema.Struct({
   extension: Schema.String,
   slot: Schema.String,
   key: Schema.String,
+  /** From a reply box, and only from one: the `file` of the last turn its page showed at the Send with none before it unread. */
+  last: Schema.optional(Schema.String),
   message: ExtensionComposed,
 });
 export type ExtensionSendInput = typeof ExtensionSendInput.Type;
 
-/** The thread a handled send landed in, on the same environment. */
-export const ExtensionSendResult = Schema.Struct({ thread: Schema.String });
+/** The thread a handled send landed in, on the same environment; none from a reply box, whose page stays. */
+export const ExtensionSendResult = Schema.Struct({ thread: Schema.optional(Schema.String) });
+export type ExtensionSendResult = typeof ExtensionSendResult.Type;
 
 /** Why an action or a send was refused: an unknown name, or the extension's own words. */
 export class ExtensionUiRefused extends Schema.TaggedError<ExtensionUiRefused>()(

@@ -30,12 +30,14 @@ import { BarTip } from "../threads/barEntries.tsx";
 import { draftPromoted, isShellTab, threadView } from "../threads/pane.tsx";
 import { starStore } from "../stars/model.ts";
 import { starComposerOptions } from "../stars/tab.tsx";
+import { TurnsInput } from "../turns/input.ts";
 import {
   isSwitchingThread,
   onDidSelectThread,
   selectedStar,
   selectionTarget,
 } from "../threads/selection.ts";
+import { followComposerHeight } from "./height.ts";
 import "./composer.css";
 
 const SHOW_COMPOSER = "pult-shell.showComposer";
@@ -120,9 +122,11 @@ export function selectedTarget(): ViewTarget | null {
       };
 }
 
-/** The composer the strip shows, and Cite cites into: a reply's under its row's file (`src/extensions/`), else the selection's (`selectedTarget`). */
-export function stripTarget(activeResource: string | undefined): ViewTarget | null {
-  return rowComposer(activeResource)?.target ?? selectedTarget();
+/** The composer Cite cites the active editor `active` into, and the strip shows under a file: a row's reply's (`rowComposer`, `src/extensions/`), else the selection's (`selectedTarget`). */
+export function stripTarget(active: Parameters<typeof rowComposer>[0]): ViewTarget | null {
+  const row = rowComposer(active)?.target;
+  // A page with no reply box shows no composer.
+  return row ?? (active instanceof TurnsInput ? null : selectedTarget());
 }
 
 /** The selected Star's composer as its tab has it (`starComposerOptions`), or upstream's for any other selection. */
@@ -136,9 +140,7 @@ const INITIAL_HEIGHT = 120;
 
 /**
  * The strip as a view of the workbench's grid, as tall as the composer it
- * holds: upstream's composer is an overlay pinned to the bottom of the
- * view's canvas, its turns hidden behind it here (`composer.css`), so the
- * strip takes the overlay's height, followed as the message grows.
+ * holds, its turns hidden behind it (`composer.css`, `height.ts`).
  */
 function stripView() {
   const element = document.createElement("div");
@@ -162,23 +164,11 @@ function stripView() {
     onDidChange: onDidChange.event,
     layout: () => {},
   };
-  const resize = (next: number) => {
-    if (next <= 0 || next === height) return;
+  followComposerHeight(content, (next) => {
+    if (next === height) return;
     height = next;
     onDidChange.fire(undefined);
-  };
-  // The overlay comes and goes with the view's routes, so the strip watches for it.
-  let observed: Element | null = null;
-  const sizes = new ResizeObserver(([entry]) =>
-    resize(Math.ceil(entry?.borderBoxSize[0]?.blockSize ?? 0)),
-  );
-  new MutationObserver(() => {
-    const overlay = content.querySelector("[data-chat-composer-overlay]");
-    if (overlay === observed) return;
-    if (observed !== null) sizes.unobserve(observed);
-    observed = overlay;
-    if (overlay !== null) sizes.observe(overlay);
-  }).observe(content, { childList: true, subtree: true });
+  });
   return { view, content };
 }
 
@@ -252,8 +242,8 @@ export async function startComposerStrip(): Promise<void> {
     const { open } = state;
     openKey.set(open);
     const active = editors.activeEditor;
-    // Under an extension row's file its reply's composer, a key of its own; else the selection's.
-    const reply = rowComposer(active?.resource?.toString());
+    // Under an extension row's file its reply's composer, a key of its own; else the selection's. A page has its own reply box.
+    const reply = active instanceof TurnsInput ? null : rowComposer(active);
     const target = reply?.target ?? selectedTarget();
     const key = reply?.key ?? JSON.stringify(target);
     hasComposerKey.set(target !== null);

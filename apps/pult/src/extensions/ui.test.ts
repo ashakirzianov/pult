@@ -78,6 +78,7 @@ function held() {
   const sent: unknown[] = [];
   let answer = () => {};
   let refuse = (_error: Error) => {};
+  let arrived = () => {};
   const wait = <A>(value: A) =>
     new Promise<A>((resolve, reject) => {
       answer = () => resolve(value);
@@ -90,10 +91,19 @@ function held() {
     },
     send: (environmentId, input) => {
       sent.push({ environmentId, ...input });
-      return wait({ thread: "t2" });
+      const waiting = wait({ thread: "t2" });
+      arrived();
+      return waiting;
     },
   };
-  return { transport, sent, answer: () => answer(), refuse: (error: Error) => refuse(error) };
+  return {
+    transport,
+    sent,
+    answer: () => answer(),
+    refuse: (error: Error) => refuse(error),
+    /** The next send reaching the transport. */
+    nextSend: () => new Promise<void>((resolve) => (arrived = resolve)),
+  };
 }
 
 const message = {
@@ -123,6 +133,17 @@ NodeTest.describe("ExtensionItems", () => {
       model.apply("env", { extension: "a", slot: "shelf-row", items: [] });
       model.forget("other");
       NodeAssert.deepEqual(keys(model), ["env/b/z"]);
+      // A row is gone once its own extension answered without it, told though no row changed.
+      NodeAssert.equal(model.answeredOn("other"), false);
+      let told = 0;
+      model.subscribe(() => told++);
+      model.apply("other", { extension: "b", slot: "shelf-row", items: [] });
+      NodeAssert.deepEqual(
+        [model.answeredOn("other"), model.answeredOn("other", "a"), told],
+        [true, false, 1],
+      );
+      model.apply("other", { extension: "a", slot: "shelf-row", items: [] });
+      NodeAssert.deepEqual([model.answeredOn("other", "a"), told], [true, 2]);
     },
   );
 
@@ -264,6 +285,104 @@ NodeTest.describe("ExtensionItems", () => {
       call.answer();
       NodeAssert.deepEqual(await sent, { thread: "t2" });
       NodeAssert.equal(model.row("env", "a", "x")?.row.shelf, "working");
+    },
+  );
+
+  NodeTest.test(
+    "draws a reply box's send out of Settled, naming the last turn shown, until a publish adds its turn, even one that leaves the row where it was",
+    async () => {
+      const { model, warnings } = items();
+      const turn = (file: string) => ({
+        file,
+        author: { user: true },
+        at: "2026-11-28T11:00:00.000Z",
+      });
+      const paged = (shelf: string, ...files: ReadonlyArray<string>) => ({
+        extension: "a",
+        slot: "shelf-row",
+        items: [
+          row("x", shelf, {
+            open: {
+              page: {
+                turns: files.map(turn),
+                reply: {
+                  project: "p1",
+                  chips: [],
+                  then: { shelf: "working", status: { icon: "comment", label: "Replied" } },
+                },
+              },
+            },
+          }),
+        ],
+      });
+      const shelf = () => model.row("env", "a", "x")?.row.shelf;
+      const name = { environmentId: "env", extension: "a", key: "x" };
+      const call = held();
+      model.apply("env", paged("settled", "/1.md"));
+      const sending = model.send(call.transport, name, message, "/1.md");
+      NodeAssert.equal((call.sent[0] as { last?: string }).last, "/1.md");
+      NodeAssert.equal(shelf(), "working");
+      model.apply("env", paged("working", "/1.md", "/2.md"));
+      call.answer();
+      await sending;
+      NodeAssert.equal(shelf(), "working");
+      // One that crossed a newer turn: the handler leaves the row in Inbox, its turn added before the answer or after it.
+      for (const answeredFirst of [false, true]) {
+        model.apply("env", paged("inbox", "/1.md"));
+        const crossed = model.send(call.transport, name, message, "/0.md");
+        NodeAssert.equal(shelf(), "working");
+        if (answeredFirst) {
+          call.answer();
+          await crossed;
+        }
+        model.apply("env", paged("inbox", "/1.md", "/2.md"));
+        NodeAssert.equal(shelf(), "inbox");
+        call.answer();
+        await crossed;
+        NodeAssert.equal(shelf(), "inbox");
+      }
+      NodeAssert.deepEqual(warnings, []);
+    },
+  );
+
+  NodeTest.test(
+    "sends one reply of a row at a time, from before its message is made, and again once it is answered, refused or not made",
+    async () => {
+      const { model } = items();
+      model.apply("env", { extension: "a", slot: "shelf-row", items: [row("x"), row("y")] });
+      const name = { environmentId: "env", extension: "a", key: "x" };
+      const call = held();
+      let made = 0;
+      let make = () => {};
+      const slow = () => new Promise<typeof message>((resolve) => (make = () => resolve(message)));
+      let told = 0;
+      model.subscribe(() => told++);
+      const first = model.reply(call.transport, name, "/1.md", slow);
+      NodeAssert.deepEqual([model.replying(name), told], [true, 1]);
+      // Another view of the same row's draft: refused before its message is made. Another row's is sent.
+      await NodeAssert.rejects(
+        model.reply(call.transport, name, "/1.md", () => Promise.resolve((made++, message))),
+        /already on its way/,
+      );
+      NodeAssert.deepEqual([made, model.replying({ ...name, key: "y" })], [0, false]);
+      const firstSent = call.nextSend();
+      make();
+      await firstSent;
+      call.answer();
+      await first;
+      NodeAssert.equal(model.replying(name), false);
+      const secondSent = call.nextSend();
+      const refused = model.reply(call.transport, name, "/1.md", () => Promise.resolve(message));
+      await secondSent;
+      call.refuse(new Error("not here"));
+      await NodeAssert.rejects(refused, /not here/);
+      NodeAssert.equal(model.replying(name), false);
+      await NodeAssert.rejects(
+        model.reply(call.transport, name, "/1.md", () => Promise.reject(new Error("no upload"))),
+        /no upload/,
+      );
+      NodeAssert.equal(model.replying(name), false);
+      NodeAssert.equal(call.sent.length, 2);
     },
   );
 

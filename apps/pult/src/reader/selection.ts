@@ -15,12 +15,19 @@ export interface SourceText {
   readonly line: number;
   readonly source: string;
   readonly literal: boolean;
+  /** On a page of several documents, the index of the one it came from. */
+  readonly document?: number;
 }
 
-/** The selected text, and the one-based, inclusive source lines of the text nodes it touches; none when no text of the source is selected. */
+/**
+ * The selected text, and the one-based, inclusive source lines of the text nodes it touches; none
+ * when no text of the source is selected, or text of several documents. On a page of several, the
+ * index of the document the lines are of.
+ */
 export interface Passage {
   readonly text: string;
   readonly lines: { readonly start: number; readonly end: number } | undefined;
+  readonly document?: number;
 }
 
 const LINE_BREAK = /\r\n?|\n/g;
@@ -56,6 +63,7 @@ export function selectedPassage(
   if (text.trim() === "") return undefined;
   let start = Infinity;
   let end = -Infinity;
+  const documents = new Set<number>();
   for (let index = 0; index < selection.rangeCount; index++) {
     const range = selection.getRangeAt(index);
     const walker = doc.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
@@ -73,9 +81,12 @@ export function selectedPassage(
         ? linesOf(textNode.data, origin.line, from, to)
         : linesOf(origin.source, origin.line, 0, origin.source.length);
       if (lines === undefined) continue;
+      if (origin.document !== undefined) documents.add(origin.document);
       start = Math.min(start, lines.start);
       end = Math.max(end, lines.end);
     }
   }
-  return { text, lines: start === Infinity ? undefined : { start, end } };
+  if (start === Infinity || documents.size > 1) return { text, lines: undefined };
+  const [document] = documents;
+  return { text, lines: { start, end }, ...(document === undefined ? {} : { document }) };
 }

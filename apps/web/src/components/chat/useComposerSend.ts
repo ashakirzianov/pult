@@ -455,6 +455,8 @@ export function useComposerSend(input: ComposerSendInput) {
     e?.preventDefault();
     // Pult: a tagged draft sent in the background would lose the promotion its mount follows.
     const submissionIntent = creationTags === null ? requestedIntent : "foreground";
+    // Pult: the app reads what it knows at the Send, before any wait below (`ShellComposerOptions.send`).
+    const handOver = shellSend === null ? null : shellSend();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -1451,32 +1453,36 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
     // Pult: a composer the app handles hands its message over once its attachments are uploaded, and draws none itself (`ShellComposerOptions.send`).
-    if (shellSend !== null) {
+    if (handOver !== null) {
       if (multipleModelSelections !== null)
         throw new Error("todo: a handled composer's send to several models at once.");
       if (isCurrentRouteThread())
         beginLocalDispatch({ preparingWorktree: false, submissionIntent: "foreground" });
       const draftAtSend = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       try {
-        const attachments = await prepareTurnAttachments({
-          environmentId,
-          attachments: composerAttachmentsSnapshot,
-          usesAttachmentUploads: turnUsesAttachmentUploads,
-          draftTarget: composerDraftTarget,
-        });
-        await shellSend({
-          // No header: the handler writes where the message lands.
-          ...withMessageContext({
-            text: messageTextForSend,
-            context: buildComposerMessageContext(
-              boundAttachmentIds(attachments, composerAttachmentsSnapshot),
-            ),
-          }),
-          attachments,
-          // The handler's choice stands unless the user picked here.
-          model: hasExplicitComposerModelSelection(draftAtSend) ? ctxSelectedModelSelection : null,
-          runtimeMode: null,
-          interactionMode: null,
+        await handOver(async () => {
+          const attachments = await prepareTurnAttachments({
+            environmentId,
+            attachments: composerAttachmentsSnapshot,
+            usesAttachmentUploads: turnUsesAttachmentUploads,
+            draftTarget: composerDraftTarget,
+          });
+          return {
+            // No header: the handler writes where the message lands.
+            ...withMessageContext({
+              text: messageTextForSend,
+              context: buildComposerMessageContext(
+                boundAttachmentIds(attachments, composerAttachmentsSnapshot),
+              ),
+            }),
+            attachments,
+            // The handler's choice stands unless the user picked here.
+            model: hasExplicitComposerModelSelection(draftAtSend)
+              ? ctxSelectedModelSelection
+              : null,
+            runtimeMode: null,
+            interactionMode: null,
+          };
         });
         clearComposerDraftContent(composerDraftTarget);
         if (currentRouteThreadKeyRef.current === routeThreadKey) {

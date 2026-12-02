@@ -262,6 +262,8 @@ async function typesetMath(doc: DefaultTreeAdapterTypes.Document): Promise<strin
 const THEME = [
   "--vscode-editor-background",
   "--vscode-editor-foreground",
+  "--vscode-foreground",
+  "--vscode-descriptionForeground",
   "--vscode-scrollbarSlider-background",
   "--vscode-scrollbarSlider-hoverBackground",
   "--vscode-scrollbarSlider-activeBackground",
@@ -300,6 +302,29 @@ body.pult-thread-view { display: block; width: auto; height: auto; box-sizing: b
 ::-webkit-scrollbar-thumb:hover { background: var(--vscode-scrollbarSlider-hoverBackground); }
 ::-webkit-scrollbar-thumb:active { background: var(--vscode-scrollbarSlider-activeBackground); }
 body:not([data-pult-scrolling])::-webkit-scrollbar-thumb { background: transparent; }
+`;
+
+/**
+ * What a page of turns (`turnsTree`) adds: as tall as its turns, for the pane to fit, each turn's
+ * text at the inset of the reply box's under it (`px-1`, as the reader's), and its author's line
+ * (`src/turns/pane.ts`). Each rule starts at the attribute the shell alone puts on a turn, so a
+ * turn's raw HTML takes none of them, and a turn's text is drawn and clipped in its own box, so it
+ * covers nothing of another's.
+ */
+const TURNS_STYLE = `
+body.pult-thread-view.pult-turns { min-height: 0; padding-block: 1rem 0; }
+[data-pult-turn] { padding-bottom: 1.25rem; }
+[data-pult-turn] + [data-pult-turn] { padding-top: 1.25rem; background: linear-gradient(var(--border), var(--border)) top / calc(100% - 0.5rem) 1px no-repeat; }
+[data-pult-turn] > .chat-markdown { contain: layout paint; overflow-clip-margin: 4px; }
+[data-pult-turn] > .pult-turn-line { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 0.75rem; font-size: 11px; color: var(--vscode-descriptionForeground); font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; }
+[data-pult-turn] > .pult-turn-line[hidden] { display: none; }
+[data-pult-turn] > .pult-turn-line > img { flex: none; width: 14px; height: 14px; }
+[data-pult-turn] > .pult-turn-line > i { flex: none; width: 14px; font: normal 14px/1 codicon; text-align: center; }
+[data-pult-turn] > .pult-turn-line > .pult-turn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--vscode-foreground); }
+[data-pult-turn] > .pult-turn-line > button.pult-turn-name { cursor: pointer; }
+[data-pult-turn] > .pult-turn-line > button.pult-turn-name:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 2px; }
+[data-pult-turn] > .pult-turn-status { height: auto; margin-top: 1.25rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+[data-pult-turn] > .pult-turn-failed { margin: 0; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
 `;
 
 /** Each page stylesheet's text, read once: `""` for one that styles no chat Markdown. */
@@ -374,6 +399,68 @@ function boxBlocks(node: Root | Element, wrapCode: boolean): void {
  * chat's line wrap for code.
  */
 export async function markdownTree(source: string, themed: globalThis.Element, wrapCode: boolean) {
+  const { content, origin } = await rendered(source, themed, wrapCode);
+  // An assistant row's own box in the timeline (`TimelineAssistantRows.tsx`).
+  const box = div(["min-w-0", "px-1", "py-0.5"], content);
+  return { tree: await pageTree([box], [], "", themed), origin };
+}
+
+/**
+ * A page of several Markdown documents, drawn as `markdownTree` draws one, each in an element of
+ * its own: the element, whose text came from that document's source by its `origin`.
+ */
+export async function turnsTree(
+  sources: ReadonlyArray<string>,
+  themed: globalThis.Element,
+  wrapCode: boolean,
+) {
+  const turns = await Promise.all(sources.map((source) => rendered(source, themed, wrapCode)));
+  const boxes = turns.map(({ content }) => div(["min-w-0", "px-1"], content));
+  const tree = await pageTree(boxes, ["pult-turns"], TURNS_STYLE, themed);
+  const lane = [1, 0].reduce<DefaultTreeAdapterTypes.Element>(
+    (node, index) => node.childNodes[index] as DefaultTreeAdapterTypes.Element,
+    tree.childNodes[0] as DefaultTreeAdapterTypes.Element,
+  );
+  return {
+    tree,
+    turns: turns.map(({ origin }, index) => ({ element: lane.childNodes[index]!, origin })),
+  };
+}
+
+const div = (className: string[], children: ElementContent[]): Element => ({
+  type: "element",
+  tagName: "div",
+  properties: { className },
+  children,
+});
+
+/** The shell's light or dark; the frame's own element is `color-scheme: normal`, for a page's sake. */
+const schemeOf = (themed: globalThis.Element) =>
+  getComputedStyle(themed.ownerDocument.documentElement).colorScheme;
+
+/** A document's frontmatter block and prose, and where its text came from. */
+async function rendered(source: string, themed: globalThis.Element, wrapCode: boolean) {
+  const { markdown, block, end } = markdownFrontmatter(source);
+  const body = processor.runSync(processor.parse(markdown), markdown);
+  await colourCode(body, schemeOf(themed).includes("dark") ? "dark" : "light");
+  boxBlocks(body, wrapCode);
+  const prose = div(
+    `${CHAT_MARKDOWN_CLASS} ${CHAT_MARKDOWN_PROSE_CLASS}`.split(" "),
+    body.children as ElementContent[],
+  );
+  return {
+    content: [...(block === undefined ? [] : [block]), prose],
+    origin: markdownOrigins(source, end ?? 0),
+  };
+}
+
+/** The frame's document around `boxes`, in the thread view's look. */
+async function pageTree(
+  boxes: ElementContent[],
+  bodyClasses: ReadonlyArray<string>,
+  ownStyle: string,
+  themed: globalThis.Element,
+) {
   const computed = getComputedStyle(themed);
   const theme = THEME.map((name) => [name, computed.getPropertyValue(name).trim()] as const)
     .filter(([, value]) => value !== "")
@@ -381,8 +468,7 @@ export async function markdownTree(source: string, themed: globalThis.Element, w
     .join(" ");
   const page = themed.ownerDocument;
   const pageRoot = page.documentElement;
-  // The frame's own element is `color-scheme: normal`, for a page's sake; the shell's root follows the workbench theme.
-  const { colorScheme: scheme, fontSize } = getComputedStyle(pageRoot);
+  const { fontSize } = getComputedStyle(pageRoot);
   const style = (text: string): Element => ({
     type: "element",
     tagName: "style",
@@ -397,14 +483,10 @@ export async function markdownTree(source: string, themed: globalThis.Element, w
       style(viewStyles(page)),
       // The thread view inherits its sans font from the workbench, as the frame's element does.
       style(
-        `:root { ${theme} color-scheme: ${scheme}; font-size: ${fontSize}; font-family: ${computed.fontFamily}; }${STYLE}`,
+        `:root { ${theme} color-scheme: ${schemeOf(themed)}; font-size: ${fontSize}; font-family: ${computed.fontFamily}; }${STYLE}${ownStyle}`,
       ),
     ],
   };
-  const { markdown, block, end } = markdownFrontmatter(source);
-  const body = processor.runSync(processor.parse(markdown), markdown);
-  await colourCode(body, scheme.includes("dark") ? "dark" : "light");
-  boxBlocks(body, wrapCode);
   const themeId = pageRoot.getAttribute("data-theme-id");
   const html: Element = {
     type: "element",
@@ -421,33 +503,8 @@ export async function markdownTree(source: string, themed: globalThis.Element, w
         type: "element",
         tagName: "body",
         // The thread view's root, and the side gutters its timeline and composer share.
-        properties: { className: ["pult-thread-view", "chat-composer-lane"] },
-        children: [
-          {
-            type: "element",
-            tagName: "div",
-            properties: { className: ["chat-content-lane"] },
-            children: [
-              {
-                // An assistant row's own box in the timeline (`TimelineAssistantRows.tsx`).
-                type: "element",
-                tagName: "div",
-                properties: { className: ["min-w-0", "px-1", "py-0.5"] },
-                children: [
-                  ...(block === undefined ? [] : [block]),
-                  {
-                    type: "element",
-                    tagName: "div",
-                    properties: {
-                      className: `${CHAT_MARKDOWN_CLASS} ${CHAT_MARKDOWN_PROSE_CLASS}`.split(" "),
-                    },
-                    children: body.children as ElementContent[],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
+        properties: { className: ["pult-thread-view", "chat-composer-lane", ...bodyClasses] },
+        children: [div(["chat-content-lane"], boxes)],
       },
     ],
   };
@@ -460,7 +517,7 @@ export async function markdownTree(source: string, themed: globalThis.Element, w
     defaultTreeAdapter.insertText(sheet, math);
     defaultTreeAdapter.appendChild(parsedHead!, sheet);
   }
-  return { tree: doc, origin: markdownOrigins(source, end ?? 0) };
+  return doc;
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   type OrchestrationV2ProviderThread,
   type ProviderUploadFeedbackInput,
   type ThreadIssueLink,
+  type ExtensionComposed,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
@@ -76,7 +77,7 @@ const PNG = Uint8Array.from(
 );
 
 /** Accepts every attachment upload without sending its bytes, until disposed. */
-function acceptAttachmentUploads(): Disposable {
+function acceptAttachmentUploads(until: Promise<void> = Promise.resolve()): Disposable {
   const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
     Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
   );
@@ -88,7 +89,7 @@ function acceptAttachmentUploads(): Disposable {
   const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
     this: XMLHttpRequest,
   ) {
-    queueMicrotask(() => this.dispatchEvent(new ProgressEvent("load")));
+    void until.then(() => this.dispatchEvent(new ProgressEvent("load")));
   });
   return {
     [Symbol.dispose]: () => {
@@ -552,6 +553,7 @@ async function renderShellDraft(
   reply: ShellReply | null,
   send: ShellComposerOptions["send"] = null,
   managedPolicy?: ServerConfig["managedPolicy"],
+  replyBox: ShellComposerOptions["replyBox"] = null,
 ) {
   const environment = installFakeEnvironment([], managedPolicy ? { managedPolicy } : {});
   __setClientSettingsForTests({
@@ -589,6 +591,7 @@ async function renderShellDraft(
         creationHeader: { get: () => CHANNEL_HEADER, subscribe: () => () => {} },
         reply,
         send,
+        replyBox,
       }}
     >
       <AppRoot router={router} />
@@ -694,10 +697,10 @@ it("a reply's composer names where it goes and offers the suggested replies, a c
 });
 
 it("a handled composer offers no access to pick, and its send hands the app its text and uploaded attachment, keeping its content until the answer, a refusal its error", async () => {
-  const sends: Array<Parameters<NonNullable<ShellComposerOptions["send"]>>[0]> = [];
+  const sends: Array<ExtensionComposed> = [];
   let answer: (outcome: Error | null) => void = () => {};
-  const send = vi.fn((message: (typeof sends)[number]) => {
-    sends.push(message);
+  const send = vi.fn(() => async (message: () => Promise<ExtensionComposed>) => {
+    sends.push(await message());
     return new Promise<unknown>((resolve, reject) => {
       answer = (outcome) => (outcome === null ? resolve({ thread: "t1" }) : reject(outcome));
     });
@@ -724,6 +727,10 @@ it("a handled composer offers no access to pick, and its send hands the app its 
   await userEvent.keyboard("{Escape}");
   expect(page.getByText("Acme limits threads to", { exact: false }).query()).toBeNull();
   await userEvent.click(editor);
+  // Unlike a reply box's, its menus open.
+  await userEvent.keyboard("/");
+  await expect.element(page.getByText("/model", { exact: true })).toBeVisible();
+  await userEvent.keyboard("{Backspace}");
   await insertText("Ship it");
   const clipboardData = new DataTransfer();
   clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
@@ -759,6 +766,124 @@ it("a handled composer offers no access to pick, and its send hands the app its 
   expect(page.getByRole("img", { name: "shot.png" }).query()).toBeNull();
   // It became no thread.
   expect(launches).toHaveLength(0);
+});
+
+it("a reply box offers the suggested replies, no model control and no destination line, and opens no menu: what is typed is sent as typed", async () => {
+  const suggestions = ["Yes"];
+  const sends: string[] = [];
+  let refusal: Error | null = null;
+  // Called at the Send, before its attachments are uploaded and its message made.
+  const send = vi.fn(() => async (message: () => Promise<ExtensionComposed>) => {
+    setLocked(true);
+    const { text } = await message().finally(() => setLocked(false));
+    if (refusal !== null) throw refusal;
+    sends.push(text);
+  });
+  let locked = false;
+  const listeners = new Set<() => void>();
+  const setLocked = (next: boolean) => {
+    locked = next;
+    for (const listener of listeners) listener();
+  };
+  await using draft = await renderShellDraft(
+    { destination: null, suggestions: { get: () => suggestions, subscribe: () => () => {} } },
+    send,
+    undefined,
+    {
+      locked: {
+        get: () => locked,
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    },
+  );
+  await expect.element(page.getByRole("button", { name: "Yes" })).toBeVisible();
+  expect(document.querySelector('[data-composer-reply-destination="true"]')).toBeNull();
+  expect(document.querySelector("[data-composer-shortcut]")).toBeNull();
+  // Enter is the menu's while one is open, so each send also shows that none takes the keys.
+  for (const text of ["/", "/clear", "@", "$", "#1"]) {
+    await userEvent.click(draft.editor);
+    await userEvent.keyboard(text.replace("$", "{$}"));
+    await expect.element(draft.editor).toHaveTextContent(text);
+    expect(document.querySelector("[data-composer-command-menu], [role='listbox']")).toBeNull();
+    expect(page.getByText("Searching workspace", { exact: false }).query()).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(sends.at(-1)).toBe(text));
+    await vi.waitFor(() => expect(draft.editor.element().textContent).toBe(""));
+  }
+  // A refusal's words are in the box, whose view hides the thread's banner, and the text stays.
+  refusal = new Error("The ask is gone.");
+  await userEvent.click(draft.editor);
+  await insertText("Keep me");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector('form [data-chat-composer-validation="prompt-length"]')?.textContent,
+    ).toBe("The ask is gone."),
+  );
+  await expect.element(draft.editor).toHaveTextContent("Keep me");
+  // While a reply of its draft is on its way, from any view, nothing can be added that the answer would clear.
+  const form = document.querySelector<HTMLElement>('[data-chat-composer-form="true"]')!;
+  await userEvent.click(draft.editor);
+  await act(() => setLocked(true));
+  expect(form.inert).toBe(true);
+  // The locked box lets go of the keyboard, and what is typed then would go into it ("type to focus").
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+  await userEvent.keyboard("lost");
+  // A file dropped then reaches the composer through the canvas around the inert form; its upload
+  // is answered, so none is left waiting for the tests after this one.
+  using _uploads = acceptAttachmentUploads();
+  const drop = (name: string) => {
+    const files = new DataTransfer();
+    files.items.add(new File([PNG], name, { type: "image/png" }));
+    const canvas = document.querySelector('[data-chat-workspace-drop-target="true"]')!;
+    for (const type of ["dragenter", "dragover", "drop"])
+      canvas.dispatchEvent(
+        new DragEvent(type, { dataTransfer: files, bubbles: true, cancelable: true }),
+      );
+  };
+  drop("dropped.png");
+  await act(() => setLocked(false));
+  expect(form.inert).toBe(false);
+  expect(draft.editor.element().textContent).toBe("Keep me");
+  // Unlocked, a drop is taken: once it shows, the one dropped while locked would have too.
+  drop("after.png");
+  // Its name goes on with its size.
+  const attached = (name: string) =>
+    page.getByRole("button", {
+      name: new RegExp(`^Image attachment, ${name.replace(".", "\\.")},`),
+    });
+  await expect.element(attached("after.png")).toBeVisible();
+  expect(attached("dropped.png").query()).toBeNull();
+  expect(draft.launches).toHaveLength(0);
+});
+
+it("a handled send reads the app's state at the Send, before its attachments are uploaded", async () => {
+  const order: string[] = [];
+  const send = vi.fn(() => {
+    order.push("sent");
+    return async (message: () => Promise<ExtensionComposed>) => {
+      await message();
+      order.push("uploaded");
+    };
+  });
+  await using draft = await renderShellDraft(null, send);
+  let accept = () => {};
+  using _uploads = acceptAttachmentUploads(new Promise<void>((resolve) => (accept = resolve)));
+  await userEvent.click(draft.editor);
+  await insertText("Ship it");
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  draft.editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(order).toEqual(["sent"]));
+  accept();
+  await vi.waitFor(() => expect(order).toEqual(["sent", "uploaded"]));
 });
 
 // Pult: the app around the view draws a message's header (`ShellMessagePresentation`).

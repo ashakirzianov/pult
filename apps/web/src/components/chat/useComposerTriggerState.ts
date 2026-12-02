@@ -5,8 +5,14 @@ import type { ComposerTrigger } from "../../composer-logic";
 const isSameTrigger = (a: ComposerTrigger | null, b: ComposerTrigger | null) =>
   a !== null && b !== null && a.kind === b.kind && a.rangeStart === b.rangeStart;
 
-/** Edits open suggestions unless Escape dismissed the trigger; caret moves only close, resets can open. */
-export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | null) {
+/**
+ * Edits open suggestions unless Escape dismissed the trigger; caret moves only close, resets can open.
+ * Pult: with `opens` false (an ask's reply box, `ShellComposerOptions.replyBox`) none ever opens.
+ */
+export function useComposerTriggerState(
+  initialTrigger: () => ComposerTrigger | null,
+  opens = true,
+) {
   const [trigger, setActiveTrigger] = useState(initialTrigger);
   // Key handlers read this before React commits the state.
   const activeTriggerRef = useRef(trigger);
@@ -19,7 +25,7 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
 
   /** The trigger at the caret when its menu is the open one, otherwise null. */
   const resolveTrigger = (candidate: ComposerTrigger | null) =>
-    isSameTrigger(activeTriggerRef.current, candidate) ? candidate : null;
+    opens && isSameTrigger(activeTriggerRef.current, candidate) ? candidate : null;
 
   /** After a text edit, with the trigger at the caret. */
   const setTrigger = (candidate: ComposerTrigger | null) => {
@@ -49,5 +55,12 @@ export function useComposerTriggerState(initialTrigger: () => ComposerTrigger | 
     activate(candidate);
   };
 
-  return { trigger, setTrigger, followCaret, resolveTrigger, dismissTrigger, resetTrigger };
+  return {
+    trigger: opens ? trigger : null,
+    setTrigger,
+    followCaret,
+    resolveTrigger,
+    dismissTrigger,
+    resetTrigger,
+  };
 }

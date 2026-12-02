@@ -1,0 +1,42 @@
+/* A row's page of turns (`pane.ts`): the frame as tall as its turns, the
+   reply box right under them, and once they do not fit, the frame scrolling
+   over the box. */
+.pult-turns,
+.pult-turns-content {
+  height: 100%;
+}
+
+.pult-turns-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.pult-turns-content[hidden],
+.pult-turns-notice[hidden] {
+  display: none;
+}
+
+.pult-turns .pult-reader-frame {
+  flex: 0 1 0;
+  background: var(--vscode-editor-background);
+}
+
+.pult-turns-box {
+  position: relative;
+  flex: none;
+}
+
+.pult-turns-narrow .pult-turns-box .chat-composer-lane {
+  padding-inline: 0.75rem;
+}
+
+.pult-turns-box-view {
+  height: 100%;
+}
+
+.pult-turns-notice {
+  padding: 24px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+}

@@ -7,6 +7,7 @@
 import {
   EXTENSION_SLOTS,
   type ExtensionComposed,
+  type ExtensionSendResult,
   type ExtensionShelfRow,
   type ExtensionSlot,
   type ExtensionThen,
@@ -51,9 +52,10 @@ export interface Transport {
       readonly extension: string;
       readonly slot: ExtensionSlot;
       readonly key: string;
+      readonly last?: string;
       readonly message: ExtensionComposed;
     },
-  ) => Promise<{ readonly thread: string }>;
+  ) => Promise<ExtensionSendResult>;
 }
 
 const decoders: {
@@ -68,13 +70,14 @@ const listKey = (environmentId: string, extension: string, slot: string) =>
   JSON.stringify([environmentId, extension, slot]);
 
 /** A row by its environment, extension and key. */
-type RowName = Pick<PageRow, "environmentId" | "extension"> & { readonly key: string };
+export type RowName = Pick<PageRow, "environmentId" | "extension"> & { readonly key: string };
 
 /** A row's identity across the page: its environment, extension and key. */
-const rowId = (row: RowName) => JSON.stringify([row.environmentId, row.extension, row.key]);
+export const rowId = (row: RowName) => JSON.stringify([row.environmentId, row.extension, row.key]);
 
-/** What a publish of the row must change to end its drawing ahead. */
-const asClicked = (row: ExtensionShelfRow) => JSON.stringify([row.shelf, row.status, row.actions]);
+/** What a publish of the row must change to end its drawing ahead: a reply that leaves the row where it is adds a turn. */
+const asClicked = (row: ExtensionShelfRow) =>
+  JSON.stringify([row.shelf, row.status, row.actions, row.open.page?.turns]);
 
 /** A row drawn ahead: its `then`, its times filled, over the row as published at the click. */
 interface Ahead extends RowName {
@@ -92,9 +95,11 @@ export class ExtensionItems {
   private readonly pending = new Map<string, { readonly action: string }>();
   /** The rows drawn ahead, by `rowId`. */
   private readonly ahead = new Map<string, Ahead>();
+  /** The rows a reply of whose box is on its way, by `rowId`. */
+  private readonly replies = new Set<string>();
   private readonly listeners = new Set<() => void>();
-  /** The environments whose stream sent anything since they were last forgotten: their rows are this connect's. */
-  private readonly answered = new Set<string>();
+  /** The environments whose stream sent anything since they were last forgotten, each with the extensions it sent a list of: those rows are this connect's. */
+  private readonly answered = new Map<string, Set<string>>();
   private shown: ReadonlyArray<PageRow> = [];
 
   private readonly warn: (message: string) => void;
@@ -137,7 +142,11 @@ export class ExtensionItems {
 
   /** One extension's whole list for one slot, as the environment's stream sends it. */
   apply(environmentId: string, published: ExtensionUiPublished): void {
-    this.answered.add(environmentId);
+    const answered = this.answered.get(environmentId) ?? new Set<string>();
+    this.answered.set(environmentId, answered);
+    // Told even when it changes no row: one a page waited for is not there.
+    const first = !answered.has(published.extension);
+    answered.add(published.extension);
     const key = listKey(environmentId, published.extension, published.slot);
     if (!isSlot(published.slot)) {
       this.warnOnce(
@@ -172,7 +181,7 @@ export class ExtensionItems {
           `the extension "${published.extension}" declared what an action or a send does to its row "${drawn.key}" and did not publish it; the row is drawn as published`,
         );
     }
-    this.update();
+    this.update(first);
   }
 
   /** The environment's lists gone, as when it disconnects: its stream sends the whole set again. */
@@ -186,9 +195,10 @@ export class ExtensionItems {
     this.update();
   }
 
-  /** Whether the environment's rows are this connect's, which the notices take as their baseline (`src/stars/notify.ts`). */
-  answeredOn(environmentId: string): boolean {
-    return this.answered.has(environmentId);
+  /** Whether the environment's rows are this connect's, which the notices take as their baseline (`src/stars/notify.ts`); with `extension`, whether its own are, so a row it lacks is gone. */
+  answeredOn(environmentId: string, extension?: string): boolean {
+    const answered = this.answered.get(environmentId);
+    return extension === undefined ? answered !== undefined : answered?.has(extension) === true;
   }
 
   /** The environments' order changed. */
@@ -235,16 +245,19 @@ export class ExtensionItems {
   }
 
   /**
-   * A handled composer's Send on the row: drawn ahead by its reply's `then` where it declares one,
-   * the thread it landed in once answered; a refusal thrown, the row drawn as published.
+   * A Send on the row, a handled composer's or, with the `last` turn its page showed, its reply
+   * box's: drawn ahead by its reply's `then` where it declares one, answered as its extension
+   * answers; a refusal thrown, the row drawn as published.
    */
   async send(
     transport: Transport,
     name: RowName,
     message: ExtensionComposed,
-  ): Promise<{ readonly thread: string }> {
+    last?: string,
+  ): Promise<ExtensionSendResult> {
     const id = rowId(name);
-    const declared = this.published(name)?.row.open.reply?.then;
+    const open = this.published(name)?.row.open;
+    const declared = (last === undefined ? open?.reply : open?.page?.reply)?.then;
     const drawing = declared === undefined ? undefined : this.draw(name, declared, undefined);
     if (drawing !== undefined) this.update(true);
     try {
@@ -252,6 +265,7 @@ export class ExtensionItems {
         extension: name.extension,
         slot: "shelf-row",
         key: name.key,
+        ...(last === undefined ? {} : { last }),
         message,
       });
       if (drawing !== undefined && this.ahead.get(id) === drawing) drawing.answered = true;
@@ -263,6 +277,34 @@ export class ExtensionItems {
       }
       throw error;
     }
+  }
+
+  /**
+   * A Send of the row's reply box (`send`), `last` the last turn its page showed at it, and
+   * `message` what uploads its attachments and makes it: one at a time per row, from its start, so
+   * a second view of the row's draft neither sends it again nor changes what the answer clears.
+   */
+  async reply(
+    transport: Transport,
+    name: RowName,
+    last: string,
+    message: () => Promise<ExtensionComposed>,
+  ): Promise<ExtensionSendResult> {
+    const id = rowId(name);
+    if (this.replies.has(id)) throw new Error("This reply is already on its way.");
+    this.replies.add(id);
+    this.update(true);
+    try {
+      return await this.send(transport, name, await message(), last);
+    } finally {
+      this.replies.delete(id);
+      this.update(true);
+    }
+  }
+
+  /** Whether a reply of the row's box is on its way. */
+  replying(name: RowName): boolean {
+    return this.replies.has(rowId(name));
   }
 
   /** The row as its extension last published it, under any drawing ahead. */

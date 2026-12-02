@@ -1168,6 +1168,113 @@ NodeTest.describe("the reader's frame", () => {
       cleared: { all: [], current: [] },
     });
   });
+  NodeTest.it(
+    "shows a page of turns, each citing its own lines, reading its own images and ended with the shell's elements, a selection across two citing nothing",
+    async () => {
+      const shown = await page.evaluate(async () => {
+        const frame = window.reader.createReaderFrame();
+        document.body.append(frame.element);
+        const read: string[] = [];
+        const turn = (name: string, source: string) => ({
+          source,
+          readImage: (src: string) => {
+            read.push(`${name} ${src}`);
+            return Promise.resolve({ refused: `by ${name}` });
+          },
+          after: (doc: Document) => {
+            const line = doc.createElement("p");
+            line.textContent = `by ${name}`;
+            return [line];
+          },
+        });
+        const turns = [
+          turn("one", "First line[^1]\n\n![a](a.png)\n\n[^1]: Note one\n"),
+          // Raw HTML naming the shell's own attribute and classes, or styling the page, is its turn's alone.
+          turn(
+            "two",
+            'Second\n\nthird line[^1]\n\n<div data-pult-turn="0">raw</div>\n\n![a](a.png)\n\n<style>[role="article"] { display: none; }</style><svg><style>p { color: red; }</style></svg><div class="pult-turn-line" id="imitated">You</div><div id="covers" style="position: fixed; inset: 0">over</div><button id="opener" popovertarget="top" commandfor="top" command="show-modal">open</button><div id="top" popover>on top</div>\n\n[^1]: Note two\n',
+          ),
+        ];
+        const rendered = await frame.showTurns(turns, { wrapCode: false });
+        const doc = frame.element.contentDocument!;
+        const text = (value: string) => {
+          const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode())
+            if ((node as Text).data.includes(value)) return node as Text;
+          throw new Error(`no ${value}`);
+        };
+        const select = (from: string, to: string) => {
+          const range = doc.createRange();
+          range.setStart(text(from), 0);
+          range.setEnd(text(to), text(to).length);
+          doc.getSelection()!.removeAllRanges();
+          doc.getSelection()!.addRange(range);
+          return frame.selection();
+        };
+        const result = {
+          rendered,
+          first: select("First", "First"),
+          second: select("third", "third"),
+          raw: select("raw", "raw"),
+          across: select("First", "third")?.lines ?? "none",
+          line: select("by one", "by one")?.lines ?? "none",
+          turnOfRaw: frame.turnOf(text("raw").parentElement!),
+          lines: [...doc.querySelectorAll("p")]
+            .map((each) => each.textContent)
+            .filter((each) => each!.startsWith("by ")),
+          unshown: [...doc.querySelectorAll(".pult-reader-unshown-image")].map(
+            (each) => each.textContent,
+          ),
+          read: read.toSorted(),
+          styles: doc.body.querySelectorAll("style").length,
+          articles: [...doc.querySelectorAll('[role="article"]')].map((each) =>
+            each.checkVisibility(),
+          ),
+          imitated: getComputedStyle(doc.getElementById("imitated")!).display,
+          topLayer: ["opener", "top"].flatMap((id) => doc.getElementById(id)!.getAttributeNames()),
+          // What a turn positions is placed in its own text, not over the page.
+          coversFirst:
+            doc.getElementById("covers")!.getBoundingClientRect().top <
+            doc.querySelectorAll('[role="article"]')[0]!.getBoundingClientRect().bottom,
+          footnotes: [...doc.querySelectorAll<HTMLAnchorElement>("a[data-footnote-ref]")].map(
+            (link) => {
+              let went: Element | undefined;
+              const scroll = doc.defaultView!.Element.prototype.scrollIntoView;
+              doc.defaultView!.Element.prototype.scrollIntoView = function () {
+                went = this;
+              };
+              link.dispatchEvent(
+                new doc.defaultView!.MouseEvent("click", { bubbles: true, cancelable: true }),
+              );
+              doc.defaultView!.Element.prototype.scrollIntoView = scroll;
+              return went?.textContent?.match(/Note \w+/)?.[0];
+            },
+          ),
+        };
+        frame.element.remove();
+        return result;
+      });
+      NodeAssert.deepEqual(shown, {
+        rendered: true,
+        first: { text: "First line", lines: { start: 1, end: 1 }, document: 0 },
+        second: { text: "third line", lines: { start: 3, end: 3 }, document: 1 },
+        raw: { text: "raw", lines: { start: 5, end: 5 }, document: 1 },
+        across: "none",
+        line: "none",
+        turnOfRaw: 1,
+        lines: ["by one", "by two"],
+        unshown: ["a not shown · by one", "a not shown · by two"],
+        read: ["one a.png", "two a.png"],
+        styles: 0,
+        articles: [true, true],
+        imitated: "block",
+        topLayer: ["id", "id"],
+        coversFirst: false,
+        footnotes: ["Note one", "Note two"],
+      });
+    },
+  );
+
   NodeTest.it("opens at a source line, and tells the line at the top of the view", async () => {
     // Paragraph k on line 2k - 1, to line 79; lines 81 to 102 a fence of one text node, its code on 82 to 101.
     const source = [

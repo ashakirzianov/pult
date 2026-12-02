@@ -2,8 +2,9 @@
 // project's draft, per pane, on the shell's connection. A draft follows itself
 // into the thread it creates; a navigation to another thread or a new one
 // opens it in the shell. The view outlives its panes: one React root and one
-// router for the panes and one for the composer strip, moved into whichever
-// element mounts it and sent to that element's target, as upstream's app
+// router for the panes, and one for each composer that shows at once, the
+// strip's and a page's reply box's, two kept at rest, each moved into
+// whichever element mounts it and sent to that element's target, as upstream's app
 // goes from thread to thread in one ChatView.
 import {
   type AnyRouter,
@@ -171,6 +172,7 @@ function makeMount() {
       const creationHeader = next.kind === "draft" ? (options.creationHeader ?? null) : null;
       const reply = options.reply ?? null;
       const send = options.send ?? null;
+      const replyBox = options.replyBox ?? null;
       // The same object for the same additions: a new one renders every reader of them again.
       if (
         additions.header !== options.timelineHeader ||
@@ -180,12 +182,21 @@ function makeMount() {
         JSON.stringify(additions.composer.creationTags) !== JSON.stringify(creationTags) ||
         additions.composer.creationHeader !== creationHeader ||
         additions.composer.reply !== reply ||
-        additions.composer.send !== send
+        additions.composer.send !== send ||
+        additions.composer.replyBox !== replyBox
       )
         additions = {
           header: options.timelineHeader,
           draftModel: options.draftModel,
-          composer: { draftHero, placeholder, creationTags, creationHeader, reply, send },
+          composer: {
+            draftHero,
+            placeholder,
+            creationTags,
+            creationHeader,
+            reply,
+            send,
+            replyBox,
+          },
         };
       changed();
     },
@@ -533,6 +544,8 @@ export interface MountOptions {
   readonly reply?: ShellReply;
   /** Hands each of the mount's sends to the shell, its draft becoming no thread (a composer an extension handles, `src/extensions/`). */
   readonly send?: ShellComposerOptions["send"];
+  /** The composer is an ask's reply box (`ShellComposerOptions.replyBox`). */
+  readonly replyBox?: NonNullable<ShellComposerOptions["replyBox"]>;
   /** The header the message that creates a thread from the mount's draft carries, read as it is sent (a Star channel's first message, the line `[To your channel <slug>]`). */
   readonly creationHeader?: ShellValue<MessageHeader>;
   /** Told once the mount's draft has become a thread on the server, its send, whichever mount of the draft sent it. */
@@ -566,6 +579,7 @@ const NO_ADDITIONS: Additions = {
     creationHeader: null,
     reply: null,
     send: null,
+    replyBox: null,
   },
 };
 
@@ -819,8 +833,12 @@ function isSaveAsChord(event: KeyboardEvent): boolean {
   );
 }
 
-/** The views no element mounts, one per kind at most: the next mount of the kind takes it. */
-const atRest: { pane?: View; composer?: View } = {};
+/**
+ * The views no element mounts, which the next mounts of their kind take: one for the panes, and two
+ * composers, since a page's reply box shows with the composer strip's beside it (`src/turns/`).
+ */
+const atRest: { readonly pane: View[]; readonly composer: View[] } = { pane: [], composer: [] };
+const KEPT_AT_REST = { pane: 1, composer: 2 };
 
 /**
  * Mounts the view of its kind, the one at rest or a new one, above the
@@ -838,8 +856,7 @@ function mountView(
   options: MountOptions = {},
 ): MountedView {
   const kind = composerOnly ? "composer" : "pane";
-  const view = atRest[kind] ?? makeView(composerOnly);
-  delete atRest[kind];
+  const view = atRest[kind].pop() ?? makeView(composerOnly);
   element.classList.add("pult-thread-view");
   element.classList.toggle("pult-composer-only", composerOnly);
   element.addEventListener("keydown", yieldSaveAsChord, true);
@@ -882,7 +899,7 @@ function mountView(
       clearTimeout(idle);
       hideScrollbar();
       view.leave();
-      if (atRest[kind] === undefined) atRest[kind] = view;
+      if (atRest[kind].length < KEPT_AT_REST[kind]) atRest[kind].push(view);
       else view.discard();
     },
   };

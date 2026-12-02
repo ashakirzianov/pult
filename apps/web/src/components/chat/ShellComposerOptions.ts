@@ -1,7 +1,6 @@
-// Pult's hook point, not upstream's: how the app around the view presents one
-// mount's composer, and what its sends carry, which upstream's app never sets.
-// Pult sets it on a Star's tab and its composer strip (`apps/pult/src/stars/tab.tsx`),
-// and on a Star channel's draft (`apps/pult/view/ThreadView.tsx`).
+// Pult's hook point, not upstream's: how the app around the view presents one mount's composer, and
+// what its sends carry. Pult sets it on a Star's tab and channels' drafts, its composer strip and the
+// replies to extensions' rows (`apps/pult/src/stars/tab.tsx`, `view/ThreadView.tsx`, `src/extensions/index.ts`).
 import type { ExtensionComposed, MessageHeader } from "@t3tools/contracts";
 import { createContext, use, useSyncExternalStore } from "react";
 
@@ -23,17 +22,23 @@ export interface ShellComposerOptions {
   /** The reply this composer writes (an answer to an ask): where it goes and the replies suggested; null for a plain message. */
   readonly reply: ShellReply | null;
   /**
-   * Hands each send to the app, which answers with the thread it landed in (a composer an
-   * extension handles, `extensions.send`): the attachments uploaded, no message drawn, the
-   * composer locked and its content kept until the answer, cleared on it, a refusal its error.
-   * Its draft becomes no thread and its sends carry no access, so it shows no environment, branch or access picker. Null for upstream's send.
+   * Hands each send to the app (an extension's handled composer or reply box): called at each Send before any wait, holding nothing,
+   * since an early return may follow; its answer is called at most once with what uploads the attachments and makes the message. No
+   * message is drawn, the content stays until the answer, the draft becomes no thread, and no environment, branch or access shows.
    */
-  readonly send: ((message: ExtensionComposed) => Promise<unknown>) | null;
+  readonly send: (() => (message: () => Promise<ExtensionComposed>) => Promise<unknown>) | null;
+  /**
+   * An ask's reply box, whose `send` picks the model and takes text, citations and attachments: no
+   * model control, nor the settings beside it, no menu opens on a typed `@`, `/`, `$` or `#`, which
+   * stay text, and it shows its send's error itself. `locked` while a reply of its draft is on its
+   * way, from this view or another, since the answer clears the draft. Null for any other composer.
+   */
+  readonly replyBox: { readonly locked: ShellValue<boolean> } | null;
 }
 
 export interface ShellReply {
-  /** Where the reply arrives, named on a line above the message input (`ComposerReplySuggestions`) all the while it is written. */
-  readonly destination: ShellValue<ShellReplyDestination>;
+  /** Where the reply arrives, named on a line above the message input (`ComposerReplySuggestions`) all the while it is written; null for no line (a reply box under what it answers). */
+  readonly destination: ShellValue<ShellReplyDestination> | null;
   /** The replies its poster suggests, offered above the message input (`ComposerReplySuggestions`). */
   readonly suggestions: ShellValue<ReadonlyArray<string>>;
 }
@@ -55,6 +60,7 @@ export const ShellComposerOptions = createContext<ShellComposerOptions>({
   creationHeader: null,
   reply: null,
   send: null,
+  replyBox: null,
 });
 
 const NO_PLACEHOLDER: ShellValue<string | null> = { get: () => null, subscribe: () => () => {} };
@@ -79,6 +85,14 @@ const NO_DESTINATION: ShellValue<ShellReplyDestination | null> = {
 /** Where this composer's reply arrives; null outside a reply. */
 export function useShellReplyDestination(): ShellReplyDestination | null {
   const source = use(ShellComposerOptions).reply?.destination ?? NO_DESTINATION;
+  return useSyncExternalStore(source.subscribe, source.get);
+}
+
+const UNLOCKED: ShellValue<boolean> = { get: () => false, subscribe: () => () => {} };
+
+/** Whether this composer is a reply box whose reply is on its way. */
+export function useShellReplyLocked(): boolean {
+  const source = use(ShellComposerOptions).replyBox?.locked ?? UNLOCKED;
   return useSyncExternalStore(source.subscribe, source.get);
 }
 

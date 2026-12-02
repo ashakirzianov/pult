@@ -44,7 +44,9 @@ function clock(iso: string, now: number): string {
     : `${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
 }
 
-function Status({ status, now }: { status: ExtensionShelfRow["status"]; now: number }) {
+/** The row's status, its icon left out where it is the row's own, which its card leads with. */
+function Status({ row, now }: { row: ExtensionShelfRow; now: number }) {
+  const { status } = row;
   const time =
     status.time === undefined
       ? null
@@ -53,7 +55,7 @@ function Status({ status, now }: { status: ExtensionShelfRow["status"]; now: num
         : clock(status.time.at, now);
   return (
     <span className="pult-card-status" title={status.label}>
-      <Icon icon={status.icon} /> {time ?? status.label}
+      {status.icon === row.icon ? null : <Icon icon={status.icon} />} {time ?? status.label}
     </span>
   );
 }
@@ -67,7 +69,7 @@ function Slot({ page, now }: { page: PageRow; now: number }) {
     <span
       className={`pult-card-slot${menuOpen || pending !== undefined ? " pult-card-slot-open" : ""}`}
     >
-      <Status status={page.row.status} now={now} />
+      <Status row={page.row} now={now} />
       {/* Clicks stop here, short of the row that opens it. None while it is drawn ahead, so its status stays on hover. */}
       {page.row.actions.length === 0 ? null : (
         <span className="pult-card-actions" onClick={(event) => event.stopPropagation()}>
@@ -111,7 +113,7 @@ function Slot({ page, now }: { page: PageRow; now: number }) {
 
 /**
  * An extension's row on a thread shelf (`src/extensions/`): a poster's row (`PosterCard.tsx`) with
- * its status, giving way on hover to its actions, and its title. A click opens it
+ * its own icon, where it has one, and its status, giving way on hover to its actions, and its title. A click opens it
  * (`pult-shell.openExtensionRow`).
  */
 export function ExtensionRow({
@@ -130,6 +132,7 @@ export function ExtensionRow({
       environment={environment}
       rowKey={extensionRowKey({ ...page, key: page.row.key })}
       title={page.row.title}
+      {...(page.row.icon === undefined ? {} : { icon: <Icon icon={page.row.icon} /> })}
       settled={page.row.shelf === "settled"}
       slot={<Slot page={page} now={now} />}
       onOpen={() =>

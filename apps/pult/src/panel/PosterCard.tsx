@@ -40,7 +40,7 @@ function PosterIcon({ star, thread }: { star: Star | undefined; thread: ShellThr
  * A row posted for the user, an extension's or a secret's, in a thread
  * card's look: its poster in the project's place, a Star's mark and name
  * with its channel but its default one, or the posting thread's project icon and
- * title, its environment's chip while there are several, its `slot` where a
+ * title, the row's own `icon` in the poster's place where it has one, its environment's chip while there are several, its `slot` where a
  * thread's status sits (its status, giving way to its actions on hover), and
  * its title. A click, or Enter, runs `onOpen`.
  */
@@ -50,6 +50,7 @@ export function PosterCard({
   environment,
   rowKey,
   title,
+  icon,
   settled = false,
   slot,
   onOpen,
@@ -59,6 +60,7 @@ export function PosterCard({
   environment: string | undefined;
   rowKey: string;
   title: string;
+  icon?: React.ReactNode;
   settled?: boolean;
   slot: React.ReactNode;
   onOpen: () => void;
@@ -88,7 +90,11 @@ export function PosterCard({
         }}
       >
         <span className="pult-card-top">
-          <PosterIcon star={star} thread={thread} />
+          {icon === undefined ? (
+            <PosterIcon star={star} thread={thread} />
+          ) : (
+            <span className="pult-card-icon pult-card-own-icon">{icon}</span>
+          )}
           <span className="pult-card-project">{name}</span>
           <EnvironmentChip label={environment} />
           {slot}

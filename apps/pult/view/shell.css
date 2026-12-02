@@ -565,8 +565,8 @@ html:not([data-theme-id]) .monaco-workbench .pult-view-theme {
   backdrop-filter: none;
 }
 
-/* A draft's composer: three lines tall. */
-.pult-thread-view
+/* A draft's composer: three lines tall, but a page's reply box (`src/turns/`), from one. */
+.pult-thread-view:not(.pult-turns-box-view)
   [data-chat-composer-stack]:has([data-chat-composer-bar-host="draft"])
   [data-chat-composer-surface="true"]
   > [data-chat-composer-body="true"]

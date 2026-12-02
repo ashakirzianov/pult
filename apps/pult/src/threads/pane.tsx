@@ -36,6 +36,7 @@ import { starById, starStore, starTarget } from "../stars/model.ts";
 import { starName } from "../stars/stars.ts";
 import { StarContent } from "../stars/tab.tsx";
 import { workbenchColorScheme } from "../theme.ts";
+import { TurnsInput } from "../turns/input.ts";
 import { openThreadFile, registerOpenThreadFileCommand } from "./files.ts";
 import { projectIconUri, projectIcons, threadProjectIcon } from "./projectIcon.ts";
 import { isSubagent, type ShellProject, type ShellThread, threadStore } from "./store.ts";
@@ -395,11 +396,19 @@ export function isLeadTab(editor: unknown): editor is LeadTab {
 
 /**
  * Whether `editor` is a tab the shell renders: a lead tab, the Settings
- * page (`src/settings/`) or a Star's channel's or child's (`StarThreadInput`),
- * the last two closing unlike a lead tab. None has a status bar.
+ * page (`src/settings/`), a Star's channel's or child's (`StarThreadInput`)
+ * or a row's page of turns (`src/turns/`), the last three closing unlike a
+ * lead tab. None has a status bar.
  */
-export function isShellTab(editor: unknown): editor is LeadTab | SettingsInput | StarThreadInput {
-  return isLeadTab(editor) || isSettingsTab(editor) || editor instanceof StarThreadInput;
+export function isShellTab(
+  editor: unknown,
+): editor is LeadTab | SettingsInput | StarThreadInput | TurnsInput {
+  return (
+    isLeadTab(editor) ||
+    isSettingsTab(editor) ||
+    editor instanceof StarThreadInput ||
+    editor instanceof TurnsInput
+  );
 }
 
 /**

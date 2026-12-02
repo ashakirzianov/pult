@@ -182,6 +182,15 @@
   color: var(--vscode-descriptionForeground);
 }
 
+/* A row's own icon, an ask's, in its poster's place. */
+.pult-card-own-icon {
+  display: flex;
+}
+
+.pult-card-own-icon .codicon {
+  font-size: 14px;
+}
+
 .pult-card-project {
   flex: 1;
   min-width: 0;

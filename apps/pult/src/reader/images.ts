@@ -50,8 +50,24 @@ const dataUrl = (bytes: Uint8Array<ArrayBuffer>, type: string) =>
     reader.readAsDataURL(new Blob([bytes], { type }));
   });
 
+/** Reads `document`'s images (`readImage`), each once; one not shown is read again at the next ask. */
+export function imageReader(document: URI): (src: string) => Promise<ImageShown> {
+  const images = new Map<string, Promise<ImageShown>>();
+  return (src) => {
+    const known = images.get(src);
+    if (known !== undefined) return known;
+    const read = readImage(document, src);
+    images.set(src, read);
+    const forget = () => {
+      if (images.get(src) === read) images.delete(src);
+    };
+    read.then((shown) => "refused" in shown && forget(), forget);
+    return read;
+  };
+}
+
 /** The image `src` names in `document`, a `pult:` file, as the frame shows it, or why not. */
-export async function readImage(document: URI, src: string): Promise<ImageShown> {
+async function readImage(document: URI, src: string): Promise<ImageShown> {
   let path = src;
   try {
     path = decodeURIComponent(src);

@@ -99,7 +99,11 @@ import {
 } from "../../composer-logic";
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { ComposerReplySuggestions } from "./ComposerReplySuggestions";
-import { ShellComposerOptions, useShellPlaceholder } from "./ShellComposerOptions";
+import {
+  ShellComposerOptions,
+  useShellPlaceholder,
+  useShellReplyLocked,
+} from "./ShellComposerOptions";
 import { useComposerScheduledSend } from "./ComposerScheduledSend";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
@@ -564,6 +568,8 @@ export interface ChatComposerProps {
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   onExpandImage: (preview: ExpandedImagePreview) => void;
   onFileOpen: (attachment: ChatFileAttachment) => void;
+  /** Pult: the thread's error, which a reply box shows itself, its view drawing no banner. */
+  replyError: string | null;
 }
 
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -574,6 +580,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const shellPlaceholder = useShellPlaceholder();
   // Pult: a composer the app handles sends no access, so no ceiling refuses it nor offers a switch.
   const offersAccess = use(ShellComposerOptions).send === null;
+  // Pult: an ask's reply box offers no model, nor the settings beside it, and opens no menu.
+  const replyBox = use(ShellComposerOptions).replyBox !== null;
+  const replyLocked = useShellReplyLocked();
   const gt = useGT();
   const m = useMessages();
   const {
@@ -1159,8 +1168,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     resolveTrigger: resolveComposerTrigger,
     dismissTrigger: dismissComposerTrigger,
     resetTrigger: resetComposerTrigger,
-  } = useComposerTriggerState(() =>
-    isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length),
+  } = useComposerTriggerState(
+    () => (isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length)),
+    !replyBox,
   );
   const [composerHighlightedItemId, setComposerHighlightedItemId] = useState<string | null>(null);
   const composerSuggestionId = useId();
@@ -2058,6 +2068,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
 
   const dictationDisabled =
+    // Pult: a locked reply box takes no dictation.
+    replyLocked ||
     !canOperateThread ||
     environmentUnavailable !== null ||
     projectSelectionRequired ||
@@ -2823,7 +2835,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const composerControls = (
+  const composerControls = replyBox ? null : (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
         environmentId={environmentId}
@@ -2981,7 +2993,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !isChoiceOnlyPendingQuestion &&
     (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
     !projectSelectionRequired &&
-    !speechInput.freezesEditor;
+    !speechInput.freezesEditor &&
+    // Pult: a locked reply box takes nothing more, what is typed outside it included.
+    !replyLocked;
 
   const insertComposerText = (
     text: string,
@@ -3554,12 +3568,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         composerEditorRef.current?.focusAt(cursor);
       },
       addDroppedFiles: (files: File[]) => {
+        // Pult: a locked reply box takes nothing, not even a drop that misses its inert form.
+        if (replyLocked) return;
         void addComposerAttachments(files).then((inserted) => {
           if (!inserted) focusComposer();
         });
       },
       attachFilesToThread: (threadRef, files) => {
         if (!composerBelongsToThread(threadRef)) return null;
+        // Pult: a locked reply box takes nothing.
+        if (replyLocked) return Promise.resolve(false);
         const draftKey = attachmentTargetKeyRef.current;
         return stageComposerAttachments(files).then(({ inserted, staged }) => {
           // Intake can finish after a switch to another chat; leave that chat's caret alone.
@@ -3579,7 +3597,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ? { error: gt("This server does not support file attachments.") }
           : { maxBytes: fileStagingLimit };
       },
-      addDroppedFolders: addComposerFoldersStable,
+      // Pult: a locked reply box takes nothing.
+      addDroppedFolders: (folders: File[]) =>
+        replyLocked ? undefined : addComposerFoldersStable(folders),
       hasPendingAttachments: () =>
         countPreparingComposerImages(attachmentTargetKey) > 0 ||
         pendingDraftWork.has(attachmentTargetKey),
@@ -3807,6 +3827,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       gt,
       addComposerFoldersStable,
       canInsertComposerText,
+      replyLocked,
       foldPastedText,
       composerDraftTarget,
       composerModelOptions,
@@ -3911,6 +3932,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   return (
     <form
       ref={composerFormRef}
+      // Pult: what a reply box took while its reply is on its way would go with the answer.
+      inert={replyLocked}
       onSubmit={submitComposerStable}
       onKeyDown={(event) => {
         if (
@@ -4334,7 +4357,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             </div>
 
             <ComposerPromptLengthValidation
-              message={providerInputSubmissionError ?? composerSubmissionError}
+              message={
+                providerInputSubmissionError ??
+                composerSubmissionError ??
+                (replyBox ? props.replyError : null)
+              }
             />
             {scheduledSend.dialog}
 

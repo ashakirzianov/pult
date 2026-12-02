@@ -22,12 +22,14 @@ import type { ICodeEditor } from "@codingame/monaco-vscode-api/vscode/vs/editor/
 import { COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS } from "@t3tools/contracts";
 
 import { connection } from "../connection/index.ts";
+import { rowComposer } from "../extensions/index.ts";
 import { toHostPath } from "../files/paths.ts";
 import { citeSource } from "../preview/citeSource.ts";
 import { BrowserCapture, browserPassage } from "../preview/pane.tsx";
-import { readerPassage } from "../reader/pane.ts";
+import { readerPassage } from "../reader/documents.ts";
 import { selectionTarget } from "../threads/selection.ts";
 import { threadStore } from "../threads/store.ts";
+import { TURNS_PANE_ID, TurnsInput } from "../turns/input.ts";
 import { citedPath, diffFile, type CitedCheckout } from "./citedPath.ts";
 import { diffExcerpt } from "./diffExcerpt.ts";
 import { composerStrip, HasComposerContext, stripTarget } from "./index.tsx";
@@ -37,7 +39,7 @@ const CITE_SELECTION = "pult-shell.citeSelection";
 /** The changes view's and the Graph's diff sides (`src/changes/view.ts`), whose query names the change or the commit's file. */
 const DIFF_SCHEME = "pult-diff";
 
-/** Where Cite applies: a `pult:` file, a side of the changes view's diff, or a preview tab (`src/preview/pane.tsx`), while a thread or a project's draft is selected. */
+/** Where Cite applies: a `pult:` file, a side of the changes view's diff, a preview tab (`src/preview/pane.tsx`) or a row's page of turns (`src/turns/`), while a thread or a project's draft is selected. */
 const CITABLE = ContextKeyExpr.and(
   HasComposerContext,
   ContextKeyExpr.or(
@@ -45,6 +47,7 @@ const CITABLE = ContextKeyExpr.and(
     ContextKeyExpr.equals("resourceScheme", DIFF_SCHEME),
     ContextKeyExpr.has("isInDiffEditor"),
     ContextKeyExpr.equals("activeEditor", "pult.shell.previewPane"),
+    ContextKeyExpr.equals("activeEditor", TURNS_PANE_ID),
   ),
 );
 
@@ -147,7 +150,10 @@ export function registerCiteCommand(): void {
         const notify = async (message: string) =>
           (await getService(INotificationService)).info(message);
         // The composer and its checkout as Cite was asked, before the browser answers.
-        const target = stripTarget(editorPanes.activeEditor?.resource?.toString());
+        const { activeEditor } = editorPanes;
+        const target = stripTarget(activeEditor);
+        if (rowComposer(activeEditor)?.options.replyBox?.locked.get() === true)
+          return void (await notify("Your reply is on its way. Cite again once it is sent."));
         const checkout = selectedCheckout();
         const browser = await browserPassage(editorPanes, captured);
         if (typeof browser === "string") return void (await notify(browser));
@@ -193,7 +199,9 @@ export function registerCiteCommand(): void {
           });
           if (!cited)
             return void (await notify("The composer is not ready yet. Try again in a moment."));
-          return composerStrip.setOpen(true);
+          // A page shows its reply box itself.
+          if (!(activeEditor instanceof TurnsInput)) composerStrip.setOpen(true);
+          return;
         }
         if (
           editor === null ||
