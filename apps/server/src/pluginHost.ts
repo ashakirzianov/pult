@@ -42,6 +42,8 @@ export { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- the plugin surface re-exports it.
 export { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
+// The Pult plugin's asks: where an upload the user attached to a turn is stored.
+export * as AttachmentStore from "./attachmentStore.ts";
 export * as ServerConfig from "./config.ts";
 // The Pult plugin's install-at-rest: the desktop app's update it runs and commits, merged out of the
 // server's runtime dependencies for the plugins.

@@ -1,10 +1,9 @@
 // The asks as rows on the page's thread shelves (`host.ui`, `shelf-row`), a click opening an ask's
-// page with a reply composer the asks handle, each action and the reply declaring the row it leaves
-// (`then`). Built whole at activation, the next snooze end or expiry and a thread poster's event; a
-// write rebuilds its row alone, and one that may move a Star's conversation reads its target again.
+// page of turns with its reply box, each action and the reply declaring the row it leaves (`then`).
+// Built whole at activation, the next snooze end and a thread poster's event; a write rebuilds its
+// row alone.
 import {
   ActionRefused,
-  type Composed,
   DateTime,
   Effect,
   type ExtensionHost,
@@ -34,8 +33,8 @@ const SETTLE = { id: "settle", label: "Settle", icon: "check", text: true } as c
 const WAKE = { id: "wake", label: "Wake", icon: "bell" } as const;
 const UNSETTLE = { id: "unsettle", label: "Un-settle", icon: "discard" } as const;
 
-/** How long a settled ask is kept after its settle, as `asks.ts` keeps it. */
-const EXPIRY_MS = 7 * 24 * 60 * 60_000;
+/** Every ask's, on its card and its page's tab: a status with the same icon is drawn without it. */
+const ASK_ICON = "comment-unresolved";
 
 const millis = (at: string) => DateTime.toEpochMillis(DateTime.makeUnsafe(at));
 
@@ -43,7 +42,7 @@ const millis = (at: string) => DateTime.toEpochMillis(DateTime.makeUnsafe(at));
 function statusOf(ask: Ask): Row["status"] {
   switch (ask.status) {
     case "posted":
-      return { icon: "comment-unresolved", label: "Ask", time: { at: ask.posted, as: "age" } };
+      return { icon: ASK_ICON, label: "Ask", time: { at: ask.posted, as: "age" } };
     case "replied":
       return {
         icon: "comment",
@@ -73,8 +72,11 @@ function thenOf(ask: Ask, time?: NonNullable<Then["status"]["time"]>): Then {
   return { shelf: SHELVES[ask.status], status: time === undefined ? status : { ...status, time } };
 }
 
-/** The ask with no snooze or settle of its own: replied or posted. */
-const awake = (ask: Ask): Ask => ({ ...ask, status: ask.replied === null ? "posted" : "replied" });
+/** The ask with no snooze or settle of its own: replied or posted, by who it waits on. */
+const awake = (ask: HeldAsk): HeldAsk => ({
+  ...ask,
+  status: ask.waitingOn === "poster" ? "replied" : "posted",
+});
 
 /** Each action with what it does to the row, `now` telling whether a settled ask's snooze still runs. */
 function actionsOf(ask: HeldAsk, now: number): Row["actions"] {
@@ -103,10 +105,8 @@ function actionsOf(ask: HeldAsk, now: number): Row["actions"] {
   }
 }
 
-/** Where a poster's reply composer writes, undefined for a poster gone. */
-type Target =
-  | { readonly project: string; readonly model?: Composed["model"]; readonly note?: string }
-  | undefined;
+/** The project a poster's reply box keeps its draft in, undefined for a poster gone. */
+type Target = string | undefined;
 
 /** One key per poster: a Star's channel, or a thread. */
 const posterKey = (poster: Poster) =>
@@ -116,50 +116,50 @@ const posterKey = (poster: Poster) =>
 const byPosted = (left: Ask, right: Ask) =>
   left.posted.localeCompare(right.posted) || left.id.localeCompare(right.id);
 
-/** The ask's row; `target` where its reply's composer writes, `now` what its actions read the clock as. */
+/** The ask's row; `target` where its reply box keeps its draft, `now` what its actions read the clock as. */
 function rowOf(ask: HeldAsk, target: Target, now: number): Row {
-  // Offered while the posting is neither replied to nor settled.
+  // Offered while the poster's turn waits on the user, unsettled.
   const chips =
-    ask.replied === null && ask.settled === null
+    ask.waitingOn === "user" && ask.settled === null
       ? ask.replies.map((text) => ({ label: text, text }))
       : [];
+  const poster: Row["poster"] =
+    "thread" in ask.poster
+      ? { thread: ask.poster.thread }
+      : {
+          named: "star-mark",
+          star: ask.poster.star,
+          channel: ask.poster.channel,
+          fallback: { icon: "account", label: "Star" },
+        };
   return {
     key: ask.id,
     shelf: SHELVES[ask.status],
     title: ask.title,
-    poster:
-      "thread" in ask.poster
-        ? { thread: ask.poster.thread }
-        : {
-            named: "star-mark",
-            star: ask.poster.star,
-            channel: ask.poster.channel,
-            fallback: { icon: "account", label: "Star" },
-          },
+    icon: ASK_ICON,
+    poster,
     status: statusOf(ask),
     actions: actionsOf(ask, now),
     open: {
-      // Its page once it has one, the comments under its context.
-      file: ask.page,
-      ...(target === undefined
-        ? {}
-        : {
-            reply: {
-              target: {
-                handled: {
-                  project: target.project,
-                  placeholder: "Write your reply",
-                  ...(target.model === undefined ? {} : { model: target.model }),
-                },
+      page: {
+        turns: ask.turns.map(({ file, by, at }) => ({
+          file,
+          // Turn files keep no channel: every poster turn names the ask's current one.
+          author: by === "user" ? { user: true } : poster,
+          at,
+        })),
+        ...(target === undefined
+          ? {}
+          : {
+              reply: {
+                project: target,
+                placeholder: "Write your reply",
+                chips,
+                // A reply moves it to Working from any shelf; one that crossed a newer turn is published back to the Inbox.
+                then: thenOf({ ...ask, status: "replied" }, { of: "click", as: "age" }),
               },
-              ...(target.note === undefined ? {} : { note: target.note }),
-              chips,
-              // A reply moves it to Working, from Snoozed too; a settled one stays settled.
-              ...(ask.status === "settled"
-                ? {}
-                : { then: thenOf({ ...ask, status: "replied" }, { of: "click", as: "age" }) }),
-            },
-          }),
+            }),
+      },
     },
   };
 }
@@ -183,12 +183,8 @@ function actionOf(action: string, value: string | undefined): Action | undefined
 }
 
 export interface AskRows {
-  /**
-   * The rows again after a write of the ask of `id`, its own rebuilt; with `moved`, for a write that
-   * may have woken its poster's conversation, the poster's target is read again after. A failure is
-   * logged, the page keeping the last.
-   */
-  readonly publish: (id: string, options: { readonly moved: boolean }) => Effect.Effect<void>;
+  /** The rows again after a write of the ask of `id`, its own rebuilt. A failure is logged, the page keeping the last. */
+  readonly publish: (id: string) => Effect.Effect<void>;
 }
 
 export const make = Effect.fn("AskRows.make")(function* (
@@ -196,7 +192,6 @@ export const make = Effect.fn("AskRows.make")(function* (
   stars: AskStars,
   asks: Asks,
 ) {
-  const scope = yield* Effect.scope;
   const publishing = yield* Semaphore.make(1);
   /** The threads that posted asks, whose settles and removals move their rows. */
   let posterThreads = new Set<string>();
@@ -205,15 +200,15 @@ export const make = Effect.fn("AskRows.make")(function* (
   /** While a publish reads the asks: a poster's event then may concern a thread it has not counted yet. */
   let reading = false;
 
-  /** The asks as last read, by id, and their posters' targets, by poster: what the rows are built from. */
+  /** The asks as last read, by id, and their posters' projects, by poster: what the rows are built from. */
   let built:
     | { readonly asks: Map<string, HeldAsk>; readonly targets: Map<string, Target> }
     | undefined;
 
   const targetOf = Effect.fn("AskRows.targetOf")(function* (poster: Poster) {
-    if (!("thread" in poster)) return yield* stars.replyTarget(poster.star, poster.channel);
+    if (!("thread" in poster)) return yield* stars.projectOf(poster.star);
     const thread = yield* host.threads.get(poster.thread);
-    return thread === null ? undefined : ({ project: thread.projectId } satisfies Target);
+    return thread === null ? undefined : (thread.projectId satisfies Target);
   });
 
   /** Publishes the rows as built, and sleeps until the next ask changes by itself. */
@@ -235,13 +230,10 @@ export const make = Effect.fn("AskRows.make")(function* (
         return rowOf(ask, from.targets.get(key), now);
       }),
     );
+    // Only a snooze ends by itself: a settled ask is kept.
     const next = Math.min(
       ...all.flatMap((ask) =>
-        ask.status === "snoozed" && ask.snoozedUntil !== null
-          ? [millis(ask.snoozedUntil)]
-          : ask.status === "settled" && ask.settled !== null
-            ? [millis(ask.settled) + EXPIRY_MS]
-            : [],
+        ask.status === "snoozed" && ask.snoozedUntil !== null ? [millis(ask.snoozedUntil)] : [],
       ),
     );
     timer?.interruptUnsafe();
@@ -291,19 +283,7 @@ export const make = Effect.fn("AskRows.make")(function* (
   const rebuild: Effect.Effect<void> = oneAtATime(build);
   const rebuildLater = Effect.suspend(() => rebuild);
 
-  /** The poster's target read again, for its rows; nothing for a poster with none. */
-  const refresh = (poster: Poster) =>
-    oneAtATime(
-      Effect.gen(function* () {
-        const from = built;
-        const key = posterKey(poster);
-        if (from === undefined || !from.targets.has(key)) return;
-        from.targets.set(key, yield* targetOf(poster));
-        yield* show(from);
-      }),
-    );
-
-  const publish: AskRows["publish"] = (id, { moved }) =>
+  const publish: AskRows["publish"] = (id) =>
     oneAtATime(
       Effect.gen(function* () {
         // Before the activation's build, a write's publish is that build.
@@ -314,9 +294,8 @@ export const make = Effect.fn("AskRows.make")(function* (
         if (ask === undefined) from.asks.delete(id);
         else {
           const key = posterKey(ask.poster);
-          // Every row of its poster takes this target. Read again after the answer, so it waits on no look.
+          // Every row of its poster takes this target, which a rebuild reads again.
           if (!from.targets.has(key)) from.targets.set(key, yield* targetOf(ask.poster));
-          else if (moved) yield* Effect.forkIn(refresh(ask.poster), scope);
           from.asks.set(id, ask);
         }
         yield* show(from);
@@ -336,47 +315,37 @@ export const make = Effect.fn("AskRows.make")(function* (
       if (done === undefined)
         return yield* new ActionRefused({ message: "No ask has this id on this server." });
       if ("refused" in done) return yield* new ActionRefused({ message: done.refused });
-      // A settle tells the poster, which may wake its conversation.
-      yield* publish(key, { moved: asked.kind === "settle" });
+      yield* publish(key);
     }),
   );
 
-  yield* host.ui.onSend(({ key, message }) =>
+  yield* host.ui.onSend(({ key, last, message }) =>
     Effect.gen(function* () {
-      const sent = yield* asks
-        .reply(key, message)
-        .pipe(Effect.mapError((error) => new SendRefused({ message: error.message })));
+      // The server takes a send without `last` only for a handled composer, which no ask's row has.
+      if (last === undefined)
+        return yield* new SendRefused({
+          message: `unreachable: a reply to the ask "${key}" that names no turn its page showed.`,
+        });
+      const sent = yield* asks.reply(key, last, message).pipe(
+        // A publish during the delivery may have shown the turn a failure took back.
+        Effect.onError(() => publish(key)),
+        Effect.mapError((error) => new SendRefused({ message: error.message })),
+      );
       if (sent === undefined)
         return yield* new SendRefused({ message: "No ask has this id on this server." });
-      // The row moves to Working, without its chips, before the answer opens the thread.
-      yield* publish(key, { moved: true });
-      return sent;
+      // The row as the reply left it, with its new turn: in Working, or the Inbox where it crossed a newer turn.
+      yield* publish(key);
+      return {};
     }),
   );
 
-  /** The threads whose run's end was seen: a later run of one wakes no conversation. */
-  const ran = new Set<string>();
-  /** A Star's conversation settled, un-settled or gone, or its first run seen, perhaps a wake's: its channel's target read again. */
-  const refreshStarOf = (threadId: string) =>
-    Effect.flatMap(stars.posterOf(threadId), (own) =>
-      own === undefined ? Effect.void : refresh(own),
-    ).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Pult could not publish the asks' rows.", { cause }),
-      ),
-    );
-
   yield* Effect.forkScoped(
-    Stream.runForEach(host.threadEvents, (event) => {
+    Stream.runForEach(host.threadEvents, (event) =>
       // A run's end moves no thread poster's row. An event during a publish's read is published again after it, whatever thread it names.
-      if (event._tag !== "run-completed" && (posterThreads.has(event.threadId) || reading))
-        return rebuild;
-      if (event._tag === "run-completed") {
-        if (ran.has(event.threadId)) return Effect.void;
-        ran.add(event.threadId);
-      }
-      return refreshStarOf(event.threadId);
-    }),
+      event._tag !== "run-completed" && (posterThreads.has(event.threadId) || reading)
+        ? rebuild
+        : Effect.void,
+    ),
   );
   yield* Effect.forkScoped(rebuild);
   return { publish } satisfies AskRows;

@@ -81,8 +81,10 @@ export function makeThreadRouter(input: {
     path: "linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId",
     validateSearch: anySearch,
   });
+  // `voice` is where the mic's first press goes to set up dictation (`useEnvironmentSpeechInput.ts`):
+  // without it the router takes `/settings/voice` for a thread "voice" of an environment "settings".
   const settingsRoutes = (
-    ["connections", "providers", "scheduled-tasks", "source-control"] as const
+    ["connections", "providers", "scheduled-tasks", "source-control", "voice"] as const
   ).map((page) =>
     createRoute({
       getParentRoute: () => rootRoute,

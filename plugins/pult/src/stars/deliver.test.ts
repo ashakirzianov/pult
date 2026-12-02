@@ -329,7 +329,7 @@ describe("deliver", () => {
   );
 
   it.effect(
-    "the user's reply queues into an open conversation under its own line with its attachments, wakes a sleeping channel at a picked model, and delivers once on a repeat",
+    "the user's turn on an ask queues into an open conversation under its own line, its text alone, wakes a sleeping channel, and delivers once on a repeat",
     () =>
       Effect.gen(function* () {
         const h = yield* harness;
@@ -337,24 +337,10 @@ describe("deliver", () => {
           line: '[In reply to your ask a1 "Ship it?", to your channel main]',
           caption: { ...caption("Reply to the ask", "Ship it?", { row: "a1" }), reply: true },
         };
-        const picture = {
-          type: "image",
-          id: "attachment-1",
-          name: "a.png",
-          mimeType: "image/png",
-          sizeBytes: 3,
-        } as never;
-        const fromUser = (key: string, picked: ReturnType<typeof model> | null, to?: Channel) =>
-          h.deliver({
-            star: h.star,
-            text: "Yes",
-            from,
-            to,
-            key,
-            sender: { user: { attachments: [picture], context: undefined, model: picked } },
-          });
+        const fromUser = (key: string, to?: Channel) =>
+          h.deliver({ star: h.star, text: "Yes", from, to, key, sender: "user" });
         h.open();
-        assert.deepStrictEqual(yield* fromUser("r1", null), {
+        assert.deepStrictEqual(yield* fromUser("r1"), {
           outcome: "started",
           threadId: ThreadId.make("open"),
         });
@@ -375,31 +361,31 @@ describe("deliver", () => {
             line: from.line,
             createdBy: "user",
             creationSource: "web",
-            attachments: [picture],
+            attachments: [],
           },
         );
-        assert.deepStrictEqual(yield* fromUser("r1", null), {
+        assert.deepStrictEqual(yield* fromUser("r1"), {
           outcome: "replayed",
           threadId: null,
         });
         assert.strictEqual(h.threads.messages.length, 1);
 
-        // A sleeping channel wakes at the model picked in the composer, the attachments on its first message.
+        // A sleeping channel wakes with the turn as the user's first message.
         h.ended("ended-work", work);
-        const woken = yield* fromUser("r2", model("picked"), "work");
+        const woken = yield* fromUser("r2", "work");
         assert.strictEqual(woken.outcome, "launched");
         const [launch] = h.launches.launches;
         assert.deepStrictEqual(
           {
-            modelSelection: launch?.modelSelection,
             tags: launch?.tags,
+            text: launch?.initialMessage?.text,
             attachments: launch?.initialMessage?.attachments,
             createdBy: launch?.createdBy,
           },
           {
-            modelSelection: model("picked"),
             tags: ["pult:channel:work"],
-            attachments: [picture],
+            text: "Yes",
+            attachments: [],
             createdBy: "user",
           },
         );

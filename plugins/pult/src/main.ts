@@ -13,6 +13,7 @@ import {
   Path,
   type PluginHost,
   ProcessRunner,
+  ServerConfig,
   ThreadLaunchGuard,
 } from "./host.ts";
 import * as InstallAtRest from "./installAtRest/installAtRest.ts";
@@ -62,7 +63,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   const delivering = deliverTo(stars);
   // One open conversation per channel: a launch into a channel that has one is refused.
   yield* (yield* ThreadLaunchGuard.ThreadLaunchGuard).register(stars.guardLaunch);
-  const askStars = forAsks(stars, delivering, yield* Path.Path);
+  const askStars = forAsks(stars, delivering, yield* Path.Path, yield* ServerConfig.ServerConfig);
   const asks = yield* Asks.make(host.extension, askStars);
   const askRows = yield* AskRows.make(host.extension, askStars, asks);
   // Delivery waits for the server's commands, so the Stars with files left in `.pult/asks/` are told apart.

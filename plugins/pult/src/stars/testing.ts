@@ -166,8 +166,8 @@ export interface FakeMessage {
 
 /**
  * The thread store, in memory: a settle refuses a run other than the expected latest; a command id
- * with a receipt replays and changes nothing; a message starts an idle thread's run and queues
- * behind a running one; a wait for a run answers its state at once, timed out while it is on.
+ * with a receipt replays and changes nothing; a message un-settles its thread, starts an idle
+ * thread's run and queues behind a running one; a wait for a run answers its state at once, timed out while it is on.
  */
 function fakeThreads() {
   const threads: FakeThread[] = [];
@@ -209,6 +209,9 @@ function fakeThreads() {
       threadId: thread.shell.id,
       limit: yield* DispatchModeLimit.DispatchModeLimit,
     });
+    // As the orchestrator's dispatch does, whatever the message's mode.
+    if (thread.shell.settledOverride !== null)
+      thread.shell = { ...thread.shell, settledOverride: null, settledAt: null };
     const on = thread.runs.some((each) => each.status === "running");
     const taken = {
       ...run(`${thread.shell.id}-run-${thread.runs.length + 1}`, on ? "queued" : "running"),

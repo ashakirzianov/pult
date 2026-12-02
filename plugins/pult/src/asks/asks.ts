@@ -1,7 +1,7 @@
-// The asks: one JSON record per ask in the extension's data folder, its context a file the poster names
-// or Markdown Pult keeps in the asks folder, a hidden project, and its comments written into its page
-// there; a settled ask goes 7 days after its settle, a plain thread's follow its thread, read when
-// listing. On the extension contract (`../extension.ts`), the Stars reached through one port (`AskStars`).
+// The asks: one folder per ask in the asks folder, a hidden project. A folder holds the ask's turns, each
+// Markdown written once (`turns.ts`), what is not a turn in `state.yaml` (`state.ts`), and the user's
+// attachments. A settled ask is kept; a plain thread's asks follow its thread, read when listing. On
+// the extension contract (`../extension.ts`), the Stars reached through one port (`AskStars`).
 import {
   DateTime,
   Effect,
@@ -15,14 +15,24 @@ import {
   type Thread,
   type ThreadMessage,
 } from "../extension.ts";
-import { type Channel, CHANNEL_PATTERN } from "../stars/channels.ts";
+import type { Channel } from "../stars/channels.ts";
 import { caption, headerTitle } from "../stars/deliver.ts";
+import { convertRecords } from "./convert.ts";
+import { type AskState, parseState, Poster, stateText } from "./state.ts";
+import {
+  attachmentName,
+  type Author,
+  COMMENTS,
+  FIRST_TURN,
+  parseTurnName,
+  type Reply,
+  replyText,
+  STATE_FILE,
+  turnName,
+  unheldKind,
+} from "./turns.ts";
 
-/** How long a settled ask is kept after its settle. */
-const EXPIRY_MS = 7 * 24 * 60 * 60_000;
-
-/** A thread's id as `pult_ask_list` advertises it, `ThreadId`'s JSON schema and trim, kept here since an extension bundles no `@t3tools/contracts`. */
-export const AskThreadId = Schema.Trim.check(Schema.isNonEmpty());
+export type { Poster } from "./state.ts";
 
 /** A refusal, on the wire as upstream's `OrchestratorMcpFailure`: agents read its `code` and `message`. */
 export class AskRefused extends Schema.TaggedError<AskRefused>()("OrchestratorMcpFailure", {
@@ -32,7 +42,7 @@ export class AskRefused extends Schema.TaggedError<AskRefused>()("OrchestratorMc
 
 /** What asks need of the Stars, two features of one plugin: the port Stars implement (`stars/forAsks.ts`). */
 export interface AskStars {
-  /** The asks folder, Pult's Markdown for the asks posted as `text`, whose project Stars hide. */
+  /** The asks folder, a folder in it per ask, whose project Stars hide. */
   readonly asksFolder: string;
   /** The Star and channel whose conversation the thread is; undefined for any other thread. */
   readonly posterOf: (
@@ -49,100 +59,35 @@ export interface AskStars {
     readonly from: NonNullable<ThreadMessage["header"]>;
     readonly key: string;
   }) => Effect.Effect<"told" | "gone", { readonly message: string }>;
-  /** The user's reply into the channel, `deliver`'s user sender: the conversation it landed in. */
+  /** The user's turn into the channel, its text alone, `deliver`'s user sender. */
   readonly reply: (reply: {
     readonly star: string;
     readonly channel: Channel;
-    readonly composed: Composed;
+    readonly text: string;
     readonly from: NonNullable<ThreadMessage["header"]>;
     readonly key: string;
-  }) => Effect.Effect<string, { readonly message: string }>;
-  /** Where a reply to the Star's ask goes, for its composer: the Star's project, the model the channel would take, and what the page tells; undefined for a Star that is no more. */
-  readonly replyTarget: (
+  }) => Effect.Effect<void, { readonly message: string }>;
+  /** The file a composer's attachment was uploaded to; undefined for one removed or expired. */
+  readonly upload: (
+    attachment: Composed["attachments"][number],
+  ) => Effect.Effect<string | undefined, { readonly message: string }>;
+  /** Whether the reader draws the file's path, from the root and in inline code, as a chip that opens it. */
+  readonly opensAsChip: (file: string) => boolean;
+  /** The Star's project, which its asks' reply boxes keep their drafts in; undefined for a Star that is no more. */
+  readonly projectOf: (
     star: string,
-    channel: Channel,
-  ) => Effect.Effect<
-    | { readonly project: string; readonly model: Composed["model"]; readonly note: string }
-    | undefined,
-    { readonly message: string }
-  >;
+  ) => Effect.Effect<string | undefined, { readonly message: string }>;
 }
-
-/** Who posted an ask: a Star's conversation, as the Star and its channel, or any other thread. */
-const Poster = Schema.Union([
-  Schema.Struct({
-    star: Schema.String,
-    channel: Schema.String.check(Schema.isPattern(CHANNEL_PATTERN)),
-  }),
-  Schema.Struct({ thread: AskThreadId }),
-]);
-export type Poster = typeof Poster.Type;
-
-/** A passage the user's comment cites, written on the page where its marker stands in the comment's text. */
-const AskCitation = Schema.Struct({
-  /** The marker as the composer wrote it in the text. */
-  marker: Schema.String,
-  /** A file's lines, its path from the root where Pult can tell it, or a thread's message. */
-  source: Schema.Union([
-    Schema.Struct({
-      file: Schema.String,
-      lines: Schema.String,
-      language: Schema.optional(Schema.String),
-    }),
-    Schema.Struct({ thread: Schema.String, message: Schema.String }),
-  ]),
-  quote: Schema.String,
-  /** The user's comment on the passage. */
-  comment: Schema.optional(Schema.String),
-});
-type AskCitation = typeof AskCitation.Type;
-
-/** One comment of the exchange: the user's reply, or the poster's answer, a settle's closing one. */
-const AskComment = Schema.Struct({
-  by: Schema.Literals(["user", "poster"]),
-  at: Schema.String,
-  text: Schema.String,
-  closing: Schema.optional(Schema.Literal(true)),
-  /** The user's citations; a comment from before them, or with none, has none. */
-  citations: Schema.optional(Schema.Array(AskCitation)),
-});
-type AskComment = typeof AskComment.Type;
-
-/** An ask as its file holds it. `kept` is Pult's Markdown, deleted with the ask; a named file never is. */
-const AskRecord = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  poster: Poster,
-  file: Schema.String,
-  kept: Schema.Boolean,
-  posted: Schema.String,
-  replied: Schema.NullOr(Schema.String),
-  snoozedUntil: Schema.NullOr(Schema.String),
-  settled: Schema.NullOr(Schema.String),
-  /** The reply options its poster suggests; a record from before them has none. */
-  replies: Schema.optional(Schema.Array(Schema.String)),
-  /** The key of the latest reply to this posting, which its message's id carries: the poster is told if the run it started left the ask replied. A record from before it has none. */
-  replyKey: Schema.optional(Schema.NullOr(Schema.String)),
-  /** The exchange, in order; a record from before them has none. */
-  comments: Schema.optional(Schema.Array(AskComment)),
-  /** The Markdown of an ask posted with `text`; a record from before it reads its kept file, while that holds only the text. */
-  text: Schema.optional(Schema.String),
-});
-type AskRecord = typeof AskRecord.Type;
-const decodeRecord = Schema.decodeUnknownEffect(Schema.fromJsonString(AskRecord));
-const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(AskRecord));
 
 const ASK_STATUSES = ["posted", "replied", "snoozed", "settled"] as const;
 export type AskStatus = (typeof ASK_STATUSES)[number];
 
-/** An ask as the tools and the routes serve it: `settled` is its own settle, else its thread's. */
+/** An ask as the tools serve it: `settled` is its own settle, else its thread's. */
 export const Ask = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   status: Schema.Literals(ASK_STATUSES),
-  file: Schema.String,
-  /** The file the user sees: the ask's page once it has one, else its `file`. */
-  page: Schema.String,
+  folder: Schema.String,
   poster: Poster,
   posted: Schema.String,
   replied: Schema.NullOr(Schema.String),
@@ -152,21 +97,30 @@ export const Ask = Schema.Struct({
 });
 export type Ask = typeof Ask.Type;
 
-/**
- * An ask as the plugin holds it, beside what the tools serve: whether its thread is settled, which
- * holds it settled whatever its own settle, so an un-settle of the ask leaves it settled, or is
- * refused where its own settle is not in.
- */
-export type HeldAsk = Ask & { readonly threadSettled: boolean };
+/** A turn as its page shows it: its file, by its path from the root, who wrote it and when. */
+export interface Turn {
+  readonly file: string;
+  readonly by: Author;
+  readonly at: string;
+}
 
 /**
- * The header a reply carries (`messageHeader.ts`), written here and served with the ask, which the
- * page's composer attaches: its line a Star's names its posting channel, as the settle notice does
- * (Anton's ruling, 2026-11-21).
+ * An ask as the plugin holds it, beside what the tools serve: its turns, in order; who it waits on
+ * once awake and un-settled, which `replied` cannot say of one answered before turns were kept; and
+ * whether its thread is settled, which holds it settled whatever its own settle.
  */
-const replyHeader = (ask: Pick<Ask, "id" | "title" | "poster">) => ({
-  extension: "pult",
-  line: `[In reply to your ask ${ask.id} "${headerTitle(ask.title)}"${"star" in ask.poster ? `, to your channel ${ask.poster.channel}` : ""}]`,
+export type HeldAsk = Ask & {
+  readonly waitingOn: AskState["waitingOn"];
+  readonly turns: ReadonlyArray<Turn>;
+  readonly threadSettled: boolean;
+};
+
+/**
+ * The header the user's turn is delivered under (`messageHeader.ts`): its line names the ask's
+ * folder and, for a Star's, its posting channel, as the settle notice does (Anton's ruling, 2026-11-21).
+ */
+const replyHeader = (ask: Pick<Ask, "id" | "title" | "folder" | "poster">) => ({
+  line: `[In reply to your ask ${ask.id} "${headerTitle(ask.title)}", its turns in ${ask.folder}${"star" in ask.poster ? `, to your channel ${ask.poster.channel}` : ""}]`,
   caption: {
     reply: true,
     lead: "Reply to the ask",
@@ -178,123 +132,11 @@ const replyHeader = (ask: Pick<Ask, "id" | "title" | "poster">) => ({
 
 /** What the user's settle tells the poster, below the delivery's line (`settleNotice`). */
 const settleText = (replied: boolean) =>
-  `The user settled this ask ${replied ? "after commenting on it" : "without commenting on it"}. \`pult_ask\` with its id reopens it for 7 days.`;
+  `The user settled this ask ${replied ? "after commenting on it" : "without commenting on it"}. \`pult_ask\` with its id reopens it.`;
 
-/** What the poster is told when the turn that received the user's comment left the ask replied (`pult/decisions`, `ask-reply-unanswered`). */
+/** What the poster is told when the run that received the user's turn left the ask unanswered (`pult/decisions`, `ask-reply-unanswered`). */
 const UNANSWERED_TEXT =
-  "The turn that received the user's comment on this ask ended with the ask neither answered nor settled, so the user still sees it as being worked on. If the comment needs an answer, call `pult_ask` with its `id` and your answer as `comment`; if nothing is left to ask, settle it with `pult_ask_settle`. Pult tells you once per comment.";
-
-/** A comment's heading on the page, its time to the minute. */
-const commentHeading = (comment: AskComment) =>
-  `## ${comment.by === "user" ? "User" : comment.closing ? "Agent, settling" : "Agent"}, ${comment.at.slice(0, 10)} ${comment.at.slice(11, 16)} UTC`;
-
-/** Each line of `text` quoted. */
-const quoted = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => (line === "" ? ">" : `> ${line}`))
-    .join("\n");
-
-/** Languages whose lines read as Markdown in a quote; any other's are quoted as a fenced block. */
-const PROSE = new Set(["md", "markdown", "text"]);
-
-/**
- * A citation as the thread view draws one, as far as Markdown goes: its source (a file's path, a
- * chip when it is from the root, and its lines; or the thread's message) and the passage quoted,
- * then the comment made on it.
- */
-function citationText(citation: AskCitation): string {
-  const { source } = citation;
-  const header =
-    "file" in source ? `\`${source.file}\` · ${source.lines}` : "A message in the thread";
-  const language = "file" in source ? (source.language ?? "diff") : "md";
-  const fence = "`".repeat(
-    Math.max(3, ...Array.from(citation.quote.matchAll(/`+/g), (run) => run[0].length + 1)),
-  );
-  const quote = PROSE.has(language)
-    ? citation.quote.trimEnd()
-    : `${fence}${language}\n${citation.quote.trimEnd()}\n${fence}`;
-  const comment = citation.comment?.trim() ?? "";
-  return `${quoted(`${header}\n\n${quote}`)}${comment === "" ? "" : `\n\n${comment}`}`;
-}
-
-/** A comment's text with each citation written where its marker stands, as blocks of their own. */
-const commentText = (comment: AskComment) =>
-  (comment.citations ?? [])
-    .reduce(
-      (text, citation) =>
-        text.replace(
-          new RegExp(`\\n*${citation.marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n*`, "g"),
-          () => `\n\n${citationText(citation)}\n\n`,
-        ),
-      comment.text,
-    )
-    .trim();
-
-/** The page: the ask's text or its file's chip, then each comment under its heading; only the text while it has none. */
-function pageText(head: string, comments: ReadonlyArray<AskComment>): string {
-  if (comments.length === 0) return head;
-  return `${[head.trimEnd(), "---", ...comments.map((each) => `${commentHeading(each)}\n\n${commentText(each)}`)].join("\n\n")}\n`;
-}
-
-/** A file or diff comment of the composer's, which its context carries. */
-type FileComment = Extract<
-  NonNullable<Composed["context"]>["records"][number],
-  { readonly kind: "review-comment" }
->;
-
-/** A file comment's marker in the composed text, or an assistant quote's link, which carries its quote. */
-const CITATION_MARKER =
-  /\[[^[\]\n]*\]\((?:t3-context:\/\/v1\/review-comment\/([A-Za-z0-9_-]+)|(t3-citation:\/\/v1\/[^\s)]+))\)/g;
-
-/**
- * The citations of a reply, each by its marker in the text: a file comment's lines from its record
- * in the composed context, its path as `fromRoot` reads it; an assistant quote's passage from its
- * link. A marker with neither stays in the text as written.
- */
-function citationsOf(
-  composed: Composed,
-  fromRoot: (file: string) => string,
-): ReadonlyArray<AskCitation> {
-  const records = composed.context?.records ?? [];
-  return Array.from(composed.text.matchAll(CITATION_MARKER)).flatMap(
-    ([marker, contextId, link]): ReadonlyArray<AskCitation> => {
-      if (link !== undefined) {
-        const url = new URL(link);
-        const [, , thread = "", message = ""] = url.pathname.split("/").map(decodeURIComponent);
-        const quote = url.searchParams.get("text");
-        const comment = url.searchParams.get("comment");
-        return quote === null
-          ? []
-          : [
-              {
-                marker,
-                source: { thread, message },
-                quote,
-                ...(comment === null ? {} : { comment }),
-              },
-            ];
-      }
-      const record = records.find(
-        (each): each is FileComment =>
-          each.kind === "review-comment" && "filePath" in each && each.contextId === contextId,
-      );
-      if (record === undefined) return [];
-      return [
-        {
-          marker,
-          source: {
-            file: fromRoot(record.filePath),
-            lines: record.rangeLabel,
-            ...(record.fenceLanguage === undefined ? {} : { language: record.fenceLanguage }),
-          },
-          quote: record.diff,
-          ...(record.text.trim() === "" ? {} : { comment: record.text }),
-        },
-      ];
-    },
-  );
-}
+  "The run that received the user's turn on this ask ended with the ask neither answered nor settled, so the user still sees it as being worked on. If the turn needs an answer, call `pult_ask` with its `id` and your answer as `text`; if nothing is left to ask, settle it with `pult_ask_settle`. Pult tells you once per turn of the user's.";
 
 /** The first non-empty line with its leading `#`s dropped, its whitespace one space; `fallback` where that leaves nothing. */
 function contextTitle(text: string, fallback: string): string {
@@ -302,10 +144,27 @@ function contextTitle(text: string, fallback: string): string {
   return oneLine(line?.trim().replace(/^#+/, "") ?? "") || fallback;
 }
 
-/** A YAML frontmatter block opening a file, which a page would render as a rule and a heading; one never closed is kept. */
-const LEADING_FRONTMATTER = /^---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/;
-
 const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+
+/**
+ * The id of an ask first titled `title`, before `-2` and on where it is taken: the title's slug, at
+ * most 40 characters, cut at a word where it has one to cut at, or `ask` for none.
+ */
+function askId(title: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (slug.length <= 40) return slug || "ask";
+  // The character past the cut counts: a hyphen there ends a whole word.
+  const cut = slug.lastIndexOf("-", 40);
+  return slug.slice(0, cut === -1 ? 40 : cut);
+}
+
+/** An ask's folder in the asks folder, by its id; ids are lower case, so a case-insensitive disk finds none by another case. */
+const ASK_FOLDER = /^([0-9a-z-]+)\.ask$/;
 
 const refused = (message: string) => new AskRefused({ code: "invalid_request", message });
 
@@ -334,22 +193,19 @@ function checkReplies(replies: ReadonlyArray<string>): ReadonlyArray<string> | {
   return trimmed;
 }
 
-const MAX_COMMENT_LENGTH = 120000;
+const MAX_TEXT_LENGTH = 120000;
 
-/** A comment as passed, or what rule it breaks, in the words of the refusal. */
-function checkComment(comment: string): string | { broken: string } {
-  if (comment.trim() === "")
-    return { broken: "`comment` is empty: write your answer, or leave it out." };
-  if (comment.length > MAX_COMMENT_LENGTH)
-    return {
-      broken: `\`comment\` is ${comment.length} characters: at most ${MAX_COMMENT_LENGTH}; put the long part in the ask's file or \`text\`.`,
-    };
-  return comment;
+/** A closing turn's rule it breaks, in the words of the refusal; undefined for none. */
+function brokenClosing(text: string): string | undefined {
+  if (text.trim() === "") return "`text` is empty: write your closing turn, or leave it out.";
+  if (text.length > MAX_TEXT_LENGTH)
+    return `\`text\` is ${text.length} characters: at most ${MAX_TEXT_LENGTH}; put the long part in a file and name it by its path.`;
+  return undefined;
 }
 
 const unknownAsk = (id: string) =>
   refused(
-    `No ask has the id "${id}" on this server: it was never posted here, or it expired 7 days after its settle.`,
+    `No ask has the id "${id}" on this server: it was never posted here, or it went with its thread, archived or deleted.`,
   );
 
 export class AsksError extends Schema.TaggedError<AsksError>()("AsksError", {
@@ -365,15 +221,12 @@ export class AsksError extends Schema.TaggedError<AsksError>()("AsksError", {
   }
 }
 
-/** What a post names: an ask again by its `id`, else a new one of exactly one of `file` and `text`. */
+/** A post: the poster's turn on its own ask of `id`, else the first turn of a new one. */
 export interface PostInput {
+  readonly text: string;
   readonly title?: string | undefined;
-  readonly file?: string | undefined;
-  readonly text?: string | undefined;
   readonly id?: string | undefined;
   readonly replies?: ReadonlyArray<string> | undefined;
-  /** The poster's comment on the ask of `id`. */
-  readonly comment?: string | undefined;
 }
 
 export interface ListFilter {
@@ -384,42 +237,40 @@ export interface ListFilter {
 }
 
 export type Action =
-  | {
-      readonly kind: "replied";
-      readonly posted: string;
-      readonly key: string;
-      readonly text: string;
-      readonly citations: ReadonlyArray<AskCitation>;
-    }
   | { readonly kind: "snooze"; readonly until: string | null }
   | { readonly kind: "settle" }
   | { readonly kind: "unsettle" };
 
 export interface Asks {
-  /** `pult_ask`: posts as `poster`, a `file` inside `root`, the caller's worktree or project folder, which a relative one resolves against. */
+  /** `pult_ask`, as `poster`. */
   readonly post: (
     poster: Poster,
-    root: string | undefined,
     input: PostInput,
-  ) => Effect.Effect<{ readonly id: string; readonly status: "posted" }, AskRefused>;
-  /** `pult_ask_settle`: the poster's own, silently, with its closing `comment`; `mine` says whether a record's poster is the caller. */
+  ) => Effect.Effect<
+    { readonly id: string; readonly status: "posted"; readonly folder: string },
+    AskRefused
+  >;
+  /** `pult_ask_settle`: the poster's own, silently, with its closing turn; `mine` says whether an ask's poster is the caller. */
   readonly settleOwn: (
     id: string,
     mine: (poster: Poster) => boolean,
-    comment: string | undefined,
+    closing: string | undefined,
   ) => Effect.Effect<{ readonly id: string; readonly status: "settled" }, AskRefused>;
+  /** The asks; the settled ones are read only with `settled`. */
   readonly list: (filter: ListFilter) => Effect.Effect<ReadonlyArray<HeldAsk>, AsksError>;
   /** The ask of `id` as `list` serves it; undefined for an id of no ask, or of one gone. */
   readonly get: (id: string) => Effect.Effect<HeldAsk | undefined, AsksError>;
-  /** The page's actions; undefined for an unknown ask, a string for one refused. The user's settle tells the poster. */
   /**
-   * The user's reply from the composer its row's reply opens, under the ask's header, the ask then
-   * replied; the thread it landed in, undefined for an unknown ask.
+   * The user's turn from the ask's page, whose last turn shown was the file `last`: delivered to the
+   * poster, it un-settles the ask and wakes it, then waits on the poster, or on the user where a
+   * turn of the poster's came after `last`. The ask as it leaves it; undefined for an unknown ask.
    */
   readonly reply: (
     id: string,
-    composed: Composed,
-  ) => Effect.Effect<{ readonly thread: string } | undefined, AsksError>;
+    last: string,
+    reply: Reply,
+  ) => Effect.Effect<HeldAsk | undefined, AsksError>;
+  /** The page's actions; undefined for an unknown ask, a string for one refused. The user's settle tells the poster. */
   readonly act: (
     id: string,
     action: Action,
@@ -434,39 +285,49 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
   const path = yield* Path.Path;
   const lock = yield* Semaphore.make(1);
 
-  const records = path.join(host.dataDir, "asks");
-  const folder = stars.asksFolder;
-  const recordFile = (id: string) => path.join(records, `${id}.json`);
+  const asksFolder = stars.asksFolder;
+  const folderOf = (id: string) => path.join(asksFolder, `${id}.ask`);
   const failed = (operation: AsksError["operation"]) => (cause: unknown) =>
     new AsksError({ operation, cause });
   const unavailable = (error: { readonly message: string }) =>
     new AskRefused({ code: "orchestration_error", message: error.message });
 
-  const write = Effect.fn("Asks.write")(
-    function* (record: AskRecord) {
-      yield* fs.makeDirectory(records, { recursive: true });
-      yield* fs.writeFileString(recordFile(record.id), `${yield* encodeRecord(record)}\n`);
+  /** The asks whose own settle is in, as last read or written: a listing of the open ones leaves them unread. */
+  const settledIds = new Set<string>();
+  const noteSettled = (id: string, state: AskState) =>
+    void (state.settled === null ? settledIds.delete(id) : settledIds.add(id));
+
+  const writeState = Effect.fn("Asks.writeState")(
+    function* (id: string, state: AskState) {
+      yield* fs.writeFileString(path.join(folderOf(id), STATE_FILE), stateText(state));
+      noteSettled(id, state);
     },
     Effect.mapError(failed("write")),
   );
 
-  /** The ask's page, Pult's to write: its kept Markdown, or for an ask of a named file the page its first comment made; undefined before that. */
-  const pageOf = (record: AskRecord) =>
-    record.kept
-      ? record.file
-      : (record.comments ?? []).length > 0
-        ? path.join(folder, `${record.id}.md`)
-        : undefined;
-
-  /** Pult's Markdown or page and the record, gone: the record last, so a removal that fails is retried. */
-  const remove = Effect.fn("Asks.remove")(
-    function* (record: AskRecord) {
-      const page = pageOf(record);
-      if (page !== undefined) yield* fs.remove(page, { force: true });
-      yield* fs.remove(recordFile(record.id), { force: true });
+  /** Writes a turn's file, which must not exist: a turn is never changed, and two of one author in one second fail. */
+  const writeTurn = Effect.fn("Asks.writeTurn")(
+    function* (id: string, name: string, text: string) {
+      const file = path.join(folderOf(id), name);
+      yield* fs.writeFileString(file, text, { flag: "wx" });
+      return file;
     },
     Effect.mapError(failed("write")),
   );
+  const writeLaterTurn = (id: string, at: string, by: Author, text: string) =>
+    writeTurn(id, path.join(COMMENTS, turnName(at, by)), text);
+
+  const turnsOf = Effect.fn("Asks.turnsOf")(function* (id: string, state: AskState) {
+    const comments = path.join(folderOf(id), COMMENTS);
+    const names = (yield* fs.readDirectory(comments)).toSorted();
+    return [
+      { file: path.join(folderOf(id), FIRST_TURN), by: "poster", at: state.opened },
+      ...names.flatMap((name): ReadonlyArray<Turn> => {
+        const turn = parseTurnName(name);
+        return turn === undefined ? [] : [{ file: path.join(comments, name), ...turn }];
+      }),
+    ] satisfies ReadonlyArray<Turn>;
+  });
 
   /** What a thread poster's thread says of its asks: gone once archived or deleted, else settled since when. */
   const threadState = (thread: Thread | null) =>
@@ -474,84 +335,91 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
       ? ("gone" as const)
       : { settled: thread.settledAt };
 
-  /** A record as served now, or undefined where it is gone: its thread archived or deleted, or 7 days past its settle. */
-  const served = Effect.fn("Asks.served")(function* (record: AskRecord, now: number) {
+  /** An ask as served now, or undefined where its thread is archived or deleted. */
+  const served = Effect.fn("Asks.served")(function* (id: string, state: AskState, now: number) {
     const thread =
-      "thread" in record.poster
-        ? threadState(yield* host.threads.get(record.poster.thread))
+      "thread" in state.poster
+        ? threadState(yield* host.threads.get(state.poster.thread))
         : { settled: null };
     if (thread === "gone") return undefined;
-    // The later settle counts, so a thread settled after its ask holds it for 7 days from then.
     const settled =
-      record.settled === null || thread.settled === null
-        ? (record.settled ?? thread.settled)
-        : record.settled > thread.settled
-          ? record.settled
+      state.settled === null || thread.settled === null
+        ? (state.settled ?? thread.settled)
+        : state.settled > thread.settled
+          ? state.settled
           : thread.settled;
-    if (settled !== null && now - millis(settled) >= EXPIRY_MS) return undefined;
     const status: AskStatus =
       settled !== null
         ? "settled"
-        : record.snoozedUntil !== null && millis(record.snoozedUntil) > now
+        : state.snoozedUntil !== null && millis(state.snoozedUntil) > now
           ? "snoozed"
-          : record.replied !== null
+          : state.waitingOn === "poster"
             ? "replied"
             : "posted";
+    const turns = yield* turnsOf(id, state);
     return {
-      id: record.id,
-      title: record.title,
+      id,
+      title: state.title,
       status,
-      file: record.file,
-      page: pageOf(record) ?? record.file,
-      poster: record.poster,
-      posted: record.posted,
-      replied: record.replied,
-      snoozedUntil: record.snoozedUntil,
+      folder: folderOf(id),
+      poster: state.poster,
+      posted: state.posted,
+      replied:
+        state.waitingOn === "poster"
+          ? (turns.findLast((turn) => turn.by === "user")?.at ?? null)
+          : null,
+      snoozedUntil: state.snoozedUntil,
       settled,
-      replies: record.replies ?? [],
+      replies: state.replies,
+      waitingOn: state.waitingOn,
+      turns,
       threadSettled: thread.settled !== null,
     } satisfies HeldAsk;
   });
 
-  /** One record file with its ask as served, removed where gone; undefined for a file that is no record, logged and left. */
-  const loadFile = Effect.fn("Asks.loadFile")(function* (file: string, now: number) {
-    const record = yield* fs.readFileString(file).pipe(
-      Effect.flatMap(decodeRecord),
+  /** One ask's state with the ask as served, its folder removed where it is gone; undefined for a state that cannot be read, logged and left. */
+  const loadFolder = Effect.fn("Asks.loadFolder")(function* (id: string, now: number) {
+    const file = path.join(folderOf(id), STATE_FILE);
+    const state = yield* fs.readFileString(file).pipe(
+      Effect.flatMap(parseState),
       Effect.catchCause((cause) =>
-        Effect.as(Effect.logWarning("An ask's record cannot be read.", { file, cause }), undefined),
+        Effect.as(Effect.logWarning("An ask's state cannot be read.", { file, cause }), undefined),
       ),
     );
-    if (record === undefined) return undefined;
-    const ask = yield* served(record, now);
+    if (state === undefined) return undefined;
+    noteSettled(id, state);
+    const ask = yield* served(id, state, now);
     if (ask === undefined) {
-      yield* remove(record);
+      yield* fs.remove(folderOf(id), { recursive: true, force: true });
+      settledIds.delete(id);
       return undefined;
     }
-    return { record, ask };
+    return { state, ask };
   });
 
-  /** Every record with its ask as served, the gone ones removed; a file that is no record is logged and left. Under the lock. */
-  const load = Effect.gen(function* () {
-    if (!(yield* fs.exists(records))) return [];
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const names = (yield* fs.readDirectory(records)).filter((name) => name.endsWith(".json"));
-    // Eight at a time, as `Stars.find` reads the records, so a load does not grow one read at a time with the asks.
-    const loaded = yield* Effect.forEach(
-      names.toSorted(),
-      (name) => loadFile(path.join(records, name), now),
-      { concurrency: 8 },
-    );
-    return loaded.filter((each) => each !== undefined);
-  }).pipe(Effect.mapError(failed("read")));
+  /** Every ask's state with the ask as served, the gone ones removed, those with a settle of their own only with `settled`. Under the lock. */
+  const load = Effect.fn("Asks.load")(
+    function* (settled: boolean) {
+      if (!(yield* fs.exists(asksFolder))) return [];
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const ids = (yield* fs.readDirectory(asksFolder))
+        .flatMap((name) => ASK_FOLDER.exec(name)?.[1] ?? [])
+        .filter((id) => settled || !settledIds.has(id));
+      // Eight at a time, as `Stars.find` reads the records, so a load does not grow one read at a time with the asks.
+      const loaded = yield* Effect.forEach(ids.toSorted(), (id) => loadFolder(id, now), {
+        concurrency: 8,
+      });
+      return loaded.filter((each) => each !== undefined);
+    },
+    Effect.mapError(failed("read")),
+  );
 
-  /** The one record of `id` with its ask as served, as `load` finds it; undefined for an id of no record. Under the lock. */
+  /** The one ask of `id`, as `load` finds it; undefined for an id of none. Under the lock. */
   const loadOne = Effect.fn("Asks.loadOne")(
     function* (id: string) {
-      // An id names its record's file, so one that is no plain name is no record's.
-      if (!/^[0-9A-Za-z-]+$/.test(id) || !(yield* fs.exists(recordFile(id)))) return undefined;
-      const found = yield* loadFile(recordFile(id), DateTime.toEpochMillis(yield* DateTime.now));
-      // A case-insensitive disk finds the file of another case.
-      return found?.record.id === id ? found : undefined;
+      // An id names its folder, so one that is no plain name is no ask's.
+      if (!ASK_FOLDER.test(`${id}.ask`) || !(yield* fs.exists(folderOf(id)))) return undefined;
+      return yield* loadFolder(id, DateTime.toEpochMillis(yield* DateTime.now));
     },
     Effect.mapError(failed("read")),
   );
@@ -559,274 +427,138 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
   const byPosted = (left: Ask, right: Ask) =>
     left.posted.localeCompare(right.posted) || left.id.localeCompare(right.id);
 
-  const findProject = Effect.map(host.projects.list(), (shells) =>
-    shells.find(
-      (project) => project.archivedAt === null && path.resolve(project.workspaceRoot) === folder,
-    ),
-  );
-  /** Writes Pult's Markdown for an ask, the folder registered as a project where it is not yet. */
-  const keep = Effect.fn("Asks.keep")(
-    function* (id: string, text: string) {
-      yield* fs.makeDirectory(folder, { recursive: true });
-      if ((yield* findProject) === undefined)
-        yield* host.projects.create({ title: "Asks", workspaceRoot: folder });
-      const file = path.join(folder, `${id}.md`);
-      yield* fs.writeFileString(file, text);
-      return file;
-    },
-    Effect.mapError(failed("write")),
-  );
-
-  /** The Markdown of an ask posted with `text`, read from its file for a record from before `text` while the file holds only that; undefined for a named file. */
-  const textOf = Effect.fn("Asks.textOf")(
-    function* (record: AskRecord) {
-      if (!record.kept || record.text !== undefined) return record.text;
-      if ((record.comments ?? []).length > 0)
-        return yield* Effect.die(
-          new Error(`unreachable: the ask ${record.id} has comments and no text`),
-        );
-      return yield* fs.readFileString(record.file);
-    },
-    Effect.mapError(failed("read")),
-  );
-
-  /** A named file's page opens with its chip, then the file's Markdown as it reads now; a file of another kind, or one gone, the chip alone. */
-  const contextHead = Effect.fn("Asks.contextHead")(function* (file: string) {
-    const chip = `Context: \`${file}\``;
-    if (!/\.(md|markdown)$/i.test(file)) return chip;
-    // The page is a copy for reading: a reply already delivered is recorded whatever became of the file.
-    const text = yield* fs
-      .readFileString(file)
-      .pipe(
-        Effect.catchCause((cause) =>
-          Effect.as(
-            Effect.logWarning("An ask's context file cannot be read.", { file, cause }),
-            "",
-          ),
-        ),
-      );
-    const body = text.replace(LEADING_FRONTMATTER, "").trim();
-    return body === "" ? chip : `${chip}\n\n${body}`;
-  });
-
-  /** Writes the ask's page from its record, which holds its `text` where it is Pult's Markdown. */
-  const writePage = (record: AskRecord) =>
-    record.kept
-      ? record.text === undefined
-        ? Effect.die(new Error(`unreachable: the ask ${record.id} is written with no text`))
-        : keep(record.id, pageText(record.text, record.comments ?? []))
-      : (record.comments ?? []).length === 0
-        ? Effect.die(new Error(`unreachable: the ask ${record.id} has no page to write`))
-        : Effect.flatMap(contextHead(record.file), (head) =>
-            keep(record.id, pageText(head, record.comments ?? [])),
-          );
-
-  /** The record and its page, the page first, as an ask's Markdown was written before its record. */
-  const writeWithPage = (record: AskRecord) => Effect.andThen(writePage(record), write(record));
-
-  /** A fresh id: eight hex digits, short enough for the reply's line. */
-  const freshId = Effect.gen(function* () {
-    for (;;) {
-      // @effect-diagnostics-next-line cryptoRandomUUIDInEffect:off -- an extension's entry carries no `SecureRandom`.
-      const id = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
-      if (!(yield* fs.exists(recordFile(id)))) return id;
-    }
+  /** The asks folder, registered as a project where it is not yet. */
+  const keepFolder = Effect.gen(function* () {
+    yield* fs.makeDirectory(asksFolder, { recursive: true });
+    const registered = (yield* host.projects.list()).some(
+      (project) =>
+        project.archivedAt === null && path.resolve(project.workspaceRoot) === asksFolder,
+    );
+    if (!registered) yield* host.projects.create({ title: "Asks", workspaceRoot: asksFolder });
   }).pipe(Effect.mapError(failed("write")));
+
+  // Before anything reads an ask, so none is served twice or missed.
+  if ((yield* convertRecords(path.join(host.dataDir, "asks"), asksFolder)) > 0)
+    // The asks of named files alone never registered the folder. Apart, as the activation waits on no project.
+    yield* keepFolder.pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Pult could not register the asks folder as a project.", { cause }),
+      ),
+      Effect.forkScoped,
+    );
+
+  /** A new ask's folder, its state written last: one without is no ask. */
+  const open = Effect.fn("Asks.open")(
+    function* (text: string, state: AskState) {
+      yield* keepFolder;
+      const slug = askId(state.title);
+      let id = slug;
+      for (let next = 2; yield* fs.exists(folderOf(id)); next++) id = `${slug}-${next}`;
+      yield* fs.makeDirectory(folderOf(id));
+      yield* fs.makeDirectory(path.join(folderOf(id), COMMENTS));
+      yield* writeTurn(id, FIRST_TURN, text);
+      yield* writeState(id, state);
+      return id;
+    },
+    Effect.mapError((error) => (error._tag === "AsksError" ? error : failed("write")(error))),
+  );
 
   const samePoster = (left: Poster, right: Poster) =>
     "star" in left
       ? "star" in right && left.star === right.star
       : "thread" in right && left.thread === right.thread;
 
-  const post: Asks["post"] = (poster, root, input) =>
+  const post: Asks["post"] = (poster, input) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        if (input.file !== undefined && input.text !== undefined)
-          return yield* refused("Pass `file` or `text`, not both.");
-        if (input.text !== undefined && input.text.trim() === "")
-          return yield* refused("`text` is empty: write what you ask.");
+        if (input.text.trim() === "") return yield* refused("`text` is empty: write what you ask.");
         const title = input.title === undefined ? undefined : oneLine(input.title);
         if (title === "")
-          return yield* refused("`title` is empty: leave it out to take the context's first line.");
-        const replies = input.replies === undefined ? undefined : checkReplies(input.replies);
-        if (replies !== undefined && "broken" in replies) return yield* refused(replies.broken);
-        if (input.comment !== undefined && input.id === undefined)
-          return yield* refused(
-            "A `comment` answers one of your asks: pass its `id`, or ask anew without a `comment`.",
-          );
-        const comment = input.comment === undefined ? undefined : checkComment(input.comment);
-        if (comment !== undefined && typeof comment !== "string")
-          return yield* refused(comment.broken);
-        if (input.file !== undefined && root === undefined)
-          return yield* refused(
-            "This thread has no folder, so it cannot name a `file`: pass `text`.",
-          );
-        const file =
-          input.file === undefined || root === undefined
-            ? undefined
-            : path.resolve(root, input.file);
-        // The page opens a named file in its poster's folder.
-        const inside = file === undefined || root === undefined ? "" : path.relative(root, file);
-        if (file !== undefined && (inside.startsWith("..") || path.isAbsolute(inside)))
-          return yield* refused(
-            `\`file\` names ${file}, outside this thread's folder ${root}: name a file in it, or pass \`text\`.`,
-          );
-        // Pult writes the asks' pages there, which a named file could be.
-        const inAsks = file === undefined ? ".." : path.relative(folder, file);
-        if (file !== undefined && inAsks.split(path.sep)[0] !== ".." && !path.isAbsolute(inAsks))
-          return yield* refused(
-            `\`file\` names ${file}, in Pult's asks folder ${folder}, where Pult writes the asks' pages: name a file of your own, or pass \`text\`.`,
-          );
-        const fileText =
-          file === undefined
-            ? undefined
-            : yield* fs
-                .readFileString(file)
-                .pipe(
-                  Effect.mapError(() =>
-                    refused(
-                      `\`file\` names ${file}, which cannot be read as a text file on this server.`,
-                    ),
-                  ),
-                );
-        const all = yield* load.pipe(Effect.mapError(unavailable));
+          return yield* refused("`title` is empty: write one line, or leave it out.");
+        const replies = input.replies === undefined ? [] : checkReplies(input.replies);
+        if ("broken" in replies) return yield* refused(replies.broken);
         const now = iso(yield* DateTime.now);
-        // The same file posted again by its poster is its open ask, asked again.
-        const again =
-          input.id === undefined
-            ? file === undefined
-              ? undefined
-              : all.find(
-                  (each) =>
-                    !each.record.kept &&
-                    each.record.file === file &&
-                    each.ask.status !== "settled" &&
-                    samePoster(each.record.poster, poster),
-                )
-            : all.find((each) => each.record.id === input.id);
-        if (
-          input.id !== undefined &&
-          (again === undefined || !samePoster(again.record.poster, poster))
-        )
-          return yield* again === undefined
-            ? unknownAsk(input.id)
-            : refused(`The ask "${input.id}" is not yours: you may ask again only your own.`);
-        if (again !== undefined) {
-          const { record } = again;
-          if (file !== undefined && (record.kept || record.file !== file))
-            return yield* refused(
-              `The ask "${record.id}" has ${record.kept ? "Pult's Markdown" : `the file ${record.file}`} as its context, not ${file}.`,
-            );
-          if (input.text !== undefined && !record.kept)
-            return yield* refused(
-              `The ask "${record.id}" has the file ${record.file} as its context: change the file, not \`text\`.`,
-            );
-          const comments = record.comments ?? [];
-          // Asking again without answering the user is the miss comments remove.
-          if (comment === undefined && comments.at(-1)?.by === "user")
-            return yield* refused(
-              `The user commented last on the ask "${record.id}": answer with \`pult_ask\`, its \`id\` and your answer as \`comment\`, or settle it with \`pult_ask_settle\`.`,
-            );
-          const next: AskRecord = {
-            ...record,
-            title:
-              title ??
-              (input.text === undefined ? record.title : contextTitle(input.text, record.title)),
-            // A Star's ask is answered where it was asked last.
-            poster,
-            posted: now,
-            replied: null,
-            replyKey: null,
-            snoozedUntil: null,
-            settled: null,
-            replies,
-            // The comment's time is the posting's, so it moves to Inbox and notifies as an ask asked again.
-            comments:
-              comment === undefined
-                ? record.comments
-                : [...comments, { by: "poster", at: now, text: comment }],
-            text:
-              input.text ??
-              (comment === undefined
-                ? record.text
-                : yield* textOf(record).pipe(Effect.mapError(unavailable))),
-          };
-          // A named file's page shows the file as it reads at each asking.
-          yield* (
-            input.text === undefined &&
-            comment === undefined &&
-            (record.kept || comments.length === 0)
-              ? write(next)
-              : writeWithPage(next)
-          ).pipe(Effect.mapError(unavailable));
-          return { id: record.id, status: "posted" as const };
-        }
-        const context = fileText ?? input.text;
-        if (context === undefined)
-          return yield* refused("A new ask passes exactly one of `file` and `text`.");
-        const id = yield* freshId.pipe(Effect.mapError(unavailable));
-        const contextFile = file ?? (yield* keep(id, context).pipe(Effect.mapError(unavailable)));
-        yield* write({
-          id,
-          title: title ?? contextTitle(context, file === undefined ? "Ask" : path.basename(file)),
+        const asked = {
+          // A Star's ask is answered where it was asked last.
           poster,
-          file: contextFile,
-          kept: file === undefined,
+          waitingOn: "user",
           posted: now,
-          replied: null,
           snoozedUntil: null,
           settled: null,
           replies,
-          ...(file === undefined ? { text: context } : {}),
-        }).pipe(Effect.mapError(unavailable));
-        return { id, status: "posted" as const };
+          replyKey: null,
+        } as const;
+        if (input.id === undefined) {
+          const id = yield* open(input.text, {
+            ...asked,
+            title: title ?? contextTitle(input.text, "Ask"),
+            opened: now,
+          }).pipe(Effect.mapError(unavailable));
+          return { id, status: "posted" as const, folder: folderOf(id) };
+        }
+        const { id } = input;
+        const found = yield* loadOne(id).pipe(Effect.mapError(unavailable));
+        if (found === undefined) return yield* unknownAsk(id);
+        const { state } = found;
+        if (!samePoster(state.poster, poster))
+          return yield* refused(
+            `The ask "${id}" is not yours: you may add a turn only to your own.`,
+          );
+        yield* writeLaterTurn(id, now, "poster", input.text).pipe(
+          Effect.andThen(writeState(id, { ...state, ...asked, title: title ?? state.title })),
+          Effect.mapError(unavailable),
+        );
+        return { id, status: "posted" as const, folder: folderOf(id) };
       }),
     );
 
-  const settleOwn: Asks["settleOwn"] = (id, mine, input) =>
+  const settleOwn: Asks["settleOwn"] = (id, mine, closing) =>
     lock.withPermits(1)(
       Effect.gen(function* () {
-        const comment = input === undefined ? undefined : checkComment(input);
-        if (comment !== undefined && typeof comment !== "string")
-          return yield* refused(comment.broken);
-        const found = (yield* load.pipe(Effect.mapError(unavailable))).find(
-          (each) => each.record.id === id,
-        );
+        const broken = closing === undefined ? undefined : brokenClosing(closing);
+        if (broken !== undefined) return yield* refused(broken);
+        const found = yield* loadOne(id).pipe(Effect.mapError(unavailable));
         if (found === undefined) return yield* unknownAsk(id);
-        const { record } = found;
-        if (!mine(record.poster))
+        const { state } = found;
+        if (!mine(state.poster))
           return yield* refused(`The ask "${id}" is not yours: you may settle only your own.`);
-        // Its own settle: one of its thread's still takes the poster's closing comment.
-        if (comment !== undefined && record.settled !== null)
+        // Its own settle: one of its thread's still takes the poster's closing turn.
+        if (closing !== undefined && state.settled !== null)
           return yield* refused(
-            `The ask "${id}" is already settled, so it takes no closing \`comment\`: reopen it with \`pult_ask\`, its \`id\` and a \`comment\`, if the user should read more.`,
+            `The ask "${id}" is already settled, so it takes no closing \`text\`: reopen it with \`pult_ask\`, its \`id\` and a \`text\`, if the user should read more.`,
           );
         const now = iso(yield* DateTime.now);
-        if (comment !== undefined)
-          yield* writeWithPage({
-            ...record,
-            settled: now,
-            comments: [
-              ...(record.comments ?? []),
-              { by: "poster", at: now, text: comment, closing: true },
-            ],
-            text: yield* textOf(record).pipe(Effect.mapError(unavailable)),
-          }).pipe(Effect.mapError(unavailable));
-        else if (record.settled === null)
-          yield* write({ ...record, settled: now }).pipe(Effect.mapError(unavailable));
+        // A closing turn is the poster's latest: it takes the chips and leaves the user's turn answered.
+        if (closing !== undefined)
+          yield* writeLaterTurn(id, now, "poster", closing).pipe(
+            Effect.andThen(
+              writeState(id, {
+                ...state,
+                waitingOn: "user",
+                posted: now,
+                settled: now,
+                replies: [],
+                replyKey: null,
+              }),
+            ),
+            Effect.mapError(unavailable),
+          );
+        else if (state.settled === null)
+          yield* writeState(id, { ...state, settled: now }).pipe(Effect.mapError(unavailable));
         return { id, status: "settled" as const };
       }),
     );
 
   const list: Asks["list"] = (filter) =>
     lock
-      .withPermits(1)(load)
+      .withPermits(1)(load(filter.settled))
       .pipe(
         Effect.map((all) =>
           all
             .map((each) => each.ask)
             .filter(
               ({ poster, status }) =>
+                // One settled only because its thread is has been read all the same.
                 (filter.settled || status !== "settled") &&
                 (filter.thread === undefined ||
                   ("thread" in poster && poster.thread === filter.thread)) &&
@@ -838,23 +570,19 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
         ),
       );
 
-  const get: Asks["get"] = (id) =>
-    Effect.map(lock.withPermits(1)(loadOne(id)), (found) => found?.ask);
+  /** The ask of `id` as served. Under the lock. */
+  const servedOne = (id: string) => Effect.map(loadOne(id), (found) => found?.ask);
+
+  const get: Asks["get"] = (id) => lock.withPermits(1)(servedOne(id));
 
   /** Tells the poster a notice of Pult's about its ask, once per `key`: a retry after a failure tells it again, a repeat replays. */
-  const tellPoster = Effect.fn("Asks.tellPoster")(function* (
-    record: AskRecord,
-    text: string,
-    key: string,
-  ) {
-    const about = `Pult, about your ask ${record.id} "${headerTitle(record.title)}"`;
-    const notice = caption("From Pult, about the ask", headerTitle(record.title), {
-      row: record.id,
-    });
-    if ("star" in record.poster) {
+  const tellPoster = Effect.fn("Asks.tellPoster")(function* (ask: Ask, text: string, key: string) {
+    const about = `Pult, about your ask ${ask.id} "${headerTitle(ask.title)}"`;
+    const notice = caption("From Pult, about the ask", headerTitle(ask.title), { row: ask.id });
+    if ("star" in ask.poster) {
       const told = yield* stars.tell({
-        star: record.poster.star,
-        channel: record.poster.channel,
+        star: ask.poster.star,
+        channel: ask.poster.channel,
         text,
         // `[From <from>, to your channel <to>]`, the notice's line.
         from: { line: about, caption: notice },
@@ -862,150 +590,209 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
       });
       if (told === "gone")
         yield* Effect.logWarning("An ask's Star is gone: Pult's notice is told to no one.", {
-          askId: record.id,
-          starId: record.poster.star,
+          askId: ask.id,
+          starId: ask.poster.star,
           key,
         });
       return;
     }
-    if ((yield* host.threads.get(record.poster.thread)) === null) return;
+    if ((yield* host.threads.get(ask.poster.thread)) === null) return;
     yield* host.threads.send({
-      threadId: record.poster.thread,
+      threadId: ask.poster.thread,
       key,
       header: { line: `[From ${about}]`, caption: notice },
       text,
     });
   });
 
-  /** Tells the poster of the user's settle, once per posting. */
-  const tellSettled = (record: AskRecord) =>
+  /** Tells the poster of the user's settle, once per posting and turn of the user's since: a turn un-settles it. */
+  const tellSettled = (ask: Ask, state: AskState) =>
     tellPoster(
-      record,
-      settleText(record.replied !== null),
-      `ask-settled:${record.id}:${record.posted}`,
+      ask,
+      settleText(state.waitingOn === "poster"),
+      `ask-settled:${ask.id}:${ask.posted}${state.replyKey === null ? "" : `:${state.replyKey}`}`,
     );
 
   const act: Asks["act"] = Effect.fn("Asks.act")(function* (id, action) {
-    const find = loadOne(id);
     // Told before it is written, so a notice that fails fails the settle, to be tried again.
-    const before = action.kind === "settle" ? yield* lock.withPermits(1)(find) : undefined;
+    const before = action.kind === "settle" ? yield* lock.withPermits(1)(loadOne(id)) : undefined;
     if (action.kind === "settle") {
       if (before === undefined) return undefined;
       if (before.ask.status !== "settled")
-        yield* tellSettled(before.record).pipe(Effect.mapError(failed("tell")));
+        yield* tellSettled(before.ask, before.state).pipe(Effect.mapError(failed("tell")));
     }
-    const changed: undefined | { readonly refused: string } | { readonly record: AskRecord } =
-      yield* lock.withPermits(1)(
-        Effect.gen(function* () {
-          const found = yield* find;
-          if (found === undefined) return undefined;
-          const { record, ask } = found;
-          const now = iso(yield* DateTime.now);
-          // Its thread's settle is the thread's to undo.
-          if (action.kind === "unsettle" && record.settled === null && ask.settled !== null)
-            return {
-              refused: "The ask reads as settled because its thread is: un-settle the thread.",
-            };
-          if (action.kind === "replied") {
-            // The comment is the user's whatever the posting; it marks only the posting it answered replied.
-            const next: AskRecord = {
-              ...record,
-              ...(record.posted === action.posted
-                ? // A reply moves it to Working, from Snoozed too.
-                  { replied: now, replyKey: action.key, snoozedUntil: null }
-                : {}),
-              comments: [
-                ...(record.comments ?? []),
-                {
-                  by: "user",
-                  at: now,
-                  text: action.text,
-                  ...(action.citations.length === 0 ? {} : { citations: action.citations }),
-                },
-              ],
-              text: yield* textOf(record),
-            };
-            yield* writeWithPage(next);
-            return { record: next };
-          }
+    return yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        const found = yield* loadOne(id);
+        if (found === undefined) return undefined;
+        const { state, ask } = found;
+        // Its thread's settle is the thread's to undo.
+        if (action.kind === "unsettle" && state.settled === null && ask.settled !== null)
+          return {
+            refused: "The ask reads as settled because its thread is: un-settle the thread.",
+          };
+        if (action.kind === "settle") {
+          // Its poster may have settled it meanwhile, with a closing turn.
+          if (ask.status === "settled") return ask;
           // Asked again while its poster was told, so the settle is of a posting gone by.
-          if (action.kind === "settle" && record.posted !== before?.record.posted)
+          if (state.posted !== before?.state.posted)
             return {
               refused:
                 "The ask was asked again as you settled it, so it is not settled: settle it again if you mean the ask as asked now.",
             };
-          const next: AskRecord =
-            action.kind === "snooze"
-              ? { ...record, snoozedUntil: action.until }
-              : action.kind === "unsettle"
-                ? { ...record, settled: null }
-                : ask.status === "settled"
-                  ? record
-                  : { ...record, settled: now };
-          if (next !== record) yield* write(next);
-          return { record: next };
+        }
+        yield* writeState(
+          id,
+          action.kind === "snooze"
+            ? { ...state, snoozedUntil: action.until }
+            : action.kind === "unsettle"
+              ? { ...state, settled: null }
+              : { ...state, settled: iso(yield* DateTime.now) },
+        );
+        return yield* servedOne(id);
+      }),
+    );
+  });
+
+  /** Saves the upload at the top of the ask's folder, as `name` or, where that is taken, with `-2` and on before its extension; noted in `written` before its first byte. */
+  const saveAttachment = Effect.fn("Asks.saveAttachment")(
+    function* (id: string, upload: string, name: string, written: Array<string>) {
+      const extension = path.extname(name);
+      const stem = path.basename(name, extension);
+      let file = path.join(folderOf(id), name);
+      for (let next = 2; yield* fs.exists(file); next++)
+        file = path.join(folderOf(id), `${stem}-${next}${extension}`);
+      written.push(file);
+      yield* fs.copyFile(upload, file);
+      return file;
+    },
+    Effect.mapError(failed("reply")),
+  );
+
+  const reply: Asks["reply"] = Effect.fn("Asks.reply")(
+    function* (id, last, sent) {
+      const unheld = unheldKind(sent);
+      if (unheld !== undefined)
+        return yield* failed("reply")(
+          new Error(`todo: a "${unheld}" in a turn, which holds text, citations and attachments`),
+        );
+      // @effect-diagnostics-next-line cryptoRandomUUIDInEffect:off -- an extension's entry carries no `SecureRandom`.
+      const key = `ask-reply:${id}:${crypto.randomUUID()}`;
+      /** What the turn wrote, taken back if it is not delivered. */
+      const written: Array<string> = [];
+      const delivered = yield* Effect.gen(function* () {
+        // Written first, so a turn the disk or the second refuses is never delivered.
+        const turn = yield* lock.withPermits(1)(
+          Effect.gen(function* () {
+            const found = yield* loadOne(id);
+            if (found === undefined) return undefined;
+            const { ask } = found;
+            if (!ask.turns.some((each) => each.file === last))
+              return yield* failed("reply")(
+                new Error(`the page showed ${last} last, which is no turn of this ask.`),
+              );
+            const files = new Map<string, string>();
+            for (const attachment of sent.attachments) {
+              const upload = yield* stars.upload(attachment).pipe(Effect.mapError(failed("reply")));
+              if (upload === undefined)
+                return yield* failed("reply")(
+                  new Error(`the attachment "${attachment.name}" was removed or has expired.`),
+                );
+              files.set(
+                attachment.id,
+                yield* saveAttachment(id, upload, attachmentName(attachment.name), written),
+              );
+            }
+            // A path relative to the folder the page cites from, read as the turn's where it names one.
+            const text = replyText(sent, files, stars.opensAsChip, (file) =>
+              path.isAbsolute(file)
+                ? file
+                : (ask.turns.find((each) => each.file.endsWith(`${path.sep}${file}`))?.file ??
+                  file),
+            );
+            written.push(yield* writeLaterTurn(id, iso(yield* DateTime.now), "user", text));
+            return { ask, text };
+          }),
+        );
+        if (turn === undefined) return false;
+        const { poster } = turn.ask;
+        const from = replyHeader(turn.ask);
+        yield* (
+          "star" in poster
+            ? stars.reply({ ...poster, text: turn.text, from, key })
+            : host.threads.send({
+                threadId: poster.thread,
+                key,
+                header: from,
+                composed: {
+                  text: turn.text,
+                  attachments: [],
+                  model: null,
+                  runtimeMode: null,
+                  interactionMode: null,
+                },
+              })
+        ).pipe(Effect.mapError(failed("reply")));
+        return true;
+      }).pipe(
+        Effect.onError(() =>
+          Effect.forEach(written, (file) => fs.remove(file, { force: true }), {
+            discard: true,
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("What an undelivered turn wrote could not be removed.", {
+                written,
+                cause,
+              }),
+            ),
+          ),
+        ),
+      );
+      if (!delivered) return undefined;
+      return yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const found = yield* loadOne(id);
+          if (found === undefined) return undefined;
+          const { turns } = found.ask;
+          // Read with the state it changes, so a turn of the poster's during the delivery counts too.
+          const crossed =
+            turns.findLastIndex((each) => each.by === "poster") >
+            turns.findIndex((each) => each.file === last);
+          yield* writeState(id, {
+            ...found.state,
+            waitingOn: crossed ? "user" : "poster",
+            snoozedUntil: null,
+            settled: null,
+            replyKey: key,
+          });
+          return yield* servedOne(id);
         }),
       );
-    if (changed === undefined) return undefined;
-    if ("refused" in changed) return { refused: changed.refused };
-    const ask = yield* served(changed.record, DateTime.toEpochMillis(yield* DateTime.now)).pipe(
-      Effect.mapError(failed("read")),
-    );
-    // Just written, and found by the load that drops what is gone.
-    return ask ?? (yield* Effect.die(new Error(`The ask ${id} went as it was changed.`)));
-  });
+    },
+    // A page gone as it sends does not part a turn from its delivery or its state.
+    Effect.uninterruptible,
+  );
 
-  const reply: Asks["reply"] = Effect.fn("Asks.reply")(function* (id, composed) {
-    const found = yield* lock.withPermits(1)(loadOne(id));
-    if (found === undefined) return undefined;
-    const { ask, record } = found;
-    const header = replyHeader(ask);
-    const from = { line: header.line, caption: header.caption };
-    // @effect-diagnostics-next-line cryptoRandomUUIDInEffect:off -- an extension's entry carries no `SecureRandom`.
-    const key = `ask-reply:${ask.id}:${crypto.randomUUID()}`;
-    const thread =
-      "star" in ask.poster
-        ? yield* stars
-            .reply({ star: ask.poster.star, channel: ask.poster.channel, composed, from, key })
-            .pipe(Effect.mapError(failed("reply")))
-        : yield* host.threads
-            .send({ threadId: ask.poster.thread, key, header: from, composed })
-            .pipe(Effect.mapError(failed("reply")), Effect.as(ask.poster.thread));
-    // The posting it answered: one asked again meanwhile stays in Inbox.
-    yield* act(id, {
-      kind: "replied",
-      posted: ask.posted,
-      key,
-      text: composed.text,
-      // A path relative to the poster's checkout, the composer's for a file of it, read as the ask's file where it names it.
-      citations: citationsOf(composed, (file) =>
-        !path.isAbsolute(file) && record.file.endsWith(`${path.sep}${file}`) ? record.file : file,
-      ),
-    });
-    return { thread };
-  });
-
-  // The turn a reply started ended, the ask still replied: its poster is told, once per reply.
-  // A reply's message id carries its key, `<name>:<key>` into a thread, `deliver`'s
+  // The run a turn started ended, the ask still waiting on its poster, who is told, once per turn.
+  // A turn's message id carries its key, `<name>:<key>` into a thread, `deliver`'s
   // `pult:star-message:<star>:<key>:<path>` into a Star's channel.
   const tellUnanswered = Effect.fn("Asks.tellUnanswered")(function* (messageId: string) {
-    const found = (yield* lock.withPermits(1)(load)).find(
-      ({ record, ask }) =>
-        record.replyKey != null &&
-        messageId.includes(`:${record.replyKey}`) &&
+    const found = (yield* lock.withPermits(1)(load(false))).find(
+      ({ state, ask }) =>
+        state.replyKey !== null &&
+        messageId.includes(`:${state.replyKey}`) &&
         ask.status === "replied",
     );
     if (found === undefined) return;
-    const { record } = found;
-    yield* tellPoster(record, UNANSWERED_TEXT, `ask-unanswered:${record.replyKey}`);
+    yield* tellPoster(found.ask, UNANSWERED_TEXT, `ask-unanswered:${found.state.replyKey}`);
   });
   yield* Effect.forkScoped(
     Stream.runForEach(host.threadEvents, (event) =>
-      // Only a reply's message names an ask's reply key.
+      // Only a turn's message names an ask's reply key.
       event._tag === "run-completed" && event.messageId.includes(":ask-reply:")
         ? tellUnanswered(event.messageId).pipe(
             Effect.catchCause((cause) =>
-              Effect.logWarning("Pult could not tell a poster its ask's reply went unanswered.", {
+              Effect.logWarning("Pult could not tell a poster its ask's turn went unanswered.", {
                 messageId: event.messageId,
                 cause,
               }),

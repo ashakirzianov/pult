@@ -134,21 +134,21 @@ describe("AGENTS.md", () => {
       assert.include(AGENTS_TEXT, tool);
     assert.include(
       AGENTS_TEXT,
-      '`[In reply to your ask <id> "<title>", to your channel <channel>]`',
+      '`[In reply to your ask <id> "<title>", its turns in <folder>, to your channel <channel>]`',
     );
     assert.include(
       AGENTS_TEXT,
-      'a message opening `[From Pult, about your ask <id> "<title>", to your channel <channel>]` tells you if the user settles the ask, or if a turn that received a comment ended with the ask neither answered nor settled.',
+      'a message opening `[From Pult, about your ask <id> "<title>", to your channel <channel>]` tells you if the user settles the ask, or if a run that received a turn of theirs ended with the ask neither answered nor settled.',
     );
     assert.notInclude(AGENTS_TEXT, ".pult/asks");
   });
 
-  it("tells the Star that an answer to a comment is a comment on the ask, and where the rounds are", () => {
+  it("tells the Star that its answer is a turn on the ask, and where the rounds are", () => {
     assert.include(
       AGENTS_TEXT,
-      "so answer on the ask: `pult_ask` with its `id` and your answer as `comment`, which shows it on the page and returns the ask to their Inbox.",
+      "so answer on the ask: `pult_ask` with its `id` and your answer as `text`, which adds your turn and returns the ask to their Inbox.",
     );
-    assert.include(AGENTS_TEXT, "the file `pult_ask_list` names as `page`");
+    assert.include(AGENTS_TEXT, "`bundle.md` the first and `comments/` the rest in order");
   });
 
   it("calls .pult/schedules/ the Star's, and names the runs' record", () => {
