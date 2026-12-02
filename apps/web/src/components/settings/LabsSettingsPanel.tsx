@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
 
+import { webBrand } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Button } from "../ui/button";
@@ -421,6 +422,8 @@ function AgentFeedbackRow() {
   const m = useMessages();
   const mixed = useScopedSettingsMixed(["agentFeedback"]);
   if (
+    // Pult: a brand can hide the row.
+    webBrand.hidesAgentFeedback ||
     scope.kind === "project" ||
     scope.kind === "checkout" ||
     connectedEnvironments.length === 0 ||

@@ -21,7 +21,8 @@ import {
   upstreamTextPlugin,
 } from "./upstream-text.ts";
 
-const DESKTOP = NodePath.resolve(import.meta.dirname, "../../apps/desktop");
+const ROOT = NodePath.resolve(import.meta.dirname, "../..");
+const DESKTOP = NodePath.join(ROOT, "apps/desktop");
 
 const pult = (await loadUpstreamText(
   await loadDesktopBrand({ T3CODE_DESKTOP_BRAND: "apps/pult/desktop/src/brand.ts" }),
@@ -192,6 +193,40 @@ describe("a renamed text", () => {
     });
     assert.include(code, "Restart T3 Code on ");
     assert.include(code, "Restart Pult on this device, through Hosted Connect.");
+  });
+
+  it("keeps T3 Code where Anton ruled the new name false", () => {
+    const { handler } = upstreamTextPlugin(pult).transform;
+    const built = (file: string) => {
+      const path = NodePath.join(ROOT, file);
+      const code = NodeFS.readFileSync(path, "utf8");
+      // The rename reads no plugin context.
+      return handler.call({} as Rolldown.TransformPluginContext, code, path)?.code ?? code;
+    };
+    for (const [file, texts] of Object.entries({
+      "apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx": [
+        'Revoke "T3 Code · …" or "Pult · …" in',
+        'Revoke \\"Pult · …\\" in',
+      ],
+      "apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx": [
+        "Eligible usage in T3 Code uses your ChatGPT plan",
+      ],
+      "packages/shared/src/usageLimits.ts": ["using my ChatGPT plan in T3 Code."],
+      "apps/web/src/components/settings/MultipleAccountsNote.tsx": ["accounts in T3 Code."],
+      "apps/web/src/i18n/translations/en.json": [
+        '" accounts in T3 Code."',
+        '"Revoke \\"Pult · …\\" in',
+      ],
+      "apps/server/src/device/SshDeviceHost.ts": ["run T3 Code on it and connect"],
+      "apps/server/src/binCli.ts": ["Run T3 Code in this terminal and open it"],
+      "apps/server/src/cli/server.ts": [
+        "Run Pult in this terminal, with no browser.",
+        "Run T3 Code in this terminal without opening a browser",
+      ],
+      "apps/server/src/cli/feedback.ts": ["Send feedback about T3 Code to the T3 team."],
+      "apps/server/src/policy/policyTemplates.ts": ["Disabled stops T3 Code from sending"],
+    }))
+      for (const text of texts) assert.include(built(file), text, file);
   });
 
   it("has Pult's addresses, and upstream's default server brand", async () => {

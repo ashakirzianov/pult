@@ -364,6 +364,44 @@ const keptTexts: ReadonlyArray<KeptText> = [
     text: "reporting that T3 Code there is down",
     why: "a peer may be T3 Code's (`PeerMcpClient.ts`)",
   },
+  // Texts the new name made false, which keep T3 Code's by Anton's ruling (`upstream-text-renamed-at-build`).
+  {
+    text: "Eligible usage in T3 Code uses your ChatGPT plan",
+    why: "OpenAI knows the app by T3 Code's name, the client Codex reports (`CODEX_CLIENT_NAME`; `ChatGptWelcomeCoordinator.tsx`)",
+  },
+  {
+    text: "I've reached the limit for using my ChatGPT plan in T3 Code",
+    why: "the request a user copies to their workspace's admin, worded by OpenAI's partner guidelines, under the name OpenAI knows (`usageLimits.ts`)",
+  },
+  {
+    text: "</Var> accounts in T3 Code.",
+    built: '" accounts in T3 Code."',
+    why: "T3's advice, linked to T3 Code's FAQ (`MultipleAccountsNote.tsx`)",
+  },
+  {
+    text: "run T3 Code on it and connect to that environment",
+    why: "a Windows host can run T3 Code, and Pult has no Windows app (`SshDeviceHost.ts`)",
+  },
+  {
+    text: "Run T3 Code in this terminal and open it in your browser",
+    why: "`t3 --help`, whose `t3 up` sets up T3 Code's release for other devices (`binCli.ts`)",
+  },
+  {
+    text: "Run T3 Code in this terminal without opening a browser",
+    why: "`t3 serve --help`, which says the background service runs it too, and that service runs T3 Code's release (`server.ts`)",
+  },
+  {
+    text: "Send feedback about T3 Code to the T3 team",
+    why: "`t3 feedback --help`: feedback goes to T3's team, and Pult's brand has nowhere to send it (`feedback.ts`, `brand.ts`)",
+  },
+  {
+    text: "Disabled stops T3 Code from sending product usage data",
+    why: "a policy's help on usage data, true of T3 Code, while Pult's brand sends none (`policyTemplates.ts`, `brand.ts`)",
+  },
+  {
+    text: 'Revoke "T3 Code · …" or',
+    why: "a peer link made before the rename carries T3 Code's name, one made after Pult's (`LinkedEnvironmentsSettings.tsx`, `PeerLinks.ts`)",
+  },
   // Pult's own texts, and others'.
   {
     text: "T3 Connect is not available in Pult.",

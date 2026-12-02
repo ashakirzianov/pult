@@ -24,6 +24,8 @@ export const webBrand: WebBrand =
         wordmarkUrl: null,
         t3Repository: true,
         hidesDataNotices: false,
+        hidesAgentFeedback: false,
+        renamesUpstreamText: false,
       }
     : __T3CODE_WEB_BRAND__;
 

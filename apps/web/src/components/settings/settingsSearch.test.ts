@@ -58,15 +58,18 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
-  it("finds the privacy policy unless the brand hides its notices", () => {
-    const found = () => searchSettings("privacy policy").map((item) => item.id);
-    expect(found()).toContain("privacy-policy");
-    const brand: { hidesDataNotices: boolean } = webBrand;
-    brand.hidesDataNotices = true;
+  it.each([
+    ["privacy policy", "privacy-policy", "hidesDataNotices"],
+    ["agent feedback", "agent-feedback", "hidesAgentFeedback"],
+  ] as const)("finds the %s unless the brand hides it", (query, id, hides) => {
+    const found = () => searchSettings(query).map((item) => item.id);
+    expect(found()).toContain(id);
+    const brand: Record<typeof hides, boolean> = webBrand;
+    brand[hides] = true;
     try {
-      expect(found()).not.toContain("privacy-policy");
+      expect(found()).not.toContain(id);
     } finally {
-      brand.hidesDataNotices = false;
+      brand[hides] = false;
     }
   });
 

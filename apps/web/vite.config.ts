@@ -36,6 +36,8 @@ const webBrand: WebBrand = {
   productionStageLabel: brand.productionStageLabel,
   t3Repository: brand.server?.t3Repository ?? true,
   hidesDataNotices: brand.server?.analytics === null,
+  hidesAgentFeedback: brand.server?.analytics === null,
+  renamesUpstreamText: brand.upstreamText !== undefined,
   wordmarkUrl:
     brand.webWordmark === null
       ? null

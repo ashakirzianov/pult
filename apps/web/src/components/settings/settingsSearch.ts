@@ -1740,8 +1740,9 @@ export function settingsForThisPlatform(
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
   return items.filter(
     (item) =>
-      // Pult: a brand can hide the row.
+      // Pult: a brand can hide the rows.
       (!webBrand.hidesDataNotices || item.id !== "privacy-policy") &&
+      (!webBrand.hidesAgentFeedback || item.id !== "agent-feedback") &&
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&

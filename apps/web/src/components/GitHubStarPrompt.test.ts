@@ -129,6 +129,20 @@ describe("recordPromptSent", () => {
     vi.unstubAllGlobals();
   });
 
+  it("never asks under a brand that is not T3 Code's repository", async () => {
+    setup({ sent: 5 });
+    const session = await startSession();
+    const brand: { t3Repository: boolean } = (await import("../branding")).webBrand;
+    brand.t3Repository = false;
+    try {
+      await session.send();
+      expect(add).not.toHaveBeenCalled();
+    } finally {
+      brand.t3Repository = true;
+    }
+    vi.unstubAllGlobals();
+  });
+
   it("never asks when a dismissal could not be saved", async () => {
     setup({ sent: 5, writable: false });
     await (await startSession()).send();

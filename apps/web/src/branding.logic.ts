@@ -23,10 +23,17 @@ export interface WebBrand {
   readonly productionStageLabel: boolean;
   /** The wordmark's image URL; `null` draws T3 Code's. */
   readonly wordmarkUrl: string | null;
-  /** Offers what works in T3 Code's repository: `npx t3 triage`, and its issue form. */
+  /** Offers what works in T3 Code's repository: `npx t3 triage`, its issue form, its star prompt. */
   readonly t3Repository: boolean;
   /** Hides the notices about usage data and T3's privacy policy. */
   readonly hidesDataNotices: boolean;
+  /** Hides the Agent feedback setting, for a server that has nowhere to send it. */
+  readonly hidesAgentFeedback: boolean;
+  /**
+   * Its build renames upstream's text, so a peer link may carry either name. Pult's page, which
+   * always renames, leaves it false: it mounts none of the texts that read it.
+   */
+  readonly renamesUpstreamText: boolean;
 }
 
 /**

@@ -23,6 +23,7 @@ import { PlusIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
+import { webBrand } from "~/branding";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useEnvironment } from "~/state/environments";
 import { mintPairingCodeOn } from "~/state/peerPairingCode";
@@ -685,10 +686,16 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
         toastManager.add({
           type: "warning",
           title: gt("{label} did not answer", { label: link.label }),
-          description: gt(
-            "Revoke \"T3 Code · …\" in {label}''s Sharing & access to end the session there too.",
-            { label: link.label },
-          ),
+          // Pult: a link made before the rename carries T3 Code's name (`PeerLinks.ts`).
+          description: webBrand.renamesUpstreamText
+            ? gt(
+                'Revoke "T3 Code · …" or "T3 Code · …" in {label}\'\'s Sharing & access to end the session there too.',
+                { label: link.label },
+              )
+            : gt(
+                "Revoke \"T3 Code · …\" in {label}''s Sharing & access to end the session there too.",
+                { label: link.label },
+              ),
         });
       }
     } else if (!isAtomCommandInterrupted(result)) {
