@@ -25,9 +25,11 @@ export interface ThreadViewHost {
   /**
    * A new thread in the project, which the view went to (upstream's New
    * thread on branch, send and new): the shell selects the project's draft,
-   * whose view takes up the draft the view remembered for the project.
+   * whose view takes up the draft the view remembered for the project and
+   * makes it a server's; or, with `draft`, the server's draft of that id,
+   * which it became, or moved to the project.
    */
-  readonly openDraft: (environmentId: string, projectId: string) => void;
+  readonly openDraft: (environmentId: string, projectId: string, draft?: string) => void;
   /**
    * Answers a miss's text, or none once it opened or offered a pick; the shell notifies the miss
    * unless `showsMiss`, a chip's click, whose menu heads with it.

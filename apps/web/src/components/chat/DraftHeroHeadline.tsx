@@ -6,7 +6,7 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useRef, useState } from "react";
+import { use, useRef, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import { shortcutLabelForCommand } from "~/keybindings";
@@ -45,6 +45,7 @@ import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from 
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
+import { ShellComposerOptions } from "./ShellComposerOptions";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
 
@@ -79,6 +80,7 @@ export function DraftHeroHeadline({
   const openProjectDraft = useNewThreadHandler();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const shellMoveDraft = use(ShellComposerOptions).moveDraft; // Pult.
   const [pickerQuery, setPickerQuery] = useState("");
   const pickerFilter = useComboboxFilter();
   const highlightedPickerValueRef = useRef<string | null>(null);
@@ -171,6 +173,11 @@ export function DraftHeroHeadline({
       return;
     }
     pendingScratchRef.current = null;
+    // Pult: a server's draft's project is the app's to move (`ShellComposerOptions.moveDraft`).
+    if (shellMoveDraft !== null) {
+      shellMoveDraft({ environmentId: project.environmentId, projectId: project.id });
+      return;
+    }
     if (!moveDraftToProject(draftId, project)) {
       void openProjectDraft(scopeProjectRef(project.environmentId, project.id));
     }

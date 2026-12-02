@@ -756,13 +756,14 @@ export const decodeKept = (body: unknown): KeptAnswer => keptAnswer(body, "kept"
 export const readMonoreKept = (credential: Credential) =>
   ask(credential, "GET", "/monore/kept", decodeKept);
 
-/** The plugin's drafts of new threads (monore `pult/tasks/thread-drafts.task`): `GET drafts`, and a draft's save, start and discard, asked only where `about` lists it. */
+/** The plugin's drafts of new threads (monore `pult/tasks/thread-drafts.task`): `GET drafts`, and a draft's create, save, start and discard, asked only where `about` lists it. */
 export const DRAFTS_FEATURE = "thread-drafts";
 
 /** What the page saves of a draft: each field given replaces the draft's. */
 export type ServerDraftChange = Partial<
   Pick<
     ServerDraft,
+    | "projectId"
     | "message"
     | "workspaceStrategy"
     | "modelSelection"
@@ -819,6 +820,13 @@ const draftPath = (id: string) => `/drafts/${encodeURIComponent(id)}`;
 /** The server's drafts not yet started. */
 export const readDrafts = (credential: Credential) =>
   ask(credential, "GET", "/drafts", decodeDrafts);
+
+/** What a draft the page makes holds (New Thread's), by an id the page picked. */
+export type NewServerDraft = Omit<ServerDraft, "id" | "snoozedUntil" | "created">;
+
+/** Makes a draft of the id the page picked; made again, the draft already there. */
+export const createDraft = (credential: Credential, id: string, draft: NewServerDraft) =>
+  ask(credential, "POST", `${draftPath(id)}/create`, (body) => serverDraft(body, "draft"), draft);
 
 /** Saves the page's change of a draft; refused for a draft gone or started. */
 export const saveDraft = (credential: Credential, id: string, change: ServerDraftChange) =>

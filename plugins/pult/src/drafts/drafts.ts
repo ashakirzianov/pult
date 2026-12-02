@@ -30,6 +30,10 @@ const OpenDraft = Schema.Struct({
 });
 export type OpenDraft = typeof OpenDraft.Type;
 
+/** A draft a page makes (New Thread), by an id it picked: what it holds then, its snooze and time the server's. */
+const { id: _id, snoozedUntil: _snoozed, created: _created, ...pageFields } = OpenDraft.fields;
+export const PageDraft = Schema.Struct(pageFields);
+
 /** A draft the user sent: its thread's from then on, kept so whoever prepared it can find the thread. */
 const StartedDraft = Schema.Struct({
   id: Schema.String,
@@ -48,9 +52,10 @@ const encodeRecord = Schema.encodeEffect(Schema.fromJsonString(DraftRecord));
 
 export const isStarted = (draft: DraftRecord): draft is StartedDraft => "threadId" in draft;
 
-/** What a change of a draft not yet started may set: each field given replaces the draft's. */
+/** What a change of a draft not yet started may set: each field given replaces the draft's; its project only from a page (`routes.ts`), the tools taking none. */
 export const DraftChange = Schema.Struct({
   title: Schema.optional(Schema.String),
+  projectId: Schema.optional(Schema.String),
   message: Schema.optional(Schema.String),
   workspaceStrategy: Schema.optional(Schema.NullOr(OrchestrationV2ThreadLaunchWorkspaceStrategy)),
   tags: Schema.optional(Schema.Array(ThreadTag)),
@@ -70,8 +75,8 @@ export class DraftRefused extends Schema.TaggedError<DraftRefused>()("DraftRefus
 const notFound = (id: string) =>
   new DraftRefused({ reason: "not-found", message: `No draft has the id "${id}" on this server.` });
 
-/** An id is one path segment of the folder: a UUID, or a request's digest (`tools.ts`). */
-const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+/** An id is one path segment of the folder: a UUID, a page's or a tool's, or a request's digest (`tools.ts`). */
+export const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
 export const make = Effect.fn("PultDrafts.make")(function* (dataDir: string) {
   const fs = yield* FileSystem.FileSystem;

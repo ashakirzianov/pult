@@ -11,9 +11,11 @@ import type { Disposable } from "../files/files.ts";
 import { environmentServer } from "../files/server.ts";
 import { onDidChangePluginFeatures, pluginFeatures } from "../stars/about.ts";
 import {
+  createDraft,
   discardDraft,
   type DraftsAnswer,
   DRAFTS_FEATURE,
+  type NewServerDraft,
   readDrafts,
   saveDraft,
   type ServerDraft,
@@ -21,7 +23,7 @@ import {
   startDraft,
 } from "../stars/plugin.ts";
 
-export type { ServerDraft, ServerDraftChange };
+export type { NewServerDraft, ServerDraft, ServerDraftChange };
 
 /** How long a burst of changes settles before the page asks again. */
 const REREAD_DELAY_MS = 300;
@@ -153,6 +155,11 @@ export function serverDraft(environmentId: string, id: string): ServerDraft | un
   return readings.get(environmentId)?.answer?.drafts.find((draft) => draft.id === id);
 }
 
+/** Whether the environment's server keeps drafts, as its plugin's `about` says on this connect, New Thread being refused on one that does not; undefined while it is unread. */
+export function keepsDrafts(environmentId: string): boolean | undefined {
+  return pluginFeatures(environmentId)?.has(DRAFTS_FEATURE);
+}
+
 /** Whether the environment's drafts have been read: before that a draft not listed may yet be. */
 function draftsRead(environmentId: string): boolean {
   return readings.get(environmentId)?.answer !== undefined;
@@ -160,18 +167,29 @@ function draftsRead(environmentId: string): boolean {
 
 /**
  * Puts a write's outcome in place of the listed draft, the saved draft or
- * none, so the page reads its own write at once; a read already on its way
- * is dropped, and the folder's change reads the drafts again.
+ * none, or a draft `made` first, so the page reads its own write at once; a
+ * read already on its way is dropped, and the folder's change reads the
+ * drafts again.
  */
-function took(environmentId: string, id: string, saved: ServerDraft | undefined): void {
+function took(
+  environmentId: string,
+  id: string,
+  saved: ServerDraft | undefined,
+  made = false,
+): void {
   const reading = readings.get(environmentId);
   if (reading?.answer === undefined) return;
   reading.generation += 1;
   reading.answer = {
     ...reading.answer,
-    drafts: reading.answer.drafts.flatMap((draft) =>
-      draft.id !== id ? [draft] : saved === undefined ? [] : [saved],
-    ),
+    drafts: made
+      ? [
+          ...(saved === undefined ? [] : [saved]),
+          ...reading.answer.drafts.filter((draft) => draft.id !== id),
+        ]
+      : reading.answer.drafts.flatMap((draft) =>
+          draft.id !== id ? [draft] : saved === undefined ? [] : [saved],
+        ),
   };
   tell();
   askSoon(environmentId);
@@ -183,6 +201,13 @@ function credentialOf(environmentId: string) {
   if (credential === undefined || !readings.has(environmentId))
     throw new Error(`The page reads no drafts of ${environmentId}.`);
   return credential;
+}
+
+/** Makes a draft by the id the page picked (New Thread's); the folder's change lists it everywhere. */
+async function create(environmentId: string, id: string, draft: NewServerDraft) {
+  const made = await createDraft(credentialOf(environmentId), id, draft);
+  took(environmentId, id, made, true);
+  return made;
 }
 
 /** Saves the page's change of a draft; the folder's change reads it again everywhere. */
@@ -218,6 +243,8 @@ export function startServerDrafts(): void {
       get: serverDrafts.get,
       subscribe: serverDrafts.subscribe,
       read: draftsRead,
+      keeps: keepsDrafts,
+      create,
       save,
       markStarted,
     }),

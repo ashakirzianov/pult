@@ -5,9 +5,13 @@ import * as NodeTest from "node:test";
 import {
   afterSave,
   afterTake,
+  type DraftMaps,
+  newestEmpty,
   reconcile,
   strategyOf,
+  type ServerDraft,
   type SyncedFields,
+  touchesAny,
   workspaceOf,
 } from "./draftSync.ts";
 
@@ -112,4 +116,59 @@ NodeTest.test("a page reloaded with what it last saw takes the server's newer te
     take: { message: "Agent's later" },
     save: {},
   });
+});
+
+NodeTest.test("the syncer answers a change of a server draft's entries, and no other", () => {
+  const composer = { prompt: "" };
+  const before: DraftMaps = {
+    draftsByThreadKey: { server: composer, "env:thread": { prompt: "a" } },
+    draftThreadsByThreadKey: { server: {} },
+    promotedDraftRedirects: {},
+  };
+  // A keystroke in a thread's composer replaces that composer and the map, no server draft's.
+  const keystroke = {
+    ...before,
+    draftsByThreadKey: { ...before.draftsByThreadKey, "env:thread": { prompt: "ab" } },
+  };
+  NodeAssert.equal(touchesAny(keystroke, before, ["server"]), false);
+  NodeAssert.equal(touchesAny(before, before, ["server"]), false);
+  // One in the server draft's composer, or its send, is answered.
+  const typed = {
+    ...before,
+    draftsByThreadKey: { ...before.draftsByThreadKey, server: { prompt: "x" } },
+  };
+  NodeAssert.equal(touchesAny(typed, before, ["server"]), true);
+  const sent = { ...before, promotedDraftRedirects: { server: { threadId: "t" } } };
+  NodeAssert.equal(touchesAny(sent, before, ["server"]), true);
+  NodeAssert.equal(touchesAny(typed, before, []), false);
+});
+
+NodeTest.test("New Thread opens the project's newest draft with no text, else none", () => {
+  const draft = (id: string, change: Partial<ServerDraft> = {}): ServerDraft => ({
+    id,
+    title: "",
+    projectId: "p",
+    tags: [],
+    snoozedUntil: null,
+    created: "2026-12-02T00:00:00.000Z",
+    ...fields({ message: "" }),
+    ...change,
+  });
+  const now = Date.parse("2026-12-02T10:00:00.000Z");
+  const none = () => false;
+  // Listed newest first: text on the server, another project and a snooze still on are passed over.
+  const listed = [
+    draft("written", { message: "Something" }),
+    draft("elsewhere", { projectId: "q" }),
+    draft("snoozed", { snoozedUntil: "2026-12-02T11:00:00.000Z" }),
+    draft("woke", { snoozedUntil: "2026-12-02T09:00:00.000Z" }),
+    draft("older"),
+  ];
+  NodeAssert.equal(newestEmpty(listed, "p", now, none), "woke");
+  // Text the page holds and has not saved yet, or a send on its way, counts as text.
+  NodeAssert.equal(
+    newestEmpty(listed, "p", now, (candidate) => candidate.id === "woke"),
+    "older",
+  );
+  NodeAssert.equal(newestEmpty(listed.slice(0, 3), "p", now, none), null);
 });

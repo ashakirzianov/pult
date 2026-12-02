@@ -75,7 +75,7 @@ body,
 }
 
 /* A draft's tab: the size its message input grows to is the pane's (`DRAFT_INPUT_MAX_HEIGHT`, src/threads/pane.tsx). */
-.pult-thread-content-draft {
+.pult-thread-content[data-draft] {
   container-type: size;
 }
 

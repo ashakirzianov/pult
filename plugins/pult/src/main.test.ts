@@ -1359,6 +1359,41 @@ it.effect(
       ).toEqual({ draftId: third.draftId });
       expect((yield* send("GET", "/drafts")).body.drafts).toEqual([]);
       expect((yield* send("POST", `/drafts/${third.draftId}/discard`)).status).toBe(404);
+
+      // New Thread in a page makes a draft by the id it picked, untitled, in its modes; made again, it is the same draft.
+      const own = {
+        title: "",
+        projectId: repo.id,
+        message: "",
+        workspaceStrategy: null,
+        tags: [],
+        modelSelection: null,
+        runtimeMode: "full-access",
+        interactionMode: "plan",
+      };
+      const made = yield* send("POST", "/drafts/page-1/create", own);
+      expect(made).toMatchObject({
+        status: 200,
+        body: { ...own, id: "page-1", snoozedUntil: null },
+      });
+      expect(
+        (yield* send("POST", "/drafts/page-1/create", { ...own, message: "again" })).body,
+      ).toEqual(made.body);
+      expect((yield* send("POST", "/drafts/a.b/create", own)).status).toBe(400);
+      expect(
+        yield* call(full.shell.id, "pult_thread_draft_read", { draftId: "page-1" }),
+      ).toMatchObject({ title: "", interactionMode: "plan" });
+      // A project picked on its tab is the draft's.
+      const moved = yield* server.projects.service.create({
+        projectId: ProjectId.make("p-other"),
+        title: "Other",
+        workspaceRoot: `${server.tmp}/other`,
+        createWorkspaceRootIfMissing: true,
+      });
+      expect((yield* send("POST", "/drafts/page-1", { projectId: moved.id })).body).toMatchObject({
+        id: "page-1",
+        projectId: moved.id,
+      });
     }).pipe(Effect.scoped, Effect.provide(services)),
 );
 

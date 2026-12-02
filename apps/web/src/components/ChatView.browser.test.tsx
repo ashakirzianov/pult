@@ -543,7 +543,7 @@ it("a failed image-only first send of a new thread keeps the new draft", async (
   expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
 });
 
-// Pult: the app around the view names a draft's creation tags, its first message's header and a reply (`ShellComposerOptions`).
+// Pult: the app around the view names a draft's creation tags, its mode, its first message's header and a reply (`ShellComposerOptions`).
 const CHANNEL_HEADER: MessageHeader = {
   extension: "pult",
   line: "[To your channel review]",
@@ -567,6 +567,7 @@ async function renderShellDraft(
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, { threadId });
   const launches: Array<{
     readonly tags?: unknown;
+    readonly interactionMode?: unknown;
     readonly initialMessage?: { text: string; context?: OrchestrationMessageContext };
   }> = [];
   const launch = answerRpc(
@@ -589,6 +590,8 @@ async function renderShellDraft(
         placeholder: null,
         creationTags: ["pult:channel:review"],
         creationTitle: null,
+        creationInteractionMode: { get: () => "plan", subscribe: () => () => {} },
+        moveDraft: null,
         inputMaxHeight: null,
         creationHeader: { get: () => CHANNEL_HEADER, subscribe: () => () => {} },
         reply,
@@ -617,7 +620,7 @@ async function renderShellDraft(
   };
 }
 
-it("a draft's first send carries the app's creation tags and its header, its text the user's", async () => {
+it("a draft's first send carries the app's creation tags, its mode and its header, its text the user's", async () => {
   await using draft = await renderShellDraft(null);
   await userEvent.click(draft.editor);
   await insertText("Hello");
@@ -625,6 +628,8 @@ it("a draft's first send carries the app's creation tags and its header, its tex
 
   await vi.waitFor(() => expect(draft.launches).toHaveLength(1));
   expect(draft.launches[0]?.tags).toEqual(["pult:channel:review"]);
+  // Upstream's send starts the default mode; a draft's thread starts in the draft's (a plan draft's).
+  expect(draft.launches[0]?.interactionMode).toBe("plan");
   expect(draft.launches[0]?.initialMessage?.text).toBe("Hello");
   expect(messageHeaderOf(draft.launches[0]?.initialMessage?.context)).toEqual(CHANNEL_HEADER);
 });

@@ -1,6 +1,6 @@
-// The projects' drafts the shell remembers, and the threads whose composer
-// holds an unsent message, for the left panel's cards and the Stars' carry of
-// unsent text: the composer store's, which the panel reaches through this
+// The drafts the shell keeps in the composer store, the servers' (`syncServerDrafts`) and the
+// tagged ones, and the threads whose composer holds an unsent message, for the left panel's cards
+// and the Stars' carry of unsent text: the composer store's, which the panel reaches through this
 // module alone, so it need not load the whole view.
 import {
   parseScopedThreadKey,
@@ -12,6 +12,10 @@ import {
   replaceComposerContextReferences,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  type ProviderInteractionMode,
+} from "@t3tools/contracts";
 
 import {
   composerDraftHasUserContent,
@@ -20,7 +24,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import type { ShellValue } from "~/components/chat/ShellComposerOptions";
-import { newDraftId, newThreadId } from "~/lib/utils";
+import { newDraftId, newThreadId, randomUUID } from "~/lib/utils";
 
 import {
   afterSave,
@@ -31,6 +35,8 @@ import {
   strategyOf,
   syncedOf,
   type SyncedFields,
+  newestEmpty,
+  touchesAny,
   workspaceOf,
 } from "./draftSync.ts";
 
@@ -41,8 +47,8 @@ const SERVER_DRAFT_KEY_PREFIX = "pult-shell.server-draft:";
 /**
  * A project's draft is the composer store's, minted by upstream's new-thread
  * handler and remembered here per project, in the page's localStorage beside
- * the store's own, so a reload or a later New Thread takes up the same draft.
- * A tagged draft, whose thread is created with its tags (a Star channel's,
+ * the store's own, until it becomes a server's draft (`adoptDraft`). A
+ * tagged draft, whose thread is created with its tags (a Star channel's,
  * `pult:channel:<slug>`), is another draft of the project, one per tags,
  * minted here (`startTaggedDraft`) under its key as its logical project, so
  * upstream's handler never takes it for the project's. A server's draft
@@ -113,7 +119,10 @@ export function heldDraft(
   ) as DraftId | null;
   const session =
     draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId);
-  return session !== null && session.projectId === projectId && session.promotedTo == null
+  // A server's draft is the one its key names, in whichever project it moved to.
+  return session !== null &&
+    (draft !== undefined || session.projectId === projectId) &&
+    session.promotedTo == null
     ? draftId
     : null;
 }
@@ -160,7 +169,7 @@ export function isPromotion(
   );
 }
 
-/** A project's unsent draft, as its card shows it; a tagged one, which has no card, with its tags; a server's with its id (`src/panel/drafts.ts`). */
+/** A draft as its card shows it (`src/panel/drafts.ts`): a server's with its id; a tagged one, which has no card but tells the Stars a channel's draft is written in, with its tags; a project's own only while selected, before it becomes a server's (`adoptDraft`). */
 export interface ProjectDraft {
   readonly environmentId: string;
   readonly projectId: string;
@@ -169,14 +178,14 @@ export interface ProjectDraft {
   readonly draft?: string;
   /** Until when a server's draft is snoozed, on the Snoozed shelf. */
   readonly snoozedUntil?: string | null;
-  /** The prompt's first line, its context references by their labels; or its attachments' count; or empty. */
+  /** A server's draft's title; a tagged one's prompt's first line, its context references by their labels, or its attachments' count; or empty. */
   readonly preview: string;
   readonly createdAt: string;
 }
 
 type ComposerDraft = ReturnType<typeof useComposerDraftStore.getState>["draftsByThreadKey"][string];
 
-/** Every project's remembered draft that holds something the user wrote or attached, its tagged ones too, newest first. */
+/** Every tagged draft that holds something the user wrote or attached, newest first: a project's own is shown by no card, and becomes a server's (`adoptDraft`). */
 function readDrafts(): ReadonlyArray<ProjectDraft> {
   const store = useComposerDraftStore.getState();
   const drafts: ProjectDraft[] = [];
@@ -187,7 +196,8 @@ function readDrafts(): ReadonlyArray<ProjectDraft> {
     const [project = "", tagged] = key.slice(DRAFT_KEY_PREFIX.length).split(/#(.*)/s);
     const [environmentId, projectId] = project.split("/");
     if (environmentId === undefined || projectId === undefined) continue;
-    const tags = tagged === undefined ? undefined : (JSON.parse(tagged) as ReadonlyArray<string>);
+    if (tagged === undefined) continue;
+    const tags = JSON.parse(tagged) as ReadonlyArray<string>;
     const draftId = heldDraft(environmentId, projectId, tags);
     if (draftId === null) continue;
     const session = store.getDraftSession(draftId);
@@ -202,7 +212,7 @@ function readDrafts(): ReadonlyArray<ProjectDraft> {
     drafts.push({
       environmentId,
       projectId,
-      ...(tags === undefined ? {} : { tags }),
+      tags,
       preview: preview(composer),
       createdAt: session.createdAt,
     });
@@ -269,7 +279,7 @@ export const threadsWithUnsentMessages = {
   },
 };
 
-/** The drafts for `useSyncExternalStore`: the same array until a card would change. */
+/** The tagged drafts written in, for `useSyncExternalStore`: the same array until one would change. */
 export const projectDrafts = {
   get: () => drafts,
   subscribe(listener: () => void): () => void {
@@ -371,7 +381,19 @@ export interface ServerDraftSource {
   subscribe(listener: () => void): () => void;
   /** Whether the environment's drafts have been read, so a draft it does not list is gone. */
   read(environmentId: string): boolean;
-  save(environmentId: string, id: string, change: Partial<SyncedFields>): Promise<ServerDraft>;
+  /** Whether the environment's server keeps drafts; undefined while its plugin's `about` is unread. */
+  keeps(environmentId: string): boolean | undefined;
+  /** Makes a draft by the id the page picked, listing it at once. */
+  create(
+    environmentId: string,
+    id: string,
+    draft: Omit<ServerDraft, "id" | "snoozedUntil" | "created">,
+  ): Promise<ServerDraft>;
+  save(
+    environmentId: string,
+    id: string,
+    change: Partial<SyncedFields & Pick<ServerDraft, "projectId">>,
+  ): Promise<ServerDraft>;
   markStarted(environmentId: string, id: string, threadId: string): Promise<void>;
 }
 
@@ -460,6 +482,38 @@ function applyNow(draftId: DraftId, fields: Partial<SyncedFields>): void {
   if (workspace !== undefined) store.setDraftThreadContext(draftId, workspace);
 }
 
+/**
+ * Moves the draft's composer to the project its server names, which only a
+ * page changes (`moveServerDraft`): a project picked here, or on another
+ * page; the store clears its branch and worktree with the move. A draft
+ * stays on its server's environment: one the composer's environment picker
+ * moved to another is moved back, and told.
+ */
+function followProject({ environmentId, draft }: SyncedDraft, draftId: DraftId): void {
+  const store = useComposerDraftStore.getState();
+  const session = store.getDraftSession(draftId);
+  if (
+    session === null ||
+    (session.projectId === draft.projectId && session.environmentId === environmentId)
+  )
+    return;
+  if (session.environmentId !== environmentId)
+    void import("~/components/ui/toast").then(({ toastManager }) =>
+      toastManager.add({
+        type: "info",
+        title: "A draft stays on its environment",
+        description: "Its server keeps it: start a new thread on the other environment instead.",
+      }),
+    );
+  written(() =>
+    store.setLogicalProjectDraftThreadId(
+      session.logicalProjectKey,
+      scopeProjectRef(EnvironmentId.make(environmentId), ProjectId.make(draft.projectId)),
+      draftId,
+    ),
+  );
+}
+
 /** Mints the server's draft into the composer store under its key, as the server has it. */
 function mint(each: SyncedDraft): DraftId {
   const { environmentId, draft } = each;
@@ -496,6 +550,7 @@ function step(each: SyncedDraft, typed: boolean): void {
   const entry = synced.get(key);
   // A save on its way looks again once it is through.
   if (entry === undefined || entry.saving) return;
+  followProject(each, entry.draftId);
   const server = syncedOf(each.draft);
   const local = localOf(entry.draftId, server);
   if (local === null) return;
@@ -631,8 +686,15 @@ function syncNow(typed: boolean): void {
 export function syncServerDrafts(drafts: ServerDraftSource): void {
   source = drafts;
   drafts.subscribe(() => syncAll(false));
-  useComposerDraftStore.subscribe(() => syncAll(true));
+  // A change of no server draft's entries (a keystroke in a thread's composer) is left unanswered.
+  useComposerDraftStore.subscribe((state, previous) => {
+    if (touchesAny(state, previous, syncedDraftIds())) syncAll(true);
+  });
   syncAll(false);
+}
+
+function* syncedDraftIds(): Generator<string> {
+  for (const entry of synced.values()) yield entry.draftId;
 }
 
 /** The composer's draft of the server's draft `id`, minted now if the page knows the draft; null while it does not. */
@@ -653,22 +715,191 @@ export function serverDraftGone(environmentId: string, id: string): boolean {
   );
 }
 
-const titles = new Map<string, ShellValue<string>>();
+const listedDraft = (environmentId: string, id: string) =>
+  source?.get().find((each) => each.environmentId === environmentId && each.draft.id === id)?.draft;
 
-/** The title of the server's draft `id` as the page last read it, which its thread takes (`ShellComposerOptions.creationTitle`); the same value for the same draft. */
-export function serverDraftTitle(environmentId: string, id: string): ShellValue<string> {
+const titles = new Map<string, ShellValue<string | null>>();
+
+/** The title of the server's draft `id` as the page last read it, which its thread takes (`ShellComposerOptions.creationTitle`), null for none (New Thread's); the same value for the same draft. */
+export function serverDraftTitle(environmentId: string, id: string): ShellValue<string | null> {
   const key = `${environmentId}/${id}`;
   let title = titles.get(key);
   if (title === undefined) {
     title = {
-      get: () =>
-        source?.get().find((each) => each.environmentId === environmentId && each.draft.id === id)
-          ?.draft.title ?? "New thread",
+      get: () => listedDraft(environmentId, id)?.title || null,
       subscribe: (listener) => source?.subscribe(listener) ?? (() => {}),
     };
     titles.set(key, title);
   }
   return title;
+}
+
+const modes = new Map<string, ShellValue<ProviderInteractionMode>>();
+
+/** The interaction mode of the server's draft `id`, which its thread starts in (`ShellComposerOptions.creationInteractionMode`), a plan draft's plan: upstream's composer offers no choice of it. */
+export function serverDraftInteractionMode(
+  environmentId: string,
+  id: string,
+): ShellValue<ProviderInteractionMode> {
+  const key = `${environmentId}/${id}`;
+  let mode = modes.get(key);
+  if (mode === undefined) {
+    mode = {
+      get: () => listedDraft(environmentId, id)?.interactionMode ?? "default",
+      subscribe: (listener) => source?.subscribe(listener) ?? (() => {}),
+    };
+    modes.set(key, mode);
+  }
+  return mode;
+}
+
+/**
+ * The project's newest server draft not snoozed and holding no text, its
+ * server's and its composer's alike, nor being sent, for New Thread to open;
+ * null for none (`newestEmpty`).
+ */
+export function emptyServerDraft(environmentId: string, projectId: string): string | null {
+  const store = useComposerDraftStore.getState();
+  const listed = (source?.get() ?? []).filter((each) => each.environmentId === environmentId);
+  return newestEmpty(
+    listed.map(({ draft }) => draft),
+    projectId,
+    Date.now(),
+    (draft) => {
+      const each = listed.find((candidate) => candidate.draft.id === draft.id);
+      const draftId = each === undefined ? null : heldServerDraft(each);
+      if (draftId === null) return false;
+      const composer = store.getComposerDraft(draftId);
+      return (
+        store.getDraftSession(draftId)?.promotedTo != null ||
+        (composer !== null && composerDraftHasUserContent(composer))
+      );
+    },
+  );
+}
+
+/** Resolves once the environment's drafts have been read, at once if they have; refused where its server keeps none. */
+function draftsKept(environmentId: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (source === undefined) throw new Error("The syncer has not started.");
+    const read = source;
+    const settled = () => {
+      if (read.read(environmentId)) resolve();
+      else if (read.keeps(environmentId) === false)
+        reject(new Error("This environment's server keeps no drafts of new threads."));
+      else return false;
+      return true;
+    };
+    if (settled()) return;
+    const stop = read.subscribe(() => {
+      if (settled()) stop();
+    });
+  });
+}
+
+const adopting = new Map<DraftId, Promise<string>>();
+/** The server's draft each adopted draft became, by its draft id, known before its server answers. */
+const adopted = new Map<DraftId, string>();
+
+/** The server's draft id the project's own draft `draftId` became (`adoptDraft`), if it did. */
+export const adoptedAs = (draftId: DraftId): string | undefined => adopted.get(draftId);
+
+/**
+ * Makes the project's own draft `draftId`, which upstream's new-thread
+ * handler minted with its defaults (New Thread, or a new thread the view
+ * went to), a server's draft: the server keeps it by an id the page picks,
+ * untitled, in the default mode, with what the composer holds, and once it
+ * has it the composer's draft is kept under the server's draft's key, its
+ * text and attachments with it, so no page shows upstream's own draft.
+ * Answers the server's draft's id, once for each draft; until the server
+ * answers, the draft stays the project's own, so a send meanwhile is its
+ * promotion and a page closed meanwhile keeps it; refused, it stays so.
+ */
+export function adoptDraft(environmentId: string, draftId: DraftId): Promise<string> {
+  const known = adopting.get(draftId);
+  if (known !== undefined) return known;
+  const adoption = draftsKept(environmentId).then(async () => {
+    if (source === undefined) throw new Error("The syncer has not started.");
+    const store = useComposerDraftStore.getState();
+    const session = store.getDraftSession(draftId);
+    if (session === null || isTaggedDraft(session))
+      throw new Error(`The draft ${draftId} is no project's own draft.`);
+    const id = randomUUID();
+    const key = draftKey(environmentId, session.projectId, undefined, id);
+    const ownKey = draftKey(environmentId, session.projectId);
+    // Its thread is created on the draft's environment: load balancing never moves it. In the default mode, as upstream's send starts it, whatever mode the handler carried from the thread before.
+    written(() => {
+      store.setDraftThreadContext(draftId, {
+        environmentSelection: "manual",
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      });
+      store.setInteractionMode(draftId, DEFAULT_PROVIDER_INTERACTION_MODE);
+    });
+    const fields = localOf(draftId, {
+      message: "",
+      workspaceStrategy: null,
+      modelSelection: null,
+      runtimeMode: session.runtimeMode,
+      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+    });
+    if (fields === null) throw new Error(`The composer store holds no draft ${draftId}.`);
+    // Known to the syncer before its server lists it, so it never mints a second; in the page's storage only once the server has it.
+    const entry: Synced = { draftId, seen: { server: fields, local: fields } };
+    synced.set(key, entry);
+    try {
+      await source.create(environmentId, id, {
+        title: "",
+        projectId: session.projectId,
+        tags: [],
+        ...fields,
+      });
+    } catch (error) {
+      synced.delete(key);
+      throw error;
+    }
+    // Sent meanwhile, it is its thread's: the syncer marks the server's draft started (`markIfSent`), and a re-key would undo its promotion.
+    if (
+      store.getDraftSession(draftId)?.promotedTo != null ||
+      store.getPromotedDraftRedirect(draftId) !== null
+    )
+      return id;
+    written(() =>
+      useComposerDraftStore
+        .getState()
+        .setLogicalProjectDraftThreadId(
+          key,
+          scopeProjectRef(EnvironmentId.make(environmentId), session.projectId),
+          draftId,
+        ),
+    );
+    localStorage.setItem(key, draftId);
+    setSeen(key, entry, entry.seen);
+    if (localStorage.getItem(ownKey) === draftId) localStorage.removeItem(ownKey);
+    adopted.set(draftId, id);
+    return id;
+  });
+  adopting.set(draftId, adoption);
+  void adoption.catch(() => adopting.delete(draftId));
+  return adoption;
+}
+
+/**
+ * Moves the server's draft `id` to the project picked on its tab
+ * (`ShellComposerOptions.moveDraft`): its server keeps its project, and the
+ * syncer moves its composer there (`followProject`). A draft stays on its
+ * environment's server: a project of another environment is refused.
+ */
+export async function moveServerDraft(
+  environmentId: string,
+  id: string,
+  project: { readonly environmentId: string; readonly projectId: string },
+): Promise<void> {
+  if (source === undefined) throw new Error("The syncer has not started.");
+  if (project.environmentId !== environmentId)
+    throw new Error(
+      "A draft stays on its environment's server: pick a project of the same environment.",
+    );
+  await source.save(environmentId, id, { projectId: project.projectId });
 }
 
 /** Calls `listener` after each pass of the syncer. */

@@ -38,6 +38,9 @@ function lazyList<T>(
   };
 }
 
+/** The tagged drafts written in, which the composer store holds: none has a card (`hasNoDraftCard`), but Inbox's list carries them, which the Stars read for a channel's draft being written (`src/stars/syncing.ts`). */
+const localDrafts = lazyList<ReadonlyArray<ProjectDraft>>([], (module) => module.projectDrafts);
+
 /** Whether `draft` is of a Star's project, whose draft is the Star's own (`src/stars/`) and has no card. */
 export function isStarDraft(draft: Pick<ProjectDraft, "environmentId" | "projectId">): boolean {
   return isHiddenProject(draft.environmentId, draft.projectId);
@@ -55,9 +58,6 @@ export function hasNoDraftCard(
   );
 }
 
-/** The projects' unsent drafts the composer store holds. */
-const localDrafts = lazyList<ReadonlyArray<ProjectDraft>>([], (module) => module.projectDrafts);
-
 /** A server's draft as its card shows it: its title for a preview. */
 const cardOf = ({ environmentId, draft }: EnvironmentDraft): ProjectDraft => ({
   environmentId,
@@ -72,8 +72,9 @@ const isSnoozed = (draft: ProjectDraft, now: number) =>
   draft.snoozedUntil != null && Date.parse(draft.snoozedUntil) > now;
 
 /**
- * Inbox's draft cards, the composer store's and the servers' not snoozed,
- * newest first, and Snoozed's, the servers' snoozed, each for
+ * Inbox's draft cards, the servers' not snoozed, beside the tagged drafts
+ * written in, which have none (`hasNoDraftCard`), newest first (upstream's
+ * own draft of a project has none: it becomes a server's, `adoptDraft`), and Snoozed's, the servers' snoozed, each for
  * `useSyncExternalStore`; read again at the next snooze's end, when that
  * draft returns to Inbox.
  */
@@ -125,7 +126,7 @@ function draftLists() {
 
 const lists = draftLists();
 
-/** The drafts for Inbox's draft cards: the projects' unsent ones and the servers' not snoozed. */
+/** The drafts for Inbox's draft cards, the servers' not snoozed, with the tagged ones written in, which have none. */
 export const projectDrafts = lists.inbox;
 
 /** The servers' drafts snoozed, for Snoozed's cards, the soonest back first. */

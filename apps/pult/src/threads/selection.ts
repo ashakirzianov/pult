@@ -35,7 +35,7 @@ import { GroupModelChangeKind } from "@codingame/monaco-vscode-api/vscode/vs/wor
 import { GroupsOrder } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorGroupsService";
 import { IEditorService } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorService.service";
 
-import { serverDraft } from "../drafts/model.ts";
+import { keepsDrafts, serverDraft } from "../drafts/model.ts";
 import { SettingsInput } from "../settings/pane.tsx";
 import { isHiddenProject } from "../stars/hidden.ts";
 import { starById, starOfProject, starOfThread, starTarget } from "../stars/model.ts";
@@ -67,7 +67,7 @@ export interface ThreadSelection {
   readonly threadId: string;
 }
 
-/** A project's draft of a new thread, one per project, as upstream reuses a project's draft; or a server's draft (`draft`, its id), as many as a project holds. */
+/** A server's draft of a new thread (`draft`, its id), as many as a project holds; without `draft`, the project's own draft upstream's handler makes, for the moment before it becomes a server's (`view/drafts.ts`, `adoptDraft`). */
 export interface DraftSelection {
   readonly environmentId: string;
   readonly projectId: string;
@@ -476,33 +476,71 @@ function isSettingsTab(editor: unknown): editor is SettingsInput {
 }
 
 /**
- * Selects the project's draft of a new thread as a thread is selected: its
- * own tab set, led by the draft's tab (`DraftInput`), whose pane mounts
- * upstream's composer on the draft the view remembers for the project, or a
- * new one. The draft's tabs are kept as a working set like a thread's. A
- * Star's project's draft is the Star's, which is selected instead; a
- * server's draft (`draft`) is its own, in a Star's project too.
+ * Selects a server's draft of a new thread (`draft`) as a thread is
+ * selected: its own tab set, led by the draft's tab (`DraftInput`), whose
+ * pane mounts upstream's composer on it; the draft's tabs are kept as a
+ * working set like a thread's. Without `draft`, New Thread in the project
+ * (`newThread`).
  */
 export function selectDraft(
   environmentId: string,
   projectId: string,
   draft?: string,
 ): Promise<void> {
-  if (draft !== undefined) return enqueue(() => switchTo({ environmentId, projectId, draft }));
+  if (draft === undefined) return newThread(environmentId, projectId);
+  const own = selectedDraft();
+  // The project's own draft became this one (`adoptDraft`): its tab becomes the draft's in place.
+  if (
+    own?.draft === undefined &&
+    own?.environmentId === environmentId &&
+    own.projectId === projectId
+  )
+    return replaceDraft(own, { environmentId, projectId, draft });
+  return enqueue(() => switchTo({ environmentId, projectId, draft }));
+}
+
+/**
+ * New Thread in the project (`pult/decisions`, `new-thread-draft`): a
+ * Star's project's draft is the Star's, which is selected instead; else the
+ * project's newest server draft that holds no text, or a new one, the
+ * project's own draft that upstream's handler makes in the pane and the view
+ * makes a server's (`adoptDraft`). Refused with a notice where the
+ * environment's server keeps no drafts (a stock T3 Code server, an older
+ * Pult's, a plugin that failed), Anton's ruling on `server-compatibility`.
+ */
+async function newThread(environmentId: string, projectId: string): Promise<void> {
   const star = starOfProject(environmentId, projectId);
   if (star !== undefined) return selectStar(star.id);
-  return enqueue(() => switchTo({ environmentId, projectId }));
+  const keeps = keepsDrafts(environmentId);
+  if (keeps !== true) {
+    const environment = threadStore.distinguishing(environmentId);
+    const its = environment === undefined ? "this environment's" : `${environment}'s`;
+    (await getService(INotificationService)).info(
+      keeps === undefined
+        ? `Pult is still reading what ${its} server offers: try New Thread again in a moment.`
+        : `New Thread needs a Pult server, which keeps drafts of new threads: ${its} server keeps none.`,
+    );
+    return;
+  }
+  const empty = (await import("../../view/drafts.ts")).emptyServerDraft(environmentId, projectId);
+  return empty === null
+    ? enqueue(() => switchTo({ environmentId, projectId }))
+    : selectDraft(environmentId, projectId, empty);
 }
 
 /**
  * The selected draft `promoted` became the thread `next` on the server, in
- * the environment its composer created it on: the thread is selected in its
- * place, with the draft's tabs as they are, its tab replaced by the thread's
- * in the same pane, which keeps the view mounted (`pane.tsx`); the draft's
- * selection and working set are gone. A draft no longer selected changes
- * nothing.
+ * the environment its composer created it on, or the project's own draft
+ * became the server's draft `next` (`adoptDraft`): `next` is selected in its
+ * place, with the draft's tabs as they are, its tab replaced by `next`'s in
+ * the same pane, which keeps the view mounted (`pane.tsx`); the draft's
+ * selection and working set are gone, and its places are `next`'s. A draft
+ * no longer selected changes nothing.
  */
-function promoteDraft(promoted: DraftSelection, next: ThreadSelection): Promise<void> {
+function replaceDraft(
+  promoted: DraftSelection,
+  next: ThreadSelection | DraftSelection,
+): Promise<void> {
   // Back after a new thread's first message returns to the thread, not to a fresh draft, whether or not the draft is still selected.
   places.rewrite((place) =>
     workingSetName(place.selection) === workingSetName(promoted)
@@ -529,11 +567,14 @@ function promoteDraft(promoted: DraftSelection, next: ThreadSelection): Promise<
         await group.replaceEditors([
           {
             editor: tab,
-            replacement: instantiation.createInstance(
-              ThreadInput,
-              next.environmentId,
-              next.threadId,
-            ),
+            replacement: isDraft(next)
+              ? instantiation.createInstance(
+                  DraftInput,
+                  next.environmentId,
+                  next.projectId,
+                  next.draft,
+                )
+              : instantiation.createInstance(ThreadInput, next.environmentId, next.threadId),
           },
         ]);
       }
@@ -564,7 +605,16 @@ function enqueue(run: () => Promise<void>): Promise<void> {
   return next;
 }
 
-async function switchTo(next: Selection): Promise<void> {
+async function switchTo(selection: Selection): Promise<void> {
+  // A server's draft in the project its server names, wherever it moved since the selection was made.
+  const next =
+    isDraft(selection) && selection.draft !== undefined
+      ? {
+          ...selection,
+          projectId:
+            serverDraft(selection.environmentId, selection.draft)?.projectId ?? selection.projectId,
+        }
+      : selection;
   const groups = await getService(IEditorGroupsService);
   const storage = await getService(IStorageService);
   const instantiation = await getService(IInstantiationService);
@@ -670,9 +720,12 @@ async function switchTo(next: Selection): Promise<void> {
 function workingSetName(selection: Selection): string {
   if (isExplorer(selection)) return "pult.explorer";
   if (isStar(selection)) return `pult.star/${selection.starId}`;
-  return isDraft(selection)
-    ? `pult.draft/${selection.environmentId}/${selection.projectId}${selection.draft === undefined ? "" : `/${selection.draft}`}`
-    : `pult.thread/${selection.environmentId}/${selection.threadId}`;
+  // A server's draft's set is its own in whichever project it moves to.
+  if (isDraft(selection))
+    return selection.draft === undefined
+      ? `pult.draft/${selection.environmentId}/${selection.projectId}`
+      : `pult.server-draft/${selection.environmentId}/${selection.draft}`;
+  return `pult.thread/${selection.environmentId}/${selection.threadId}`;
 }
 
 /**
@@ -912,7 +965,7 @@ export async function restoreThreadSelection(): Promise<void> {
  * a draft's promotion selects its thread.
  */
 export function registerSelectThreadCommand(): void {
-  onDidPromoteDraft((draft, thread) => void promoteDraft(draft, thread));
+  onDidPromoteDraft((draft, thread) => void replaceDraft(draft, thread));
   registerNewThreadCommand();
   registerAction2(
     class extends Action2 {
@@ -1130,9 +1183,10 @@ function registerNavigateCommands(): void {
 }
 
 /**
- * `pult-shell.newThread [environmentId] [projectId]`, the palette's "Pult:
- * New Thread" on Cmd+N: with a project, selects its draft (a project id
- * alone is the first project the store lists with it); without, picks one of
+ * `pult-shell.newThread [environmentId] [projectId] [draft]`, the palette's "Pult:
+ * New Thread" on Cmd+N: with a project, New Thread there (`newThread`; a project id
+ * alone is the first project the store lists with it), or with a server's
+ * draft's id, that draft (the view's, once it became one or moved); without, picks one of
  * every environment's projects first in the shell's quick input, the
  * selected thread's or draft's project first, then by name, each one's
  * environment named while the page holds several; one project needs no pick. The Pult tab's title
@@ -1155,9 +1209,14 @@ function registerNewThreadCommand(): void {
         });
       }
 
-      async run(accessor: ServicesAccessor, first?: unknown, second?: unknown): Promise<void> {
+      async run(
+        accessor: ServicesAccessor,
+        first?: unknown,
+        second?: unknown,
+        third?: unknown,
+      ): Promise<void> {
         if (typeof first === "string" && typeof second === "string")
-          return selectDraft(first, second);
+          return selectDraft(first, second, typeof third === "string" ? third : undefined);
         // Services are read before any await; the accessor is only valid synchronously.
         const quickInput = accessor.get(IQuickInputService);
         const notifications = accessor.get(INotificationService);

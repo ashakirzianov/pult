@@ -55,6 +55,7 @@ import { ShellMessagePresentation } from "~/components/chat/ShellMessagePresenta
 import { SidebarProvider } from "~/components/ui/sidebar";
 import { SharedTooltipProvider } from "~/components/ui/shared-tooltip";
 import { AnchoredToastProvider, ToastProvider, toastManager } from "~/components/ui/toast";
+import type { DraftId } from "~/composerDraftStore";
 import { WorktreeLayoutApprovalDialogHost } from "~/components/WorktreeLayoutApprovalDialogHost";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
@@ -70,11 +71,15 @@ import { ComposerBarHost, ComposerBarNotices } from "./ComposerBar.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
 import { captionLabel, MessageCaption } from "./MessageCaption.tsx";
 import {
+  adoptDraft,
+  adoptedAs,
   draftKey,
   heldDraft,
+  moveServerDraft,
   onDidSyncServerDrafts,
   serverComposerDraft,
   serverDraftGone,
+  serverDraftInteractionMode,
   serverDraftTitle,
   isDraftOf,
   isPromotion,
@@ -136,6 +141,31 @@ function isShown(shown: Shown, target: ViewTarget): boolean {
   return false;
 }
 
+const moves = new Map<string, NonNullable<ShellComposerOptions["moveDraft"]>>();
+
+/** A project picked on the server's draft `id`'s tab moves the draft there, and the shell selects it in that project; the same function for the same draft. */
+function movesDraft(
+  environmentId: string,
+  id: string,
+): NonNullable<ShellComposerOptions["moveDraft"]> {
+  const key = `${environmentId}/${id}`;
+  let move = moves.get(key);
+  if (move === undefined) {
+    move = (project) =>
+      void moveServerDraft(environmentId, id, project).then(
+        () => threadViewHost().openDraft(environmentId, project.projectId, id),
+        (error: unknown) =>
+          toastManager.add({
+            type: "error",
+            title: "Pult could not move the draft",
+            description: error instanceof Error ? error.message : String(error),
+          }),
+      );
+    moves.set(key, move);
+  }
+  return move;
+}
+
 /** How long a navigation a mount started may take before the view follows the router again, whatever it resolves. */
 const HEADING_MS = 2000;
 
@@ -150,13 +180,14 @@ function makeMount() {
   let additions = NO_ADDITIONS;
   let consumesCitation: MountOptions["consumesCitation"];
   let draftSent: MountOptions["draftSent"];
+  let shownOptions: MountOptions = {};
   let headingSince: number | undefined;
   let again = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of listeners) listener();
   };
-  return {
+  const mount = {
     target: () => target,
     additions: () => additions,
     consumesCitation: () => consumesCitation,
@@ -175,19 +206,29 @@ function makeMount() {
     ) {
       target = next;
       onPromoted = promoted;
+      shownOptions = options;
       consumesCitation = options.consumesCitation;
       draftSent = options.draftSent;
-      // A tagged draft rests without the hero, whose project picker would move it to another project's draft; a server's keeps it, for its workspace's pickers, a project picked there opening that project's own draft.
+      // A tagged draft rests without the hero, whose project picker would move it to another project's draft; a server's keeps it, for its workspace's pickers, a project picked there moving the draft (`moveDraft`).
       const draftHero =
         next.kind === "draft" && next.tags !== undefined && next.draft === undefined
           ? false
           : (options.draftHero ?? true);
       const placeholder = options.placeholder ?? null;
       const creationTags = next.kind === "draft" ? (next.tags ?? null) : null;
-      // A server's draft's thread takes its title.
+      // A server's draft's thread takes its title and its mode; a project picked on its tab is its.
+      const serverDraft = next.kind === "draft" ? next.draft : undefined;
       const creationTitle =
-        next.kind === "draft" && next.draft !== undefined
-          ? serverDraftTitle(next.environmentId, next.draft)
+        next.kind === "draft" && serverDraft !== undefined
+          ? serverDraftTitle(next.environmentId, serverDraft)
+          : null;
+      const creationInteractionMode =
+        next.kind === "draft" && serverDraft !== undefined
+          ? serverDraftInteractionMode(next.environmentId, serverDraft)
+          : null;
+      const moveDraft =
+        next.kind === "draft" && serverDraft !== undefined
+          ? movesDraft(next.environmentId, serverDraft)
           : null;
       const inputMaxHeight = next.kind === "draft" ? (options.inputMaxHeight ?? null) : null;
       const creationHeader = next.kind === "draft" ? (options.creationHeader ?? null) : null;
@@ -202,6 +243,8 @@ function makeMount() {
         additions.composer.placeholder !== placeholder ||
         JSON.stringify(additions.composer.creationTags) !== JSON.stringify(creationTags) ||
         additions.composer.creationTitle !== creationTitle ||
+        additions.composer.creationInteractionMode !== creationInteractionMode ||
+        additions.composer.moveDraft !== moveDraft ||
         additions.composer.inputMaxHeight !== inputMaxHeight ||
         additions.composer.creationHeader !== creationHeader ||
         additions.composer.reply !== reply ||
@@ -216,6 +259,8 @@ function makeMount() {
             placeholder,
             creationTags,
             creationTitle,
+            creationInteractionMode,
+            moveDraft,
             inputMaxHeight,
             creationHeader,
             reply,
@@ -251,17 +296,27 @@ function makeMount() {
       onPromoted(environmentId, threadId);
       draftSent?.(environmentId, threadId);
     },
+    /**
+     * The project's own draft the view shows became the server's draft `next` (`adoptDraft`): the
+     * view is its from now on, in place, with what a server's draft's mount adds, and its mount is
+     * told (`MountOptions.draftAdopted`), so the shell's tab becomes the draft's around it.
+     */
+    become(next: Extract<ViewTarget, { kind: "draft" }> & { readonly draft: string }) {
+      mount.show(next, onPromoted, shownOptions);
+      shownOptions.draftAdopted?.(next.draft);
+    },
   };
+  return mount;
 }
 
 type Mount = ReturnType<typeof makeMount>;
 
 /**
  * Keeps the pane on its target. A draft follows itself into the thread it
- * creates. Any other thread the view went to opens in the shell, and so does
- * a draft of another project, or any draft reached from a thread (upstream's
- * New thread on branch, send and new), remembered as its project's draft
- * first so the shell's draft takes it up. While the router heads for a
+ * creates, and the project's own draft into the server's it becomes
+ * (`adopt`). Any other thread the view went to opens in the shell, and so
+ * does a draft of another project, or any draft reached from a thread
+ * (upstream's New thread on branch, send and new), made a server's first. While the router heads for a
  * target a mount just showed, what it resolves on the way is the previous
  * target's, or a late navigation of its content (a draft's new-thread
  * handler), and opens nothing in the shell: the router goes on to the
@@ -315,13 +370,18 @@ function followNavigation(router: AnyRouter, mount: Mount, arrived: () => void) 
           draftKey(target.environmentId, target.projectId, target.tags, target.draft),
           shown.draftId,
         );
+        // The project's own draft upstream's handler made is no page's: a server's draft from now on, which the shell selects in its place.
+        if (target.tags === undefined && target.draft === undefined)
+          adopt(target, shown.draftId, mount);
         return arrive();
       }
+      // The pane's own draft on its way to becoming a server's.
+      if (target.kind === "draft" && adoptedAs(shown.draftId) !== undefined) return arrive();
       if (mount.heading()) return goHome();
       if (isTaggedDraft(session))
         throw new Error("todo: a tagged draft reached other than by its own mount.");
-      localStorage.setItem(draftKey(session.environmentId, session.projectId), shown.draftId);
-      threadViewHost().openDraft(session.environmentId, session.projectId);
+      // Upstream's new thread from a thread (on a branch, send and new) is a server's draft, as it was made, branch and all.
+      adopt(session, shown.draftId);
     }
     goHome();
     return;
@@ -334,6 +394,31 @@ function followNavigation(router: AnyRouter, mount: Mount, arrived: () => void) 
     description: "Pult does not show this page.",
   });
   goHome();
+}
+
+/** Makes the project's own draft `draftId` a server's (`adoptDraft`), its pane's view becoming the server's draft's in place, and has the shell select it; a refusal is told, the draft staying the project's own. */
+function adopt(
+  target: { readonly environmentId: string; readonly projectId: string },
+  draftId: DraftId,
+  mount?: Mount,
+) {
+  const own = mount?.target();
+  adoptDraft(target.environmentId, draftId).then(
+    (id) => {
+      // A pane that went on to something else meanwhile is left there.
+      if (mount !== undefined) {
+        if (mount.target() !== own) return;
+        mount.become({ ...target, kind: "draft", draft: id, tags: [] });
+      }
+      threadViewHost().openDraft(target.environmentId, target.projectId, id);
+    },
+    (error: unknown) =>
+      toastManager.add({
+        type: "error",
+        title: "Pult could not keep the draft on the server",
+        description: error instanceof Error ? error.message : String(error),
+      }),
+  );
 }
 
 /**
@@ -603,6 +688,8 @@ export interface MountOptions {
   readonly creationHeader?: ShellValue<MessageHeader>;
   /** The height, a CSS length, the mount's message input grows to before it scrolls (a draft's tab). */
   readonly inputMaxHeight?: string;
+  /** Told once the mount's project's own draft has become the server's draft `draft` (`adoptDraft`), the view now that draft's. */
+  readonly draftAdopted?: (draft: string) => void;
   /** Told once the mount's draft has become a thread on the server, its send, whichever mount of the draft sent it. */
   readonly draftSent?: (environmentId: string, threadId: string) => void;
   /**
@@ -632,6 +719,8 @@ const NO_ADDITIONS: Additions = {
     placeholder: null,
     creationTags: null,
     creationTitle: null,
+    creationInteractionMode: null,
+    moveDraft: null,
     inputMaxHeight: null,
     creationHeader: null,
     reply: null,

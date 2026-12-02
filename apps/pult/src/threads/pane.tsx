@@ -14,6 +14,7 @@ import {
   SimpleEditorInput,
   SimpleEditorPane,
 } from "@codingame/monaco-vscode-workbench-service-override/common";
+import { ThemeIcon } from "@codingame/monaco-vscode-api/vscode/vs/base/common/themables";
 import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -26,6 +27,7 @@ import type {
 } from "../../view/main.tsx";
 
 import { connection } from "../connection/index.ts";
+import { DRAFT_ICON_ID } from "../drafts/icon.ts";
 import { serverDraft, serverDrafts } from "../drafts/model.ts";
 import { detailsCards } from "../details/cards.ts";
 import { allowFileDrops } from "../nativeFileDrop.ts";
@@ -45,6 +47,7 @@ import { isSubagent, type ShellProject, type ShellThread, threadStore } from "./
 const PANE_ID = "pult.shell.threadPane";
 /** The draft tab's input type, which its serialiser is registered under; its pane is the thread's. */
 const DRAFT_TYPE_ID = "pult.shell.draft";
+const DRAFT_ICON = ThemeIcon.fromId(DRAFT_ICON_ID);
 /** The Star's tab's input type, the same way. */
 const STAR_TYPE_ID = "pult.shell.star";
 /** A Star's thread's tab's input type, the same way: a channel's, the id its tabs were saved under before a child's tab was one too. */
@@ -116,9 +119,14 @@ export function threadView() {
         run("pult-shell.selectThread", environmentId, threadId),
       openRow: (environmentId, extension, key) =>
         run("pult-shell.openExtensionRow", environmentId, extension, key),
-      // A draft the view went to, which it remembered as the project's.
-      openDraft: (environmentId, projectId) =>
-        run("pult-shell.newThread", environmentId, projectId),
+      // A draft the view went to, which it remembered as the project's; or a server's it became or moved.
+      openDraft: (environmentId, projectId, draft) =>
+        run(
+          "pult-shell.newThread",
+          environmentId,
+          projectId,
+          ...(draft === undefined ? [] : [draft]),
+        ),
       // A chip's miss is its menu, the view's (`MarkdownFileLink`); any other a notification.
       openFile: (environmentId, threadId, path, line, endLine, showsMiss) =>
         openThreadFile(environmentId, threadId, path, line, endLine).then(async (miss) => {
@@ -255,7 +263,9 @@ export function ThreadContent({
     <>
       <div
         ref={element}
-        className={`pult-thread-content${target.kind === "draft" ? " pult-thread-content-draft" : ""}`}
+        // The view adds its root's class to this element: a class React sets anew on a draft's promotion would drop it, unstyling the thread.
+        className="pult-thread-content"
+        data-draft={target.kind === "draft" || undefined}
       />
       {bar === undefined || barEntries === undefined ? null : barEntries(bar)}
     </>
@@ -283,11 +293,19 @@ export function draftTarget(
       };
 }
 
-/** How far short of the pane's height a draft's message input stops growing: the composer's own rows and the room above it (`pult-thread-content-draft`, a size container). */
+/** How far short of the pane's height a draft's message input stops growing: the composer's own rows and the room above it (`.pult-thread-content[data-draft]`, a size container). */
 const DRAFT_INPUT_MAX_HEIGHT = "calc(100cqh - 10rem)";
 
 /** A draft's tab's mount: its message input grows to the pane's height. */
 const DRAFT_OPTIONS: MountOptions = { inputMaxHeight: DRAFT_INPUT_MAX_HEIGHT };
+
+/** What a pane shows: its input, and what its draft became, which the tab replacing it shows in the same view. */
+interface Shown {
+  readonly input: EditorInput;
+  promotedTo?: { environmentId: string; threadId: string };
+  /** The server's draft the project's own draft became (`MountOptions.draftAdopted`). */
+  adoptedTo?: string;
+}
 
 /**
  * An editor pane the shell renders itself, registered below VS Code's extension API
@@ -299,10 +317,8 @@ const DRAFT_OPTIONS: MountOptions = { inputMaxHeight: DRAFT_INPUT_MAX_HEIGHT };
 class ThreadPane extends SimpleEditorPane {
   static readonly ID = PANE_ID;
   private root: Root | undefined;
-  /** The input the view is mounted for, and the thread its draft became, which the pane then shows without mounting again. */
-  private shown:
-    | { readonly input: EditorInput; promotedTo?: { environmentId: string; threadId: string } }
-    | undefined;
+  /** The input the view is mounted for, and the thread its draft became, or the server's draft the project's own draft became, which the pane then shows without mounting again. */
+  private shown: Shown | undefined;
   private generation = 0;
 
   constructor(group: IEditorGroup) {
@@ -358,18 +374,20 @@ class ThreadPane extends SimpleEditorPane {
           : { kind: "thread", environmentId: "", threadId: "" };
     const promotedTo = this.shown?.promotedTo;
     const adopted =
-      target.kind === "thread" &&
-      promotedTo?.threadId === target.threadId &&
-      promotedTo.environmentId === target.environmentId;
+      (target.kind === "thread" &&
+        promotedTo?.threadId === target.threadId &&
+        promotedTo.environmentId === target.environmentId) ||
+      (target.kind === "draft" &&
+        target.draft !== undefined &&
+        this.shown?.adoptedTo === target.draft &&
+        this.shown.input instanceof DraftInput &&
+        this.shown.input.environmentId === target.environmentId);
     if (!adopted || this.root === undefined) {
       this.root?.unmount();
       this.root = createRoot(this.container);
       this.generation += 1;
     }
-    const shown: {
-      readonly input: EditorInput;
-      promotedTo?: { environmentId: string; threadId: string };
-    } = { input };
+    const shown: Shown = { input };
     this.shown = shown;
     const render = (shownTarget: PaneTarget) => {
       const promoted = (environmentId: string, threadId: string) => {
@@ -382,7 +400,19 @@ class ThreadPane extends SimpleEditorPane {
           target={shownTarget}
           generation={this.generation}
           onPromoted={promoted}
-          {...(input instanceof DraftInput ? { options: DRAFT_OPTIONS } : {})}
+          {...(input instanceof DraftInput
+            ? {
+                options:
+                  input.draft === undefined
+                    ? {
+                        ...DRAFT_OPTIONS,
+                        draftAdopted: (draft) => {
+                          if (this.shown === shown) shown.adoptedTo = draft;
+                        },
+                      }
+                    : DRAFT_OPTIONS,
+              }
+            : {})}
         />,
       );
     };
@@ -406,7 +436,8 @@ class ThreadPane extends SimpleEditorPane {
       // replaces it next; it goes if the pane is hidden or shows another input instead.
       dispose: () => {
         stopFollowing();
-        if (this.shown === shown && shown.promotedTo === undefined) this.release();
+        if (this.shown === shown && shown.promotedTo === undefined && shown.adoptedTo === undefined)
+          this.release();
       },
     };
   }
@@ -552,15 +583,16 @@ export class ThreadInput extends SimpleEditorInput {
 }
 
 /**
- * The selected draft's tab, a project's new thread: "New Thread" with the
- * project's icon and name, as the thread tab shows a thread's, in the same
- * pane, which mounts upstream's composer for the draft. Like the thread tab
+ * The selected draft's tab, a project's new thread: its title, or "New
+ * Thread" with none, the draft's icon, the pen its card shows
+ * (`DRAFT_ICON`), and the project's name, as the thread tab shows a
+ * thread's, in the same pane, which mounts upstream's composer for the
+ * draft. Like the thread tab
  * it cannot be closed and is a singleton; when the draft becomes a thread,
  * `selection.ts` replaces it with that thread's tab.
  */
 export class DraftInput extends SimpleEditorInput {
   private labelKey: string | undefined;
-  private labelIcon: URI | undefined;
 
   /** `draft`: a server's draft's id, its tab named by its title (`pult/decisions`, `thread-drafts`). */
   constructor(
@@ -577,29 +609,32 @@ export class DraftInput extends SimpleEditorInput {
     this.updateLabel();
     const unsubscribe = threadStore.subscribe(() => this.updateLabel());
     this._register({ dispose: unsubscribe });
-    this._register({ dispose: projectIcons.onDidChange(() => this.updateLabel()) });
     if (draft !== undefined)
       this._register({ dispose: serverDrafts.subscribe(() => this.updateLabel()) });
   }
 
+  /** The draft's project: a server's draft's as its server names it, wherever it moved since the tab opened. */
   private project(): ShellProject | undefined {
-    return threadStore.project(this.environmentId, this.projectId);
+    const projectId =
+      (this.draft === undefined
+        ? undefined
+        : serverDraft(this.environmentId, this.draft)?.projectId) ?? this.projectId;
+    return threadStore.project(this.environmentId, projectId);
   }
 
   /** The tab's name: a server's draft's title, else "New Thread". */
   private draftName(): string {
-    return this.draft === undefined
-      ? "New Thread"
-      : (serverDraft(this.environmentId, this.draft)?.title ?? "New Thread");
+    return (
+      (this.draft === undefined ? undefined : serverDraft(this.environmentId, this.draft)?.title) ||
+      "New Thread"
+    );
   }
 
-  /** Setting the name fires the label change that redraws the description, title and icon. */
+  /** Setting the name fires the label change that redraws the description and title. */
   private updateLabel(): void {
     const key = `${this.project()?.name}\u0000${this.draftName()}`;
-    const icon = this.getIcon();
-    if (key === this.labelKey && icon === this.labelIcon) return;
+    if (key === this.labelKey) return;
     this.labelKey = key;
-    this.labelIcon = icon;
     this.setName(this.draftName());
   }
 
@@ -612,10 +647,8 @@ export class DraftInput extends SimpleEditorInput {
     return project === undefined ? this.draftName() : `${project.name}: ${this.draftName()}`;
   }
 
-  override getIcon(): URI | undefined {
-    const project = this.project();
-    if (project === undefined) return undefined;
-    return projectIconUri(project);
+  override getIcon(): ThemeIcon {
+    return DRAFT_ICON;
   }
 
   override getLabelExtraClasses(): string[] {

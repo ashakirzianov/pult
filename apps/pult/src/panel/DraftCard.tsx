@@ -1,6 +1,7 @@
 import { getService, ICommandService, INotificationService } from "@codingame/monaco-vscode-api";
 import { useState } from "react";
 
+import { DRAFT_ICON_ID } from "../drafts/icon.ts";
 import { discard, save } from "../drafts/model.ts";
 import { showSnoozePresets } from "../threads/park.ts";
 import { projectIconUri, useProjectIcons } from "../threads/projectIcon.ts";
@@ -12,9 +13,9 @@ import { draftKey } from "./order.ts";
 /**
  * A draft of a new thread, Inbox's first cards: a thread card's look, the
  * project's icon and name, its `environment`'s label beside them while
- * there are several, with a pen where a thread's status sits, then its
- * `preview`, the prompt's first line, or "New thread" for an empty one. A
- * click selects it (`pult-shell.newThread`). A server's draft (`draft`, its
+ * there are several, with the draft's icon (`DRAFT_ICON_ID`, its tab's too)
+ * where a thread's status sits, then its title, or "New Thread" for none.
+ * A click selects it (`pult-shell.newThread`). A server's draft (`draft`, its
  * id; `pult/decisions`, `thread-drafts`) shows its title, and on hover offers
  * Snooze, or Wake while snoozed, and Discard, each kept on the server for
  * every page.
@@ -42,7 +43,7 @@ export function DraftCard({
   const status = (
     <span className="pult-card-status">
       <i
-        className={`codicon codicon-${snoozedUntil == null ? "edit" : "bell-slash"}`}
+        className={`codicon codicon-${snoozedUntil == null ? DRAFT_ICON_ID : "bell-slash"}`}
         title={snoozedUntil == null ? "Draft" : "Snoozed draft"}
         aria-label={snoozedUntil == null ? "Draft" : "Snoozed draft"}
       />
@@ -87,13 +88,13 @@ export function DraftCard({
               environmentId={environmentId}
               draft={draft}
               snoozed={snoozedUntil != null}
-              title={preview}
+              title={preview.length > 0 ? preview : "New Thread"}
             >
               {status}
             </DraftActions>
           )}
         </span>
-        <span className="pult-card-title">{preview.length > 0 ? preview : "New thread"}</span>
+        <span className="pult-card-title">{preview.length > 0 ? preview : "New Thread"}</span>
         <JumpHint rowKey={draftKey({ environmentId, projectId, draft })} />
       </div>
     </li>

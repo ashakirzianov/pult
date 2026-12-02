@@ -99,6 +99,58 @@ export function afterSave(
   return { server: server as SyncedFields, local: composer as SyncedFields };
 }
 
+/** The composer store's maps a server's draft lives in, by its draft id: its composer, its session and, once sent, its thread. */
+export interface DraftMaps {
+  readonly draftsByThreadKey: Readonly<Record<string, unknown>>;
+  readonly draftThreadsByThreadKey: Readonly<Record<string, unknown>>;
+  readonly promotedDraftRedirects: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Whether a change of the composer store from `previous` to `next` touched
+ * one of `draftIds`' entries, which the store replaces on each of its
+ * changes and keeps on any other's: a keystroke in a thread's composer
+ * touches none, and the syncer leaves it unanswered.
+ */
+export function touchesAny(
+  next: DraftMaps,
+  previous: DraftMaps,
+  draftIds: Iterable<string>,
+): boolean {
+  const maps = [
+    "draftsByThreadKey",
+    "draftThreadsByThreadKey",
+    "promotedDraftRedirects",
+  ] as const satisfies ReadonlyArray<keyof DraftMaps>;
+  const changed = maps.filter((map) => next[map] !== previous[map]);
+  if (changed.length === 0) return false;
+  for (const id of draftIds)
+    if (changed.some((map) => next[map][id] !== previous[map][id])) return true;
+  return false;
+}
+
+/**
+ * New Thread's draft in a project: the newest of `drafts` (listed newest
+ * first) that holds no text on the server, is not snoozed at `now` and that
+ * `held` does not say the page holds something of, or is sending; null for
+ * none, when New Thread makes one.
+ */
+export function newestEmpty(
+  drafts: ReadonlyArray<ServerDraft>,
+  projectId: string,
+  now: number,
+  held: (draft: ServerDraft) => boolean,
+): string | null {
+  const draft = drafts.find(
+    (candidate) =>
+      candidate.projectId === projectId &&
+      candidate.message === "" &&
+      (candidate.snoozedUntil === null || Date.parse(candidate.snoozedUntil) <= now) &&
+      !held(candidate),
+  );
+  return draft?.id ?? null;
+}
+
 /** The draft's fields the syncer keeps. */
 export const syncedOf = (draft: ServerDraft): SyncedFields => ({
   message: draft.message,

@@ -440,6 +440,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const {
     creationTags,
     creationTitle,
+    creationInteractionMode,
     creationHeader,
     reply,
     send: shellSend,
@@ -1606,6 +1607,10 @@ export function useComposerSend(input: ComposerSendInput) {
 
     // Pult: a server's draft names its thread's title, which then stays (no seed to generate one from).
     const shellTitle = isLocalDraftThread ? (creationTitle?.get() ?? null) : null;
+    // Pult: a server's draft's thread starts in the draft's mode, a plan draft's in plan.
+    const creationMode = isLocalDraftThread
+      ? (creationInteractionMode?.get() ?? DEFAULT_INTERACTION_MODE)
+      : DEFAULT_INTERACTION_MODE;
     const title = shellTitle ?? deriveComposerSendTitle(sendSnapshot);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
@@ -1677,7 +1682,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       title,
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
-                      interactionMode: DEFAULT_INTERACTION_MODE,
+                      interactionMode: creationMode, // Pult.
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
@@ -1728,7 +1733,7 @@ export function useComposerSend(input: ComposerSendInput) {
           modelSelection: ctxSelectedModelSelection,
           ...(shellTitle === null ? { titleSeed: title } : {}), // Pult.
           runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
+          interactionMode: creationMode, // Pult.
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
           ...(bootstrap ? { bootstrap } : {}),
