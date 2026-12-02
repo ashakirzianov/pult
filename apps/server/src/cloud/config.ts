@@ -1,3 +1,4 @@
+import { serverBrand } from "@t3tools/shared/serverBrand";
 import {
   RelayManagedEndpointOrigin,
   RelayManagedEndpointRuntimeConfig,
@@ -41,7 +42,8 @@ export const decodeConfirmedOrigin = Schema.decodeUnknownOption(
 );
 
 export function isAgentActivityPublishingEnabledValue(value: string | null): boolean {
-  return value === "true";
+  // Pult: a brand without T3 Connect publishes nothing, whatever the stored link says (`t3-services`).
+  return serverBrand.t3Connect && value === "true";
 }
 
 /**

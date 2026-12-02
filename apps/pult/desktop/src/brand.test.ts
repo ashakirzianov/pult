@@ -35,6 +35,7 @@ NodeTest.describe("pult: desktop brand", () => {
         stackRebaseEmail: "noreply@pult.invalid",
         analytics: null,
         t3Repository: false,
+        t3Connect: false,
       },
     );
   });

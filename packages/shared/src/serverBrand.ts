@@ -18,6 +18,8 @@ export interface ServerBrand {
   readonly analytics: { readonly host: string; readonly key: string } | null;
   /** Triage works in T3 Code's repository, and `t3 update` installs its releases. */
   readonly t3Repository: boolean;
+  /** Uses a T3 Connect link stored in its home and reads Connect's configuration from the environment. */
+  readonly t3Connect: boolean;
 }
 
 export type ServerBrandOverride = Partial<ServerBrand>;
@@ -33,6 +35,7 @@ export const T3CODE_SERVER_BRAND: ServerBrand = {
     key: "phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m",
   },
   t3Repository: true,
+  t3Connect: true,
 };
 
 declare const __T3CODE_SERVER_BRAND__: ServerBrandOverride | null | undefined;

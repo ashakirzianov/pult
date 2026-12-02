@@ -15,6 +15,7 @@ describe("serverBrand", () => {
         key: "phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m",
       },
       t3Repository: true,
+      t3Connect: true,
     });
   });
 

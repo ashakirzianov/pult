@@ -5,14 +5,17 @@ import { assert, describe, it } from "@effect/vitest";
 import { CheckpointRef } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
-import { Command } from "effect/cli";
+import { CliError, Command } from "effect/cli";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
-import { HttpClient } from "effect/http";
+import { HttpClient, HttpServer } from "effect/http";
+import * as NetAddress from "effect/net/NetAddress";
 import { vi } from "vite-plus/test";
 
 // As the build bakes it, before any module reads it.
@@ -23,15 +26,39 @@ vi.hoisted(() => {
     checkpointEmail: "noreply@fork.invalid",
     analytics: null,
     t3Repository: false,
+    t3Connect: false,
   });
+  // T3 Connect's public configuration, which a server reads as its modules load.
+  vi.stubEnv("T3CODE_RELAY_URL", "https://relay.example");
+  vi.stubEnv("T3CODE_CLERK_PUBLISHABLE_KEY", "pk_test_Y2xlcmsuZXhhbXBsZSQ");
+  vi.stubEnv("T3CODE_CLERK_CLI_OAUTH_CLIENT_ID", "client-id");
 });
 
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
+import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { cli } from "./binCli.ts";
 import { runUpdate } from "./cli/update.ts";
 import * as BootService from "./cloud/bootService.ts";
+import { CLOUD_CLI_DESIRED_LINK_SECRET } from "./cloud/CliState.ts";
+import * as CliTokenManager from "./cloud/CliTokenManager.ts";
+import * as CloudLink from "./cloud/CloudLink.ts";
+import {
+  CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
+  CLOUD_ENDPOINT_RUNTIME_CONFIG,
+  CLOUD_LINKED_USER_ID,
+  HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET,
+  PUBLISH_AGENT_ACTIVITY_SECRET,
+  readAgentActivityPublishingActive,
+  RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
+  RELAY_ISSUER_SECRET,
+  RELAY_URL_SECRET,
+} from "./cloud/config.ts";
+import * as ConnectReachability from "./cloud/ConnectReachability.ts";
+import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
+import * as ManagedEndpointRuntime from "./cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "./config.ts";
+import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import {
   isPullRequestWorktreeLocalBranchName,
   pullRequestWorktreeLocalBranchName,
@@ -40,6 +67,8 @@ import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import { buildCodexInitializeParams, codexAppServerEnvironment } from "./provider/CodexProvider.ts";
+import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as ServerSettings from "./serverSettings.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
@@ -50,6 +79,8 @@ const layerGit = Layer.mergeAll(GitVcsDriver.layerVcs, GitVcsDriver.layer).pipe(
   Layer.provideMerge(VcsProcess.layer),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
+
+const isShowHelp = Schema.is(CliError.ShowHelp);
 
 const layerNoNetwork = Layer.succeed(
   HttpClient.HttpClient,
@@ -222,4 +253,112 @@ describe("a server built under another brand", () => {
       Effect.provide([NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer]),
     ),
   );
+
+  it.effect("uses no T3 Connect link stored in its home", () => {
+    const encode = (value: string) => new TextEncoder().encode(value);
+    const tunnel =
+      '{"providerKind":"cloudflare_tunnel","connectorToken":"token","tunnelId":"tunnel"}';
+    const stored = new Map<string, Uint8Array>([
+      [CLOUD_LINKED_USER_ID, encode("cloud-user-1")],
+      [RELAY_URL_SECRET, encode("https://relay.example")],
+      [RELAY_ISSUER_SECRET, encode("https://relay.example")],
+      [RELAY_ENVIRONMENT_CREDENTIAL_SECRET, encode("credential")],
+      [PUBLISH_AGENT_ACTIVITY_SECRET, encode("true")],
+      [HOLD_WEBHOOKS_WHILE_OFFLINE_SECRET, encode("true")],
+      [CLOUD_CLI_DESIRED_LINK_SECRET, encode("managed")],
+      [CLOUD_ENDPOINT_RUNTIME_CONFIG, encode(tunnel)],
+      [
+        CLOUD_ENDPOINT_CONFIRMED_ORIGIN,
+        encode(`{"config":${tunnel},"origin":{"localHttpHost":"127.0.0.1","localHttpPort":3773}}`),
+      ],
+    ]);
+    const before = new Map(stored);
+    const appliedConfigs: Array<unknown> = [];
+    const written = (name: string) => Effect.die(`unexpected write of ${name}`);
+    const secrets = ServerSecretStore.ServerSecretStore.of({
+      get: (name) => Effect.succeed(Option.fromNullishOr(stored.get(name))),
+      set: written,
+      create: written,
+      getOrCreateRandom: written,
+      remove: written,
+    });
+    return Effect.gen(function* () {
+      const link = yield* CloudLink.CloudLink;
+      const localOrigin = "http://127.0.0.1:3773";
+      assert.isFalse(
+        yield* link.startManagedTunnelIfOriginConfirmed(localOrigin, {
+          requireConfirmedOrigin: false,
+        }),
+      );
+      assert.deepEqual(yield* link.registerManagedTunnelRecovery(localOrigin), {
+        status: "not_linked",
+      });
+      assert.deepEqual(appliedConfigs, []);
+      const refused = yield* link.applyRelayConfig({} as never).pipe(Effect.flip);
+      assert.equal(refused.message, "Fork's policy does not allow T3 Connect.");
+      assert.isFalse(yield* readAgentActivityPublishingActive(secrets));
+      // Nor does it release the stored tunnel at T3's relay on shutdown.
+      assert.isFalse(yield* link.releaseManagedTunnelOnShutdown());
+      assert.deepEqual(stored, before);
+
+      // A home of its own, should the real `t3 connect` ever run here.
+      const t3Home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+        prefix: "t3-server-brand-",
+      });
+      const shown = yield* Command.runWith(cli, { version: "0.0.0" })(["connect", "status"]).pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_HOME: t3Home }))),
+        Effect.flip,
+        Effect.map((error) =>
+          isShowHelp(error) ? error.errors.map(({ message }) => message) : [],
+        ),
+      );
+      assert.include(shown.join("\n"), "missing T3 Connect public configuration");
+    }).pipe(
+      Effect.provide(
+        CloudLink.layer.pipe(
+          Layer.provide(Layer.mock(EnvironmentKeys.EnvironmentSigningKey)({ publicKey: "" })),
+          Layer.provide(
+            Layer.mergeAll(
+              ServerSettings.ServerSettingsService.layerTest(),
+              Layer.succeed(ServerSecretStore.ServerSecretStore, secrets),
+              Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+              Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({}),
+              Layer.mock(ManagedEndpointRuntime.CloudManagedEndpointRuntime)({
+                withLinkStateLock: (effect) => effect,
+                applyConfig: (config) =>
+                  Effect.sync(() => {
+                    appliedConfigs.push(config);
+                    return { status: "disabled" as const };
+                  }),
+              }),
+              ManagedPolicy.layerTest(),
+              Layer.mock(ConnectReachability.ConnectReachability)({}),
+              Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+              Layer.mock(CliTokenManager.CloudCliTokenManager)({}),
+              Layer.mock(HttpServer.HttpServer)({
+                address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
+              }),
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-server-brand-" }).pipe(
+                Layer.provide(NodeServices.layer),
+              ),
+              layerNoNetwork,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+      ),
+      Effect.provide([
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        TestConsole.layer,
+        // As the shell's environment can set it, read when the relay is first asked for.
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ T3CODE_RELAY_URL: "https://relay.example" }),
+        ),
+      ]),
+      Effect.scoped,
+    );
+  });
 });

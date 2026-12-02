@@ -38,6 +38,7 @@ import {
   verifyRelayJwt,
 } from "@t3tools/shared/relayJwt";
 import { isSecureRelayUrl, normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -1687,16 +1688,26 @@ const make = Effect.gen(function* () {
     Effect.catchIf(ServerSecretStore.isSecretStoreError, internalError("issue-credential")),
   );
 
-  if (!ManagedLimits.allowsConnect(managedPolicy)) {
+  // Pult: a brand without T3 Connect leaves a stored link unused but on disk, unlike the policy
+  // (`t3-services`).
+  const allowedByPolicy = ManagedLimits.allowsConnect(managedPolicy);
+  if (!allowedByPolicy || !serverBrand.t3Connect) {
     // Reading state and unlinking stay available so clients can show and leave the old link.
-    yield* unlink().pipe(
-      Effect.tap(() => Effect.logInfo("T3 Connect is off by managed policy; unlinked.")),
-      Effect.catch((cause) =>
-        Effect.logWarning("Failed to unlink T3 Connect turned off by managed policy", { cause }),
-      ),
-    );
+    if (!allowedByPolicy) {
+      yield* unlink().pipe(
+        Effect.tap(() => Effect.logInfo("T3 Connect is off by managed policy; unlinked.")),
+        Effect.catch((cause) =>
+          Effect.logWarning("Failed to unlink T3 Connect turned off by managed policy", { cause }),
+        ),
+      );
+    }
     const refused = Effect.fn("CloudLink.refusedByPolicy")(function* () {
-      return yield* ManagedLimits.refuseConnect(managedPolicy);
+      return yield* allowedByPolicy
+        ? new ManagedLimits.ManagedPolicyRefusedError({
+            organization: serverBrand.name,
+            action: "T3 Connect",
+          })
+        : ManagedLimits.refuseConnect(managedPolicy);
     });
     const notLinked = Effect.fn("CloudLink.notLinkedByPolicy")(() =>
       Effect.succeed({ status: "not_linked" as const }),

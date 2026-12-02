@@ -106,9 +106,10 @@ const brand: DesktopBrandOverride = {
     checkpointEmail: SERVER_COMMIT_EMAIL,
     stackRebaseEmail: SERVER_COMMIT_EMAIL,
     // No analytics or agent feedback, however the server is started; triage stays on the machine,
-    // and `t3 update` refuses (`t3-services`).
+    // `t3 update` refuses, and a T3 Connect link stored in the home is left unused (`t3-services`).
     analytics: null,
     t3Repository: false,
+    t3Connect: false,
   },
   // Pult offers no T3 Connect, so its name is neutral (`upstream-text-renamed-at-build`).
   upstreamText: {
