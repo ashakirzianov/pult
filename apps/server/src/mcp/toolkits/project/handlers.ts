@@ -30,6 +30,7 @@ import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
+import { WorkspaceRootNotExistsError } from "../../../workspace/WorkspacePaths.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
@@ -53,6 +54,7 @@ import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../t
 import { ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
+const isWorkspaceRootMissing = Schema.is(WorkspaceRootNotExistsError);
 
 function projectFailure(error: Project.ProjectServiceError) {
   if (error._tag === "ProjectOperationError") return unavailable();
@@ -65,6 +67,16 @@ function projectFailure(error: Project.ProjectServiceError) {
           ? "The workspace is already registered to a project."
           : "The project is not empty; force=true is required to delete it.";
   return new OrchestratorMcpFailure({ code: "invalid_request", message });
+}
+
+// Pult: t3_project_update names a folder missing from disk instead of the bare "unavailable".
+function projectUpdateFailure(error: Project.ProjectServiceError) {
+  if (error._tag === "ProjectOperationError" && isWorkspaceRootMissing(error.cause))
+    return new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `The folder '${error.cause.normalizedWorkspaceRoot}' does not exist on this machine.`,
+    });
+  return projectFailure(error);
 }
 
 function worktreeCheckHint(
@@ -757,7 +769,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       const projects = yield* Project.ProjectService;
       const updated = yield* projects
         .update({ ...input, commandId: yield* newCommandId() })
-        .pipe(Effect.mapError(projectFailure));
+        .pipe(Effect.mapError(projectUpdateFailure));
       // Pult: folded settings read a project's scripts, default model, env mode and auto-pull
       // from its override only (`resolveProjectScripts`, `resolveProjectSettings`), so write
       // them there too, as the page's editors do. A null, the row's "no project default", is

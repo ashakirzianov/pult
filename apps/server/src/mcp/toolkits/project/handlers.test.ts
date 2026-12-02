@@ -49,6 +49,7 @@ import * as SourceControlProviderRegistry from "../../../sourceControl/SourceCon
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../../../vcs/VcsProcess.ts";
+import { WorkspaceRootNotExistsError } from "../../../workspace/WorkspacePaths.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ProjectHandlers from "./handlers.ts";
@@ -1758,25 +1759,37 @@ it.effect(
         Layer.mergeAll(
           Layer.mock(Project.ProjectService)({
             update: (input) =>
-              input.projectIcon === undefined
-                ? Effect.succeed({
-                    id: input.projectId,
-                    title: "client-target",
-                    workspaceRoot: "/projects/client-target",
-                    repositoryIdentity: null,
-                    faviconPath: null,
-                    defaultModelSelection: null,
-                    defaultThreadEnvMode: null,
-                    autoPull: false,
-                    projectIcon: null,
-                    scripts: input.scripts ?? [],
-                    createdAt: "2026-01-01T00:00:00.000Z",
-                    updatedAt: "2026-01-01T00:00:00.000Z",
-                    deletedAt: null,
-                  })
-                : Effect.fail(
-                    new Project.ProjectInvalidError({ projectId: input.projectId, detail }),
-                  ),
+              input.workspaceRoot !== undefined
+                ? Effect.fail(
+                    new Project.ProjectOperationError({
+                      operation: "normalize-workspace",
+                      projectId: input.projectId,
+                      workspaceRoot: input.workspaceRoot,
+                      cause: new WorkspaceRootNotExistsError({
+                        workspaceRoot: input.workspaceRoot,
+                        normalizedWorkspaceRoot: "/projects/moved",
+                      }),
+                    }),
+                  )
+                : input.projectIcon === undefined
+                  ? Effect.succeed({
+                      id: input.projectId,
+                      title: "client-target",
+                      workspaceRoot: "/projects/client-target",
+                      repositoryIdentity: null,
+                      faviconPath: null,
+                      defaultModelSelection: null,
+                      defaultThreadEnvMode: null,
+                      autoPull: false,
+                      projectIcon: null,
+                      scripts: input.scripts ?? [],
+                      createdAt: "2026-01-01T00:00:00.000Z",
+                      updatedAt: "2026-01-01T00:00:00.000Z",
+                      deletedAt: null,
+                    })
+                  : Effect.fail(
+                      new Project.ProjectInvalidError({ projectId: input.projectId, detail }),
+                    ),
           }),
           // Pult: folded settings, where `resolveProjectScripts` reads a project's scripts.
           Layer.mock(ServerSettings.ServerSettingsService)({
@@ -1815,6 +1828,14 @@ it.effect(
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
       expect(refused.at(-1)?.result).toMatchObject({ code: "invalid_request", message: detail });
+
+      const moved = yield* toolkit
+        .handle("t3_project_update", { projectId: harness.projectId, workspaceRoot: "~/moved" })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      expect(moved.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: "The folder '/projects/moved' does not exist on this machine.",
+      });
 
       const setup = {
         id: "setup-worktree",
