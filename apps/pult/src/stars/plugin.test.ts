@@ -421,8 +421,9 @@ NodeTest.describe("decodeTranscript", () => {
   );
 
   NodeTest.test(
-    "fails loudly on an entry of another kind, a missing field or a message id of another shape",
+    "fails loudly on an entry of another kind, a missing field, an empty thread or a message id of another shape",
     () => {
+      NodeAssert.throws(() => decodeTranscript({ ...transcript, threadId: "" }), PluginAnswerError);
       NodeAssert.throws(
         () => decodeTranscript({ ...transcript, entries: [{ kind: "system", at: "", text: "" }] }),
         PluginAnswerError,

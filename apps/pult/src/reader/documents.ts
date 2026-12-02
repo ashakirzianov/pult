@@ -239,25 +239,33 @@ export abstract class DocumentsPane extends SimpleEditorPane {
     const code = chip?.getAttribute("data-pult-file");
     const { input } = this;
     if (chip == null || code == null || input === undefined) return;
-    const document = this.documentAt(this.frame.turnOf(chip));
-    if (document === undefined) return;
     const frame = this.frame.element.getBoundingClientRect();
     const bounds = chip.getBoundingClientRect();
     const anchor = { x: frame.left + bounds.left, y: frame.top + bounds.bottom };
-    void threadView().then(async (view) => {
-      const candidate = view.chipCandidate(code);
-      if (candidate === null) return;
-      const { path, line, endLine } = splitFilePathPosition(candidate);
-      const miss = await openDocumentFile(
-        document.authority,
-        document.path,
-        path,
-        line ?? null,
-        endLine ?? null,
-      );
-      if (miss === undefined) this.openedFile(input);
-      else this.showChipMenu(chip, anchor, miss);
-    });
+    const document = this.documentAt(this.frame.turnOf(chip));
+    if (document === undefined)
+      return this.showChipMenu(chip, anchor, `No file at ${code}: its document is not known.`);
+    void threadView()
+      .then(async (view) => {
+        const candidate = view.chipCandidate(code);
+        if (candidate === null) return `No file at ${code}: it names no file.`;
+        const { path, line, endLine } = splitFilePathPosition(candidate);
+        return openDocumentFile(
+          document.authority,
+          document.path,
+          path,
+          line ?? null,
+          endLine ?? null,
+        );
+      })
+      .catch(
+        (error: unknown) =>
+          `Could not open ${code}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      .then((miss) => {
+        if (miss === undefined) this.openedFile(input);
+        else this.showChipMenu(chip, anchor, miss);
+      });
   }
 
   /** A chip's menu: Copy its text as written, under the miss's text when its click opened nothing. */

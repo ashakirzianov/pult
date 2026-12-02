@@ -3,7 +3,7 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
 import type { Checkout } from "../changes/checkouts.ts";
-import { endsWithKey, type ResolveInput, resolveThreadPath } from "./resolve.ts";
+import { endsWithKey, type ResolveInput, resolveThreadPath, SEARCHES_AT_ONCE } from "./resolve.ts";
 
 const checkout = (root: string, projectId: string, branch?: string): Checkout => ({
   environmentId: "env",
@@ -19,22 +19,30 @@ const star = checkout("/repos/pult-star", "pult-star");
 const axis = checkout("/repos/axis", "axis");
 const checkouts = [pult, star, axis, pultFix];
 
-/** An environment whose files are `files`, by `pult:` path; each checkout's index lists those under it. */
+/** An environment whose files are `files`, by `pult:` path; each checkout's index lists those under it, after a turn of the microtask queue; `inFlight` the most searches running at once. */
 function environment(
   files: ReadonlyArray<string>,
   failing: ReadonlyArray<string> = [],
   monoreRoot: string | null = null,
+  all: ReadonlyArray<Checkout> = checkouts,
 ) {
   const searched: Array<string> = [];
+  let running = 0;
+  const inFlight = { most: 0 };
   const input = (path: string, checkoutRoot: string | null = "/repos/pult"): ResolveInput => ({
     path,
     checkoutRoot,
     projectId: "pult",
-    checkouts,
+    checkouts: all,
     monoreRoot,
     exists: async (candidate) => files.includes(candidate),
     search: async ({ root }, key) => {
       searched.push(root);
+      running += 1;
+      inFlight.most = Math.max(inFlight.most, running);
+      // Every search a resolution starts at once runs until here before any answers.
+      await Promise.resolve();
+      running -= 1;
       if (failing.includes(root)) throw new Error(`no index for ${root}`);
       return files
         .filter(
@@ -43,7 +51,7 @@ function environment(
         .map((file) => file.slice(root.length + 1));
     },
   });
-  return { input, searched };
+  return { input, searched, inFlight };
 }
 
 NodeTest.describe("resolveThreadPath", () => {
@@ -63,7 +71,7 @@ NodeTest.describe("resolveThreadPath", () => {
       NodeAssert.deepEqual(await resolveThreadPath(input("/repos/axis/x.md")), {
         kind: "missing",
         key: "x.md",
-        error: undefined,
+        failed: undefined,
       });
       NodeAssert.deepEqual(searched, [
         "/repos/pult",
@@ -133,23 +141,29 @@ NodeTest.describe("resolveThreadPath", () => {
   );
 
   NodeTest.test(
-    "with none in the thread's checkout, searches the environment's others, a bare basename too",
+    "with none in the thread's checkout, searches the projects' roots, then the threads' worktrees, a bare basename too",
     async () => {
       const files = [
         "/repos/axis/README.md",
         "/repos/pult-star/README.md",
         "/wt/pult-fix/README.md",
         "/repos/axis/docs/plan.md",
+        "/wt/pult-fix/NOTES.md",
       ];
-      const { input } = environment(files);
+      const { input, searched } = environment(files);
       const picked = await resolveThreadPath(input("README.md"));
       NodeAssert.deepEqual(
         picked.kind === "pick" && picked.candidates.map((candidate) => candidate.path),
-        ["/wt/pult-fix/README.md", "/repos/axis/README.md", "/repos/pult-star/README.md"],
+        ["/repos/axis/README.md", "/repos/pult-star/README.md"],
       );
+      NodeAssert.deepEqual(searched, ["/repos/pult", "/repos/pult-star", "/repos/axis"]);
       NodeAssert.deepEqual(await resolveThreadPath(input("docs/plan.md")), {
         kind: "open",
         path: "/repos/axis/docs/plan.md",
+      });
+      NodeAssert.deepEqual(await resolveThreadPath(input("NOTES.md")), {
+        kind: "open",
+        path: "/wt/pult-fix/NOTES.md",
       });
     },
   );
@@ -163,32 +177,39 @@ NodeTest.describe("resolveThreadPath", () => {
   });
 
   NodeTest.test(
-    "leaves out a checkout whose search fails, and names the first error when all do",
+    "leaves out a checkout whose search fails, and a miss names how many failed and the first error",
     async () => {
       const { input } = environment(["/repos/axis/x.ts"], ["/repos/pult", "/repos/pult-star"]);
       NodeAssert.deepEqual(await resolveThreadPath(input("x.ts")), {
         kind: "open",
         path: "/repos/axis/x.ts",
       });
-      const failing = environment(
-        [],
-        checkouts.map((each) => each.root),
-      );
-      NodeAssert.deepEqual(await resolveThreadPath(failing.input("x.ts")), {
+      NodeAssert.deepEqual(await resolveThreadPath(input("y.ts")), {
         kind: "missing",
-        key: "x.ts",
-        error: "no index for /repos/pult",
+        key: "y.ts",
+        failed: { count: 2, of: 4, first: "no index for /repos/pult" },
       });
     },
   );
 
-  NodeTest.test("with no checkout of its own, searches every checkout", async () => {
-    const { input } = environment(["/repos/axis/y.ts"]);
-    NodeAssert.deepEqual(await resolveThreadPath(input("./y.ts", null)), {
-      kind: "open",
-      path: "/repos/axis/y.ts",
-    });
-  });
+  NodeTest.test(
+    "with no checkout of its own, searches every checkout, a bounded number at a time",
+    async () => {
+      const many = [
+        ...checkouts,
+        ...Array.from({ length: SEARCHES_AT_ONCE * 2 }, (_, index) =>
+          checkout(`/wt/copy-${index}`, "pult", `copy-${index}`),
+        ),
+      ];
+      const { input, searched, inFlight } = environment(["/wt/copy-3/y.ts"], [], null, many);
+      NodeAssert.deepEqual(await resolveThreadPath(input("./y.ts", null)), {
+        kind: "open",
+        path: "/wt/copy-3/y.ts",
+      });
+      NodeAssert.equal(searched.length, many.length);
+      NodeAssert.equal(inFlight.most, SEARCHES_AT_ONCE);
+    },
+  );
 });
 
 NodeTest.describe("endsWithKey", () => {

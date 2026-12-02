@@ -5,7 +5,7 @@
 // conversations, upstream's system divider. Rendered inside the view's own
 // providers and router (`MountOptions.timelineHeader`), which upstream's
 // markdown needs.
-import { EnvironmentId, type MessageHeaderCaption } from "@t3tools/contracts";
+import { EnvironmentId, type MessageHeaderCaption, ThreadId } from "@t3tools/contracts";
 import { MoonIcon, WrenchIcon } from "lucide-react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
@@ -31,10 +31,11 @@ export interface RevealTarget {
   readonly body: (element: HTMLElement | null) => void;
 }
 
-/** Where the transcript's links resolve: the Star's folder on its environment. */
+/** Where the transcript's links resolve: the Star's folder on its environment, and the conversation's thread, through which a file chip opens (`openThreadFile`). */
 interface Place {
   readonly environmentId: string;
   readonly cwd: string;
+  readonly threadId: string;
 }
 
 function Entry({
@@ -49,6 +50,7 @@ function Entry({
   target: RevealTarget | undefined;
 }) {
   const environmentId = EnvironmentId.make(place.environmentId);
+  const threadRef = { environmentId, threadId: ThreadId.make(place.threadId) };
   if (entry.kind === "user") {
     return (
       <div className="flex flex-col items-end gap-1 pb-4" title={entry.at}>
@@ -68,6 +70,7 @@ function Entry({
             text={entry.text}
             cwd={place.cwd}
             environmentId={environmentId}
+            fileLinkThreadRef={threadRef}
             className="text-foreground"
             lineBreaks
             parseRawHtml={false}
@@ -102,6 +105,7 @@ function Entry({
             text={entry.text}
             cwd={place.cwd}
             environmentId={environmentId}
+            fileLinkThreadRef={threadRef}
             headingLevelOffset={MESSAGE_HEADING_LEVEL}
           />
         </div>
@@ -127,12 +131,13 @@ export function TranscriptEntries({
   entries,
   environmentId,
   cwd,
+  threadId,
   target,
 }: {
   entries: ReadonlyArray<TranscriptEntry>;
   target?: RevealTarget | undefined;
 } & Place) {
-  const place = { environmentId, cwd };
+  const place = { environmentId, cwd, threadId };
   return entries.map((entry, index) => (
     <Entry
       // oxlint-disable-next-line react/no-array-index-key -- a transcript is fixed text, never reordered, and two entries may share a time.

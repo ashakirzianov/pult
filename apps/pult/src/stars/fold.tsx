@@ -181,6 +181,7 @@ function Conversation({
         entries={transcript.entries}
         environmentId={home.environmentId}
         cwd={home.root}
+        threadId={transcript.threadId}
         target={target}
       />
       <ConversationDivider

@@ -19,8 +19,14 @@ export type Resolution =
   | { readonly kind: "pick"; readonly key: string; readonly candidates: ReadonlyArray<Candidate> }
   /** An absolute path under no checkout of the environment that names no file on its host, nor one in its kept monore checkout. */
   | { readonly kind: "outside" }
-  /** No file ends with the key; `error` when every search failed, the first one's message. */
-  | { readonly kind: "missing"; readonly key: string; readonly error: string | undefined };
+  /** No file ends with the key; `failed` when a search failed: how many of how many, and the first one's message. */
+  | {
+      readonly kind: "missing";
+      readonly key: string;
+      readonly failed:
+        | { readonly count: number; readonly of: number; readonly first: string }
+        | undefined;
+    };
 
 export interface ResolveInput {
   /** As the view names it: relative to the thread's checkout, or an absolute host path. */
@@ -39,16 +45,20 @@ export interface ResolveInput {
   readonly search: (checkout: Checkout, key: string) => Promise<ReadonlyArray<string>>;
 }
 
+/** How many checkouts' indexes a resolution searches at once. */
+export const SEARCHES_AT_ONCE = 16;
+
 /** An absolute host path, POSIX or Windows. */
 export const ABSOLUTE = /^(\/|[A-Za-z]:[\\/])/;
 
 /**
  * Where a path the thread view names opens: the literal path in the thread's
  * checkout when it is there; else the files whose path ends with it, whole
- * segments, in the thread's checkout through the server's index, and only
- * with none there in the environment's other checkouts, one opening, several
- * a pick; an absolute path under no checkout opens in place when the host has
- * it (`pult/decisions`, `files-outside-projects`), else as the file it names
+ * segments, in the thread's checkout through the server's index, only with
+ * none there in the environment's projects' roots, and only with none there
+ * in its other threads' worktrees, one opening, several a pick; an absolute
+ * path under no checkout opens in place when the host has it
+ * (`pult/decisions`, `files-outside-projects`), else as the file it names
  * in the kept monore checkout read from the monore root (`/owner/track/x.md`),
  * with no search, there being no checkout to search.
  */
@@ -85,30 +95,40 @@ export async function resolveThreadPath(input: ResolveInput): Promise<Resolution
   }
   if (literal !== undefined && (await input.exists(literal)))
     return { kind: "open", path: literal };
-  if (key === "") return { kind: "missing", key: input.path, error: undefined };
+  if (key === "") return { kind: "missing", key: input.path, failed: undefined };
 
   const failures: Array<string> = [];
+  const searchOne = async (checkout: Checkout): Promise<ReadonlyArray<Candidate>> => {
+    try {
+      const entries = await input.search(checkout, key);
+      const root = toUriPath(checkout.root);
+      return entries
+        .filter((entry) => endsWithKey(entry, key))
+        .map((relativePath) => ({
+          checkout,
+          relativePath,
+          path: joinPath(root, relativePath),
+        }));
+    } catch (error) {
+      // A checkout whose root is gone (a deleted worktree's project) holds no files.
+      if (rootGone(error)) return [];
+      failures.push(error instanceof Error ? error.message : String(error));
+      return [];
+    }
+  };
+  // So many at a time: the server builds a cold checkout's index on its first search, and builds
+  // started together for tens of checkouts contend until most wait out its 15 s scan timeout and
+  // answer from a scan unfinished, which can miss (`pult/tasks/bare-task-chips-open-nothing.task`).
   const searched = async (checkouts: ReadonlyArray<Checkout>) => {
-    const found = await Promise.all(
-      checkouts.map(async (checkout) => {
-        try {
-          const entries = await input.search(checkout, key);
-          const root = toUriPath(checkout.root);
-          return entries
-            .filter((entry) => endsWithKey(entry, key))
-            .map((relativePath) => ({
-              checkout,
-              relativePath,
-              path: joinPath(root, relativePath),
-            }));
-        } catch (error) {
-          // A checkout whose root is gone (a deleted worktree's project) holds no files.
-          if (rootGone(error)) return [];
-          failures.push(error instanceof Error ? error.message : String(error));
-          return [];
-        }
-      }),
-    );
+    const found: Array<ReadonlyArray<Candidate>> = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < checkouts.length) {
+        const index = next++;
+        found[index] = await searchOne(checkouts[index]!);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SEARCHES_AT_ONCE, checkouts.length) }, worker));
     return found.flat();
   };
   const isOwn = (checkout: Checkout) => own !== undefined && toUriPath(checkout.root) === own;
@@ -119,14 +139,23 @@ export async function resolveThreadPath(input: ResolveInput): Promise<Resolution
     const found = await searched([ownCheckout]);
     if (found.length > 0) return chosen(key, found);
   }
+  // The projects' roots before the threads' worktrees, copies of them: a worktree is searched only when no root has the key.
   const others = input.checkouts.filter((checkout) => !isOwn(checkout));
-  searches += others.length;
-  const found = await searched(others);
-  if (found.length > 0) return chosen(key, ordered(found, input.projectId));
+  for (const tier of [
+    others.filter((checkout) => checkout.worktree === null),
+    others.filter((checkout) => checkout.worktree !== null),
+  ]) {
+    searches += tier.length;
+    const found = await searched(tier);
+    if (found.length > 0) return chosen(key, ordered(found, input.projectId));
+  }
   return {
     kind: "missing",
     key,
-    error: searches > 0 && failures.length === searches ? failures[0] : undefined,
+    failed:
+      failures[0] === undefined
+        ? undefined
+        : { count: failures.length, of: searches, first: failures[0] },
   };
 }
 

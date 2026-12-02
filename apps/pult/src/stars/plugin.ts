@@ -365,6 +365,9 @@ const fail = (at: string, what: string): never => {
 const string: Decode<string> = (value, at) =>
   typeof value === "string" ? value : fail(at, "a string");
 
+const nonEmptyString: Decode<string> = (value, at) =>
+  typeof value === "string" && value !== "" ? value : fail(at, "a non-empty string");
+
 const boolean: Decode<boolean> = (value, at) =>
   typeof value === "boolean" ? value : fail(at, "a boolean");
 
@@ -508,7 +511,8 @@ const headerCaption = struct<MessageHeaderCaption>({
 });
 
 const transcript = struct<Transcript>({
-  threadId: string,
+  // A file chip in the fold opens through it (`view/StarTranscript.tsx`).
+  threadId: nonEmptyString,
   started: string,
   ended: string,
   environment: string,

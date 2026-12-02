@@ -259,6 +259,11 @@ interface ChatMarkdownProps {
   /** Folders the agent worked in before writing `text`, the latest first; read when a link opens. */
   agentDirectories?: (() => ReadonlyArray<string>) | undefined;
   threadRef?: ScopedThreadRef | undefined;
+  /**
+   * Pult's hook point: the thread a file link opens through where `threadRef` names none, so its
+   * other links keep their threadless behaviour (a Star's earlier conversation in its fold).
+   */
+  fileLinkThreadRef?: ScopedThreadRef | undefined;
   pullRequestPanelRef?: ScopedThreadRef | undefined;
   environmentId?: EnvironmentId | undefined;
   onTaskListChange?: ((input: { markerOffset: number; checked: boolean }) => void) | undefined;
@@ -578,6 +583,7 @@ function useChatMarkdownState(
     cwd,
     agentDirectories,
     threadRef,
+    fileLinkThreadRef,
     pullRequestPanelRef,
     environmentId: explicitEnvironmentId,
     onTaskListChange,
@@ -955,15 +961,17 @@ function useChatMarkdownState(
     }
     return findAgentDirectoryMatch(workspaceRelativePath, agentRoots, searchRoot);
   };
+  // Pult: the thread a file link opens through (`fileLinkThreadRef`).
+  const fileThreadRef = threadRef ?? fileLinkThreadRef;
   // Pult: answers the panel's open's answer, a miss's text in Pult's shell (`rightPanelStore.ts`).
   const openFileInPanel = (
     fileLinkMeta: MarkdownFileLinkMeta,
     panelPath: string,
   ): Promise<string | undefined> | undefined => {
-    if (!threadRef) return;
+    if (!fileThreadRef) return;
     // The panel reads relative paths from the thread's folder. A pull request body's `cwd` is the
     // checkout of its repository, which can be another folder.
-    const shell = readThreadShell(threadRef);
+    const shell = readThreadShell(fileThreadRef);
     const panelRoot =
       shell?.worktreePath ??
       projects.find(
@@ -973,7 +981,7 @@ function useChatMarkdownState(
       (await useRightPanelStore
         .getState()
         .openFile(
-          threadRef,
+          fileThreadRef,
           cwd && panelRoot !== undefined && cwd !== panelRoot
             ? resolveWorkspaceFilePath(path, cwd)
             : path,
@@ -991,13 +999,13 @@ function useChatMarkdownState(
       return openAt(panelPath);
     }
     // Anything the user opens in this panel meanwhile, such as a file from the picker, wins.
-    const panelRef = rightPanelHostRef(threadRef);
+    const panelRef = rightPanelHostRef(fileThreadRef);
     const panelKey = scopedThreadKey(panelRef);
     const userActionRevision = useRightPanelStore.getState().markUserAction(panelRef);
     return (async () => {
       const match = await findWorkspaceFileMatch(fileLinkMeta);
       if (
-        scopedThreadKey(rightPanelHostRef(threadRef)) !== panelKey ||
+        scopedThreadKey(rightPanelHostRef(fileThreadRef)) !== panelKey ||
         useRightPanelStore.getState().getUserActionRevision(panelRef) !== userActionRevision
       )
         return;
@@ -1059,7 +1067,7 @@ function useChatMarkdownState(
         copyMarkdown={copyMarkdown}
         text={text}
         theme={resolvedTheme}
-        threadRef={threadRef}
+        threadRef={fileThreadRef}
         onOpen={
           canOpenApp
             ? async () =>

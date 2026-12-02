@@ -29,6 +29,10 @@ import { type ShellThread, threadStore } from "./store.ts";
 /** As many entries as Go to File asks each root for. */
 const ENTRY_LIMIT = 50;
 
+/** A click's failure as its miss, so the chip's menu or a notification tells it rather than nothing. */
+const failedOpen = (path: string) => (error: unknown) =>
+  `Could not open ${path}: ${error instanceof Error ? error.message : String(error)}`;
+
 /**
  * Opens a file the thread view names as an editor tab, where upstream would
  * show it in the view's right panel: `path` relative to the thread's
@@ -36,10 +40,12 @@ const ENTRY_LIMIT = 50;
  * at `line` when given, in the text editor whatever the file's default, the
  * lines to `endLine` selected when given (a citation's). Resolved by `resolveThreadPath` (`src/files/resolve.ts`):
  * the literal path when the checkout has it, else the files of the thread's
- * checkout whose path ends with it, else of the environment's other
- * checkouts, through the server's index, a quick pick among several; an
- * absolute path under no checkout, from the monore root in the environment's
- * kept monore checkout. The tab
+ * checkout whose path ends with it, else of the environment's projects'
+ * roots, else of its other threads' worktrees, through the server's index, a
+ * quick pick among several; an absolute path under no checkout, from the
+ * monore root in the environment's kept monore checkout; for a thread the
+ * store does not hold, the environment's checkouts alone. A failure of the
+ * open is a miss too. The tab
  * goes beside the thread's, in the active group, as a preview that a second
  * file replaces; the page's `pult:` provider serves it (`src/files/`). No
  * match, or an absolute path under no checkout, is a miss rather than an
@@ -53,24 +59,26 @@ export async function openThreadFile(
   line: number | null,
   endLine: number | null,
 ): Promise<string | undefined> {
-  if (threadStore.thread(environmentId, threadId) === undefined) return;
   // A browser tab's citation of a page names its URL (`src/composer/cite.ts`), which no checkout holds: no miss.
   if (/^https?:/i.test(path))
     return void (await getService(INotificationService)).info(
       "This citation names a page, not a file.",
     );
   await whenListed(environmentId);
+  // A thread the store does not hold (an earlier conversation a Star's fold shows) resolves in the environment's checkouts alone.
   const thread = threadStore.thread(environmentId, threadId);
-  if (thread === undefined) return;
   const of = threadStore.distinguishing(environmentId);
+  const others = `any${thread === undefined ? "" : " other"} project${of === undefined ? "" : ` of ${of}`}`;
   return openPath(
     environmentId,
-    threadPathInput(environmentId, thread),
-    `${thread.projectName} or any other project${of === undefined ? "" : ` of ${of}`}`,
+    thread === undefined
+      ? pathInput(environmentId, null, "")
+      : threadPathInput(environmentId, thread),
+    thread === undefined ? others : `${thread.projectName} or ${others}`,
     path,
     line,
     endLine,
-  );
+  ).catch(failedOpen(path));
 }
 
 /**
@@ -95,7 +103,7 @@ export async function openDocumentFile(
     path,
     line,
     endLine,
-  );
+  ).catch(failedOpen(path));
 }
 
 /**
@@ -126,8 +134,13 @@ async function openPath(
     case "outside":
       return `No file at ${path}.`;
     case "missing": {
+      const { failed: search } = resolution;
       const failed =
-        resolution.error === undefined ? "" : ` The search failed: ${resolution.error}`;
+        search === undefined
+          ? ""
+          : search.count === search.of
+            ? ` The search failed: ${search.first}`
+            : ` The search failed in ${search.count} of ${search.of} checkouts: ${search.first}`;
       return `No ${resolution.key} in ${where}.${failed}`;
     }
     case "open":
