@@ -226,7 +226,7 @@ function jump(target: JumpTarget<URI> | undefined): Promise<void> {
 
 /**
  * Cmd+1 to Cmd+9 (Ctrl off the Mac), upstream's thread jumps: the left
- * panel's Nth row in its shelves' order (`jumpTargets`), a Star, an Explorer file, a draft, a secret (its poster opened with the keyboard in its input, as its card's click), an ask (its file opened among its Star's tabs, as its card's click) or a thread,
+ * panel's Nth row in its shelves' order (`jumpTargets`), a Star, an Explorer file, a draft, a secret (its poster opened with the keyboard in its input, as its card's click), an ask (its page of turns opened among its poster's tabs, as its card's click) or a thread,
  * whether or not the panel shows (`followJumpKeys`). Each is a command too,
  * `pult-shell.jump.1` to `.9`, for another binding; not in the palette,
  * where Pult: Open Thread… is. Registered before the workbench starts.

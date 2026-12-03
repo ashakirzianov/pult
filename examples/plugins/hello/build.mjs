@@ -6,7 +6,7 @@ import * as NodeModule from "node:module";
 import { build } from "esbuild";
 
 // `CONTRACT` in apps/server/src/plugins/contract.ts.
-const contract = 1;
+const contract = 2;
 const { version } = JSON.parse(
   NodeFS.readFileSync(new URL("package.json", import.meta.url), "utf8"),
 );

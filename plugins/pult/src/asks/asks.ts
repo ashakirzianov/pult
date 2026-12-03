@@ -17,7 +17,6 @@ import {
 } from "../extension.ts";
 import type { Channel } from "../stars/channels.ts";
 import { caption, headerTitle } from "../stars/deliver.ts";
-import { convertRecords } from "./convert.ts";
 import { type AskState, parseState, Poster, stateText } from "./state.ts";
 import {
   attachmentName,
@@ -436,16 +435,6 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
     );
     if (!registered) yield* host.projects.create({ title: "Asks", workspaceRoot: asksFolder });
   }).pipe(Effect.mapError(failed("write")));
-
-  // Before anything reads an ask, so none is served twice or missed.
-  if ((yield* convertRecords(path.join(host.dataDir, "asks"), asksFolder)) > 0)
-    // The asks of named files alone never registered the folder. Apart, as the activation waits on no project.
-    yield* keepFolder.pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Pult could not register the asks folder as a project.", { cause }),
-      ),
-      Effect.forkScoped,
-    );
 
   /** A new ask's folder, its state written last: one without is no ask. */
   const open = Effect.fn("Asks.open")(

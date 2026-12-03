@@ -1462,7 +1462,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // Pult: a composer the app handles hands its message over once its attachments are uploaded, and draws none itself (`ShellComposerOptions.send`).
     if (handOver !== null) {
       if (multipleModelSelections !== null)
-        throw new Error("todo: a handled composer's send to several models at once.");
+        throw new Error("todo: a send the app takes, to several models at once.");
       if (isCurrentRouteThread())
         beginLocalDispatch({ preparingWorktree: false, submissionIntent: "foreground" });
       const draftAtSend = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);

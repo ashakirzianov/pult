@@ -52,7 +52,7 @@ export interface Transport {
       readonly extension: string;
       readonly slot: ExtensionSlot;
       readonly key: string;
-      readonly last?: string;
+      readonly last: string;
       readonly message: ExtensionComposed;
     },
   ) => Promise<ExtensionSendResult>;
@@ -245,19 +245,18 @@ export class ExtensionItems {
   }
 
   /**
-   * A Send on the row, a handled composer's or, with the `last` turn its page showed, its reply
-   * box's: drawn ahead by its reply's `then` where it declares one, answered as its extension
-   * answers; a refusal thrown, the row drawn as published.
+   * A Send of the row's reply box, with the `last` turn its page showed: drawn ahead by the box's
+   * `then` where it declares one, answered as its extension answers; a refusal thrown, the row
+   * drawn as published.
    */
   async send(
     transport: Transport,
     name: RowName,
     message: ExtensionComposed,
-    last?: string,
+    last: string,
   ): Promise<ExtensionSendResult> {
     const id = rowId(name);
-    const open = this.published(name)?.row.open;
-    const declared = (last === undefined ? open?.reply : open?.page?.reply)?.then;
+    const declared = this.published(name)?.row.open.page?.reply?.then;
     const drawing = declared === undefined ? undefined : this.draw(name, declared, undefined);
     if (drawing !== undefined) this.update(true);
     try {
@@ -265,7 +264,7 @@ export class ExtensionItems {
         extension: name.extension,
         slot: "shelf-row",
         key: name.key,
-        ...(last === undefined ? {} : { last }),
+        last,
         message,
       });
       if (drawing !== undefined && this.ahead.get(id) === drawing) drawing.answered = true;
@@ -380,31 +379,21 @@ export class ExtensionItems {
 export const shownRows = (rows: ReadonlyArray<PageRow>, starsShown: boolean): PageRow[] =>
   rows.filter((page) => starsShown || !("named" in page.row.poster));
 
-/** The key a row's reply composer is mounted under: a republish with the same target keeps the mount, a new target or a new opening mounts anew. */
-export const replyMountKey = (opened: number, page: PageRow) =>
-  JSON.stringify([
-    opened,
-    page.environmentId,
-    page.extension,
-    page.row.key,
-    page.row.open.reply?.target,
-  ]);
-
-/** Where the page opens the thread a reply landed in (`index.ts`): a thread poster's own thread, and the thread itself for a Star the page does not hold. */
-export type ReplyLanding =
+/** Where the page opens a poster (`index.ts`): a thread poster's own thread, and the thread itself for a Star the page does not hold. */
+export type PosterLanding =
   | { readonly kind: "thread" }
   | { readonly kind: "star"; readonly star: string }
   | { readonly kind: "channel"; readonly star: string; readonly slug: string };
 
 /**
- * A Star's reply lands on the Star's tab for its default channel and on the channel's tab for any
- * other. The poster's channel decides it, not the conversation the page's Stars name, since a reply
- * that wakes a fresh conversation is answered before the Stars' read knows it.
+ * A Star's poster opens on the Star's tab for its default channel and on the channel's tab for any
+ * other. The poster's channel decides it, not the conversation the page's Stars name, which may
+ * not know yet of a fresh one.
  */
-export const replyLanding = (
+export const posterLanding = (
   poster: RoutePoster,
   star: Pick<Star, "id" | "defaultChannel"> | undefined,
-): ReplyLanding =>
+): PosterLanding =>
   "thread" in poster || star === undefined
     ? { kind: "thread" }
     : poster.channel === star.defaultChannel

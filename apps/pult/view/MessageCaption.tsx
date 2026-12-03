@@ -1,6 +1,5 @@
-// A message's header caption (`messageHeader.ts`) over its bubble, drawn as the composer's reply
-// destination is (`apps/web/src/components/chat/ComposerReplySuggestions.tsx`) at the row's caption
-// size: the reply arrow, the lead, the name in bold, the note after a dot. The timeline's row
+// A message's header caption (`messageHeader.ts`) over its bubble, at the row's caption size: the
+// reply arrow, the lead, the name in bold, the note after a dot. The timeline's row
 // (`ThreadView.tsx`) and a Star's transcript (`StarTranscript.tsx`) draw it.
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, type MessageHeaderCaption, ThreadId } from "@t3tools/contracts";

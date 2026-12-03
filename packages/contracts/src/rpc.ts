@@ -654,7 +654,7 @@ export const WS_METHODS = {
   extensionsSubscribeUi: "extensions.subscribeUi",
   /** Pult: a click on an extension item's action, to the extension's action handler. */
   extensionsAct: "extensions.act",
-  /** Pult: a handled composer's send, to the extension's send handler, answered with its thread. */
+  /** Pult: a reply box's send, to the extension's send handler. */
   extensionsSend: "extensions.send",
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
@@ -875,7 +875,7 @@ const WsExtensionsActRpc = Rpc.make(WS_METHODS.extensionsAct, {
   error: Schema.Union([ExtensionUiRefused, EnvironmentAuthorizationError]),
 });
 
-/** Pult: answers with the thread the handler sent the message into. */
+/** Pult: answers once the handler took the send. */
 const WsExtensionsSendRpc = Rpc.make(WS_METHODS.extensionsSend, {
   payload: ExtensionSendInput,
   success: ExtensionSendResult,

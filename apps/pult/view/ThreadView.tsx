@@ -678,9 +678,9 @@ export interface MountOptions {
   readonly draftHero?: boolean;
   readonly placeholder?: ShellValue<string>;
   readonly draftModel?: ShellValue<unknown>;
-  /** The reply the mount's composer writes: where it goes and the replies suggested (an answer to an ask). */
+  /** The reply the mount's composer writes: the replies suggested (an answer to an ask). */
   readonly reply?: ShellReply;
-  /** Hands each of the mount's sends to the shell, its draft becoming no thread (a composer an extension handles, `src/extensions/`). */
+  /** Hands each of the mount's sends to the shell, its draft becoming no thread (an extension's reply box, `src/extensions/`). */
   readonly send?: ShellComposerOptions["send"];
   /** The composer is an ask's reply box (`ShellComposerOptions.replyBox`). */
   readonly replyBox?: NonNullable<ShellComposerOptions["replyBox"]>;

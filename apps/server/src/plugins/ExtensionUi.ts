@@ -8,6 +8,7 @@ import {
   EXTENSION_SLOTS,
   type ExtensionActInput,
   type ExtensionSendInput,
+  type ExtensionSendResult,
   type ExtensionSlot,
   type ExtensionShelfRow,
   type ExtensionThen,
@@ -22,34 +23,27 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { HostCallError, type UiAction, type UiSend, type UiSent } from "./contract.ts";
+import { HostCallError, type UiAction, type UiSend } from "./contract.ts";
 
 export type ActionHandler = (action: UiAction) => Effect.Effect<void, { readonly message: string }>;
-export type SendHandler = (send: UiSend) => Effect.Effect<UiSent, { readonly message: string }>;
+export type SendHandler = (send: UiSend) => Effect.Effect<void, { readonly message: string }>;
 
 const fromInput = (then: ExtensionThen | undefined) =>
   then?.status.time !== undefined && "of" in then.status.time && then.status.time.of === "input";
 
-/** Per slot: the actions an item offers, what of it sends to its extension, and why the page cannot draw it. */
+/** Per slot: the actions an item offers, whether it has a reply box, and why the page cannot draw it. */
 const SLOT_READERS: {
   readonly [Slot in ExtensionSlot]: {
     readonly actions: (item: ExtensionShelfRow) => ExtensionShelfRow["actions"];
-    readonly sends: (item: ExtensionShelfRow) => "composer" | "reply box" | undefined;
+    readonly sends: (item: ExtensionShelfRow) => boolean;
     readonly undrawable: (item: ExtensionShelfRow) => string | undefined;
   };
 } = {
   "shelf-row": {
     actions: (row) => row.actions,
-    sends: ({ open }) =>
-      open.page?.reply !== undefined
-        ? "reply box"
-        : open.reply !== undefined && "handled" in open.reply.target
-          ? "composer"
-          : undefined,
+    sends: ({ open }) => open.page?.reply !== undefined,
     undrawable: (row) => {
-      const { page, file } = row.open;
-      if (page !== undefined && (file !== undefined || row.open.reply !== undefined))
-        return `"${row.key}" opens a page beside a file or a reply of its own`;
+      const { page } = row.open;
       if (
         page !== undefined &&
         new Set(page.turns.map((turn) => turn.file)).size < page.turns.length
@@ -60,12 +54,6 @@ const SLOT_READERS: {
       const action = row.actions.find((each) => each.input === undefined && fromInput(each.then));
       if (action !== undefined)
         return `the action "${action.id}" of "${row.key}" draws its input's time, and takes none`;
-      const reply = row.open.reply;
-      if (reply?.then === undefined) return undefined;
-      if ("thread" in reply.target)
-        return `the reply of "${row.key}" declares what its send does, and no handler answers a thread's composer`;
-      if (fromInput(reply.then))
-        return `the reply of "${row.key}" draws an input's time, and a send has none`;
       return undefined;
     },
   },
@@ -114,7 +102,9 @@ export class ExtensionUi extends Context.Service<
     /** Every list, then each list as it changes; one gone with its activation is sent once, empty. */
     readonly published: Stream.Stream<ExtensionUiPublished>;
     readonly act: (input: ExtensionActInput) => Effect.Effect<void, ExtensionUiRefused>;
-    readonly send: (input: ExtensionSendInput) => Effect.Effect<UiSent, ExtensionUiRefused>;
+    readonly send: (
+      input: ExtensionSendInput,
+    ) => Effect.Effect<ExtensionSendResult, ExtensionUiRefused>;
   }
 >()("t3/plugins/ExtensionUi") {}
 
@@ -221,28 +211,18 @@ const make = Effect.gen(function* () {
 
   const send = Effect.fn("ExtensionUi.send")(function* (input: ExtensionSendInput) {
     const { slot, item } = yield* itemOf(input);
-    const from = SLOT_READERS[slot].sends(item);
-    if (from === undefined)
-      return yield* refused(`The item "${input.key}" has no composer its extension handles.`);
-    // A send written in the other kind, its row republished since: the box's handler needs `last`, the composer's has none.
-    if ((from === "reply box") !== (input.last !== undefined))
-      return yield* refused(
-        `The item "${input.key}" is now answered in a ${from}. Open it again to send.`,
-      );
+    if (!SLOT_READERS[slot].sends(item))
+      return yield* refused(`The item "${input.key}" has no reply box.`);
     const handle = sendHandlers.get(input.extension);
     if (handle === undefined)
       return yield* refused(`The extension "${input.extension}" handles no sends.`);
-    const sent = yield* handle({
+    yield* handle({
       slot,
       key: input.key,
       last: input.last,
       message: input.message,
     }).pipe(Effect.mapError((error) => refused(error.message)));
-    if ((from === "composer") !== (sent.thread !== undefined))
-      return yield* refused(
-        `unreachable: the extension "${input.extension}" took the send, and answered a ${from}'s ${sent.thread === undefined ? "with no" : "with a"} thread.`,
-      );
-    return sent;
+    return {};
   });
 
   const published = SubscriptionRef.changes(state).pipe(

@@ -1,11 +1,10 @@
 /**
- * The extension contract, version 1: everything an extension can name. Only data crosses it, never
+ * The extension contract, version 2: everything an extension can name. Only data crosses it, never
  * a server service, a `Context` or an MCP module; an addition does not bump `CONTRACT` (monore
  * `pult/decisions`, `extension-contract`; docs/internals/plugins.md).
  */
 import type {
   ExtensionComposed,
-  ExtensionSendResult,
   ExtensionSlot,
   ExtensionSlotItem,
   MessageHeaderCaption,
@@ -19,7 +18,7 @@ import type * as Stream from "effect/Stream";
 import type { Tool, Toolkit } from "effect/ai";
 
 /** The contract number this server serves; an extension's `extension.json` names the one it was built against. */
-export const CONTRACT = 1;
+export const CONTRACT = 2;
 
 /** `<home>/plugins/<name>/extension.json`, beside `main.mjs`, read before any of the extension's code runs. */
 export const Manifest = Schema.Struct({
@@ -51,9 +50,8 @@ export const Project = Schema.Struct({
 export type Project = typeof Project.Type;
 
 /**
- * A message into a thread (`threads.send`): the extension's own `text`, or the user's message from a
- * composer the extension handles, `composed`, its attachments claimed into the thread and a model
- * picked there applied.
+ * A message into a thread (`threads.send`): the extension's own `text`, or the user's message,
+ * `composed`, its attachments claimed into the thread and a model it names applied.
  */
 export type ThreadMessage = {
   readonly threadId: string;
@@ -125,17 +123,14 @@ export interface UiAction {
   readonly value: string | undefined;
 }
 
-/** What a handled composer's Send, or a reply box's, hands its extension. */
+/** What a page's reply box's Send hands its extension. */
 export interface UiSend {
   readonly slot: Slot;
   readonly key: string;
-  /** The `file` of the last turn the page showed at a reply box's Send, with none before it unread; undefined from a handled composer. */
-  readonly last: string | undefined;
+  /** The `file` of the last turn the page showed at the Send, with none before it unread. */
+  readonly last: string;
   readonly message: Composed;
 }
-
-/** A send's answer: the thread a handled composer's landed in, which the page opens; nothing for a reply box's. */
-export type UiSent = ExtensionSendResult;
 
 /** What `activate` gets. */
 export interface ExtensionHost {
@@ -185,9 +180,9 @@ export interface ExtensionHost {
     readonly onAction: (
       handle: (action: UiAction) => Effect.Effect<void, ActionRefused>,
     ) => Effect.Effect<void, HostCallError>;
-    /** At `activate`, once: every send of a composer the extension handles, answered with the thread it landed in, or a page's reply box, answered with none (`{}`). */
+    /** At `activate`, once: every send of a page's reply box among the extension's items. */
     readonly onSend: (
-      handle: (send: UiSend) => Effect.Effect<UiSent, SendRefused>,
+      handle: (send: UiSend) => Effect.Effect<void, SendRefused>,
     ) => Effect.Effect<void, HostCallError>;
   };
 }

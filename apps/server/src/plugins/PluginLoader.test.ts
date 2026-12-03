@@ -179,7 +179,7 @@ export const activate = (host) => Effect.gen(function* () {
 `;
 
 const manifestOf = (fields: Record<string, unknown> = {}) =>
-  JSON.stringify({ version: "0.3.0", contract: 1, effect: effectPackage.version, ...fields });
+  JSON.stringify({ version: "0.3.0", contract: 2, effect: effectPackage.version, ...fields });
 
 const pluginsDir = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -335,7 +335,7 @@ it.effect(
       const source = (name: string) => ({ "main.mjs": extensionSource(name) });
       yield* writeInstalled("contract", {
         ...source("contract"),
-        "extension.json": manifestOf({ contract: 2 }),
+        "extension.json": manifestOf({ contract: 3 }),
       });
       yield* writeInstalled("major", {
         ...source("major"),
@@ -366,7 +366,7 @@ it.effect(
       );
       const errorOf = (name: string) => plugins.find((each) => each.name === name)?.error;
       expect(errorOf("bare")).toContain("it has no extension.json");
-      expect(errorOf("contract")).toContain("built against contract 2");
+      expect(errorOf("contract")).toContain("built against contract 3");
       expect(errorOf("garbled")).toContain("does not decode");
       expect(errorOf("loose")).toContain("is not a version x.y.z");
       expect(errorOf("major")).toContain("another major");
@@ -551,7 +551,7 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(layerBase)),
 );
 
-/** An extension publishing a shelf row with a handled composer, its actions moving it, and one with a page of turns; its send handler answers the first with a thread, the second with none. */
+/** An extension publishing a shelf row whose actions move it, and one with a page of turns and a reply box, which its send handler answers. */
 const UI_ACTIVATE = `
   const page = (reply, ...files) => ({
     ...row("settled"),
@@ -579,7 +579,7 @@ const UI_ACTIVATE = `
       { id: "snooze", label: "Snooze", icon: "clock", input: { kind: "instant", label: "Snooze until" }, then: snoozed },
       { id: "settle", label: "Settle", icon: "check", text: true },
     ],
-    open: { reply: { target: { handled: { project: "project-1" } }, chips: [{ label: "Yes", text: "Yes" }], then: replied } },
+    open: {},
   });
   const drawn = (time) => ({ shelf: "snoozed", status: { icon: "bell-slash", label: "Snoozed", time } });
   const snoozed = drawn({ of: "input", as: "clock" });
@@ -600,23 +600,18 @@ const UI_ACTIVATE = `
       ? Effect.fail(new SendRefused({ message: "not here" }))
       : Effect.sync(() => {
           events.push(\`send \${key} \${last} \${JSON.stringify(message)}\`);
-          return (key === "p") === (message.text !== "misanswer") ? {} : { thread: "thread-1" };
         }),
   );
   // A second handler, a repeated key, an undecodable item, an unknown slot and a \`then\` or a page the page cannot draw fail their calls.
-  const reply = (target, then) => ({ ...row("inbox").open.reply, target, then });
   for (const call of [
-    host.ui.onSend(() => Effect.succeed({ thread: "x" })),
+    host.ui.onSend(() => Effect.void),
     host.ui.publish("shelf-row", [row("inbox"), row("inbox")]),
     host.ui.publish("shelf-row", [{ key: "x" }]),
     host.ui.publish("nowhere", []),
     host.ui.publish("shelf-row", [{ ...row("inbox"), actions: [{ ...wake, then: snoozed }] }]),
-    host.ui.publish("shelf-row", [{ ...row("inbox"), open: { reply: reply({ handled: { project: "project-1" } }, snoozed) } }]),
-    host.ui.publish("shelf-row", [{ ...row("inbox"), open: { reply: reply({ thread: "thread-1" }, replied) } }]),
     host.ui.publish("shelf-row", [page(replied)]),
     host.ui.publish("shelf-row", [page(replied, "/a/bundle.md", "/a/bundle.md")]),
     host.ui.publish("shelf-row", [page(snoozed, "/a/bundle.md")]),
-    host.ui.publish("shelf-row", [{ ...paged, open: { ...paged.open, file: "/a/bundle.md" } }]),
   ]) {
     const error = yield* Effect.flip(call);
     events.push(\`\${error instanceof HostCallError} \${error.call}: \${error.message.split(":")[1].trim()}\`);
@@ -624,7 +619,7 @@ const UI_ACTIVATE = `
 `;
 
 it.effect(
-  "an extension's published items are state the page follows; an action and a handled send reach its handlers, each unknown name refused, and the items go with its activation",
+  "an extension's published items are state the page follows; an action and a reply box's send reach its handlers, each unknown name refused, and the items go with its activation",
   () =>
     Effect.gen(function* () {
       events().length = 0;
@@ -632,18 +627,15 @@ it.effect(
       const ui = yield* ExtensionUi.ExtensionUi;
       const scope = yield* Scope.make();
       yield* Layer.buildWithScope(PluginLoader.layer({}), scope);
-      expect(events().slice(1, 12)).toEqual([
+      expect(events().slice(1, 9)).toEqual([
         "true ui.onSend: it has a handler already, one per activation",
         'true ui.publish: the key "a" repeats in "shelf-row"',
         'true ui.publish: an item of "shelf-row" does not decode',
         'true ui.publish: there is no slot "nowhere"',
         'true ui.publish: the action "wake" of "a" draws its input\'s time, and takes none',
-        'true ui.publish: the reply of "a" draws an input\'s time, and a send has none',
-        'true ui.publish: the reply of "a" declares what its send does, and no handler answers a thread\'s composer',
         'true ui.publish: an item of "shelf-row" does not decode',
         'true ui.publish: the page of "p" repeats a turn\'s file',
         'true ui.publish: the reply box of "p" draws an input\'s time, and a send has none',
-        'true ui.publish: "p" opens a page beside a file or a reply of its own',
       ]);
 
       // A subscriber gets the whole set, then each change: the action's own publish, then the list gone.
@@ -677,13 +669,15 @@ it.effect(
         runtimeMode: null,
         interactionMode: null,
       };
-      expect(yield* ui.send({ extension: "alpha", slot: "shelf-row", key: "a", message })).toEqual({
-        thread: "thread-1",
-      });
-      expect(events()).toContain(`send a undefined ${JSON.stringify(message)}`);
-      // A reply box's send names the last turn its page showed, and is answered with no thread.
-      const boxed = { extension: "alpha", slot: "shelf-row", key: "p", message };
-      expect(yield* ui.send({ ...boxed, last: "/a/comments/1.md" })).toEqual({});
+      // A reply box's send names the last turn its page showed, and is answered with nothing.
+      const boxed = {
+        extension: "alpha",
+        slot: "shelf-row",
+        key: "p",
+        last: "/a/comments/1.md",
+        message,
+      };
+      expect(yield* ui.send(boxed)).toEqual({});
       expect(events()).toContain(`send p /a/comments/1.md ${JSON.stringify(message)}`);
 
       const refusal = <A>(effect: Effect.Effect<A, { readonly message: string }>) =>
@@ -708,19 +702,8 @@ it.effect(
         yield* act({ value: "soon" }),
         yield* act({ action: "settle" }),
         yield* act({ action: "settle", value: undefined }),
-        yield* refusal(
-          ui.send({
-            extension: "alpha",
-            slot: "shelf-row",
-            key: "a",
-            message: { ...message, text: "no" },
-          }),
-        ),
-        yield* refusal(ui.send(boxed)),
-        yield* refusal(ui.send({ ...boxed, key: "a", last: "/a/comments/1.md" })),
-        yield* refusal(
-          ui.send({ ...boxed, last: "/a/bundle.md", message: { ...message, text: "misanswer" } }),
-        ),
+        yield* refusal(ui.send({ ...boxed, message: { ...message, text: "no" } })),
+        yield* refusal(ui.send({ ...boxed, key: "a" })),
       ]).toEqual([
         'The extension "beta" has nothing in the slot "shelf-row".',
         'There is no slot "nowhere".',
@@ -731,9 +714,7 @@ it.effect(
         'The action "settle" takes no value.',
         "not now",
         "not here",
-        'The item "p" is now answered in a reply box. Open it again to send.',
-        'The item "a" is now answered in a composer. Open it again to send.',
-        'unreachable: the extension "alpha" took the send, and answered a reply box\'s with a thread.',
+        'The item "a" has no reply box.',
       ]);
 
       yield* Scope.close(scope, Exit.void);
@@ -762,16 +743,10 @@ it.effect(
         },
       ]);
       const first = lists[0]!.items[0] as ExtensionShelfRow;
-      expect([first.actions[0]?.then, first.open.reply?.then]).toEqual([
-        {
-          shelf: "snoozed",
-          status: { icon: "bell-slash", label: "Snoozed", time: { of: "input", as: "clock" } },
-        },
-        {
-          shelf: "working",
-          status: { icon: "comment", label: "Replied", time: { of: "click", as: "age" } },
-        },
-      ]);
+      expect(first.actions[0]?.then).toEqual({
+        shelf: "snoozed",
+        status: { icon: "bell-slash", label: "Snoozed", time: { of: "input", as: "clock" } },
+      });
       const seen = lists.map(({ extension, slot, items }) => ({
         extension,
         slot,

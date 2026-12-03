@@ -634,28 +634,12 @@ it("a draft's first send carries the app's creation tags, its mode and its heade
   expect(messageHeaderOf(draft.launches[0]?.initialMessage?.context)).toEqual(CHANNEL_HEADER);
 });
 
-it("a reply's composer names where it goes and offers the suggested replies, a click filling the input and sending nothing", async () => {
+it("a reply's composer offers the suggested replies, a click filling the input and sending nothing", async () => {
   const suggestions = ["Yes", "Not yet"];
-  // A sleeping channel's draft, its name plain text, until the channel wakes in a thread its name opens.
-  const openThread = vi.fn();
-  const asleep = { name: "Beta · review", note: "asleep, wakes in a new conversation", open: null };
-  const awake = { name: "Beta · review", note: "into its open conversation", open: openThread };
-  let destination: { name: string; note: string; open: (() => void) | null } = asleep;
-  const destinationListeners = new Set<() => void>();
   await using draft = await renderShellDraft({
-    destination: {
-      get: () => destination,
-      subscribe: (listener) => {
-        destinationListeners.add(listener);
-        return () => destinationListeners.delete(listener);
-      },
-    },
     suggestions: { get: () => suggestions, subscribe: () => () => {} },
   });
   const { editor, launches } = draft;
-  const line = page.getByText("Reply to Beta · review · asleep, wakes in a new conversation");
-  await expect.element(line).toBeVisible();
-  expect(page.getByRole("button", { name: "Beta · review" }).query()).toBeNull();
 
   // A suggested reply fills the message over a draft, which Undo brings back, and sends nothing.
   await userEvent.click(editor);
@@ -666,30 +650,6 @@ it("a reply's composer names where it goes and offers the suggested replies, a c
   expect(launches).toHaveLength(0);
   await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
   await expect.element(editor).toHaveTextContent("My own draft");
-  // The line stays while the reply is written.
-  await expect.element(line).toBeVisible();
-
-  await act(() => {
-    destination = awake;
-    for (const listener of destinationListeners) listener();
-  });
-  await expect
-    .element(page.getByText("Reply to Beta · review · into its open conversation"))
-    .toBeVisible();
-  await page.getByRole("button", { name: "Beta · review" }).click();
-  expect(openThread).toHaveBeenCalledTimes(1);
-  // A name too long for the line is ellipsed itself, its link kept in view.
-  const long = "A thread title long enough to overflow the composer's line ".repeat(4).trim();
-  await act(() => {
-    destination = { ...awake, name: long };
-    for (const listener of destinationListeners) listener();
-  });
-  const link = page.getByRole("button", { name: long }).element().getBoundingClientRect();
-  const lineBox = document
-    .querySelector('[data-composer-reply-destination="true"]')!
-    .getBoundingClientRect();
-  expect(link.width).toBeGreaterThan(40);
-  expect(link.right).toBeLessThanOrEqual(lineBox.right);
   expect(launches).toHaveLength(0);
   await userEvent.click(editor);
 
@@ -703,13 +663,13 @@ it("a reply's composer names where it goes and offers the suggested replies, a c
   expect(messageHeaderOf(launches[0]?.initialMessage?.context)).toEqual(CHANNEL_HEADER);
 });
 
-it("a handled composer offers no access to pick, and its send hands the app its text and uploaded attachment, keeping its content until the answer, a refusal its error", async () => {
+it("a composer whose sends the app takes offers no access to pick, and its send hands the app its text and uploaded attachment, keeping its content until the answer, a refusal its error", async () => {
   const sends: Array<ExtensionComposed> = [];
   let answer: (outcome: Error | null) => void = () => {};
   const send = vi.fn(() => async (message: () => Promise<ExtensionComposed>) => {
     sends.push(await message());
     return new Promise<unknown>((resolve, reject) => {
-      answer = (outcome) => (outcome === null ? resolve({ thread: "t1" }) : reject(outcome));
+      answer = (outcome) => (outcome === null ? resolve({}) : reject(outcome));
     });
   });
   // A ceiling below the draft's access, which a send that carries none never meets.
@@ -775,7 +735,7 @@ it("a handled composer offers no access to pick, and its send hands the app its 
   expect(launches).toHaveLength(0);
 });
 
-it("a reply box offers the suggested replies, no model control and no destination line, and opens no menu: what is typed is sent as typed", async () => {
+it("a reply box offers the suggested replies and no model control, and opens no menu: what is typed is sent as typed", async () => {
   const suggestions = ["Yes"];
   const sends: string[] = [];
   let refusal: Error | null = null;
@@ -793,7 +753,7 @@ it("a reply box offers the suggested replies, no model control and no destinatio
     for (const listener of listeners) listener();
   };
   await using draft = await renderShellDraft(
-    { destination: null, suggestions: { get: () => suggestions, subscribe: () => () => {} } },
+    { suggestions: { get: () => suggestions, subscribe: () => () => {} } },
     send,
     undefined,
     {
@@ -807,7 +767,6 @@ it("a reply box offers the suggested replies, no model control and no destinatio
     },
   );
   await expect.element(page.getByRole("button", { name: "Yes" })).toBeVisible();
-  expect(document.querySelector('[data-composer-reply-destination="true"]')).toBeNull();
   expect(document.querySelector("[data-composer-shortcut]")).toBeNull();
   // Enter is the menu's while one is open, so each send also shows that none takes the keys.
   for (const text of ["/", "/clear", "@", "$", "#1"]) {

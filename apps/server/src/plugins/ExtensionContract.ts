@@ -185,7 +185,9 @@ const send = Effect.fn("ExtensionContract.send")(function* (
   const { composed } = message;
   if (composed.runtimeMode !== null || composed.interactionMode !== null)
     return yield* Effect.die(
-      new Error("todo: a handled message's runtime or interaction mode, which a send cannot apply"),
+      new Error(
+        "todo: a composed message's runtime or interaction mode, which a send cannot apply",
+      ),
     );
   const context =
     header === undefined ? composed.context : withMessageHeader(composed.context, header);

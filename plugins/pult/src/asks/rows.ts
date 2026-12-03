@@ -321,11 +321,6 @@ export const make = Effect.fn("AskRows.make")(function* (
 
   yield* host.ui.onSend(({ key, last, message }) =>
     Effect.gen(function* () {
-      // The server takes a send without `last` only for a handled composer, which no ask's row has.
-      if (last === undefined)
-        return yield* new SendRefused({
-          message: `unreachable: a reply to the ask "${key}" that names no turn its page showed.`,
-        });
       const sent = yield* asks.reply(key, last, message).pipe(
         // A publish during the delivery may have shown the turn a failure took back.
         Effect.onError(() => publish(key)),
@@ -335,7 +330,6 @@ export const make = Effect.fn("AskRows.make")(function* (
         return yield* new SendRefused({ message: "No ask has this id on this server." });
       // The row as the reply left it, with its new turn: in Working, or the Inbox where it crossed a newer turn.
       yield* publish(key);
-      return {};
     }),
   );
 

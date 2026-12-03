@@ -30,10 +30,10 @@ export interface ShellComposerOptions {
   readonly inputMaxHeight: string | null;
   /** The header the message that creates a thread from this composer's draft carries (a Star channel's, `messageHeader.ts`); null for none. */
   readonly creationHeader: ShellValue<MessageHeader> | null;
-  /** The reply this composer writes (an answer to an ask): where it goes and the replies suggested; null for a plain message. */
+  /** The reply this composer writes (an answer to an ask): the replies suggested; null for a plain message. */
   readonly reply: ShellReply | null;
   /**
-   * Hands each send to the app (an extension's handled composer or reply box): called at each Send before any wait, holding nothing,
+   * Hands each send to the app (an extension's reply box): called at each Send before any wait, holding nothing,
    * since an early return may follow; its answer is called at most once with what uploads the attachments and makes the message. No
    * message is drawn, the content stays until the answer, the draft becomes no thread, and no environment, branch or access shows.
    */
@@ -48,19 +48,8 @@ export interface ShellComposerOptions {
 }
 
 export interface ShellReply {
-  /** Where the reply arrives, named on a line above the message input (`ComposerReplySuggestions`) all the while it is written; null for no line (a reply box under what it answers). */
-  readonly destination: ShellValue<ShellReplyDestination> | null;
   /** The replies its poster suggests, offered above the message input (`ComposerReplySuggestions`). */
   readonly suggestions: ShellValue<ReadonlyArray<string>>;
-}
-
-/** A reply's destination as its line names it: "Reply to <name> · <note>". */
-export interface ShellReplyDestination {
-  readonly name: string;
-  /** What the app tells of it after the name (a channel asleep, a thread settled); null for nothing. */
-  readonly note: string | null;
-  /** Opens the thread the reply goes into, the name drawn as its link; null while there is none yet (a sleeping channel's draft). */
-  readonly open: (() => void) | null;
 }
 
 /** Upstream's presentation, as its own app has it. */
@@ -89,17 +78,6 @@ const NO_SUGGESTIONS: ShellValue<ReadonlyArray<string>> = {
 /** The replies the app suggests for this composer's message; none outside a reply. */
 export function useShellReplySuggestions(): ReadonlyArray<string> {
   const source = use(ShellComposerOptions).reply?.suggestions ?? NO_SUGGESTIONS;
-  return useSyncExternalStore(source.subscribe, source.get);
-}
-
-const NO_DESTINATION: ShellValue<ShellReplyDestination | null> = {
-  get: () => null,
-  subscribe: () => () => {},
-};
-
-/** Where this composer's reply arrives; null outside a reply. */
-export function useShellReplyDestination(): ShellReplyDestination | null {
-  const source = use(ShellComposerOptions).reply?.destination ?? NO_DESTINATION;
   return useSyncExternalStore(source.subscribe, source.get);
 }
 

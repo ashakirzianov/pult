@@ -1,7 +1,7 @@
 // An ask's turns as files: the first is `bundle.md`, each later one `comments/<UTC time>-<author>.md`,
 // named as the tracker names a task's comments, so their names order them. And the text of the user's
 // turn: what they wrote, with each citation and attachment where its marker stands.
-import { type Composed, Schema } from "../extension.ts";
+import type { Composed } from "../extension.ts";
 
 export const FIRST_TURN = "bundle.md";
 export const STATE_FILE = "state.yaml";
@@ -24,23 +24,17 @@ export function parseTurnName(
 }
 
 /** A passage the user's turn cites, written where its marker stands in the text. */
-export const AskCitation = Schema.Struct({
+interface AskCitation {
   /** The marker as the composer wrote it in the text. */
-  marker: Schema.String,
+  readonly marker: string;
   /** A file's lines, its path from the root where Pult can tell it, or a thread's message. */
-  source: Schema.Union([
-    Schema.Struct({
-      file: Schema.String,
-      lines: Schema.String,
-      language: Schema.optional(Schema.String),
-    }),
-    Schema.Struct({ thread: Schema.String, message: Schema.String }),
-  ]),
-  quote: Schema.String,
+  readonly source:
+    | { readonly file: string; readonly lines: string; readonly language?: string }
+    | { readonly thread: string; readonly message: string };
+  readonly quote: string;
   /** The user's comment on the passage. */
-  comment: Schema.optional(Schema.String),
-});
-type AskCitation = typeof AskCitation.Type;
+  readonly comment?: string;
+}
 
 /** Each line of `text` quoted. */
 const quotedLines = (text: string) =>
@@ -73,7 +67,7 @@ function citationText(citation: AskCitation): string {
 }
 
 /** The text with each citation written where its marker stands, as blocks of their own. */
-export const withCitations = (text: string, citations: ReadonlyArray<AskCitation>) =>
+const withCitations = (text: string, citations: ReadonlyArray<AskCitation>) =>
   citations
     .reduce(
       (written, citation) =>

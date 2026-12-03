@@ -2596,7 +2596,7 @@ export const layerWsRpc = (
         [WS_METHODS.extensionsSubscribeUi]: (_input) => extensionUi.published,
         // Pult: an item's action, to its extension's action handler.
         [WS_METHODS.extensionsAct]: (input) => extensionUi.act(input),
-        // Pult: a handled composer's send, to its extension's send handler.
+        // Pult: a reply box's send, to its extension's send handler.
         [WS_METHODS.extensionsSend]: (input) => extensionUi.send(input),
         [WS_METHODS.serverSearchAcpRegistry]: (input) =>
           acpRegistryCatalog

@@ -243,7 +243,7 @@ export async function startComposerStrip(): Promise<void> {
     const { open } = state;
     openKey.set(open);
     const active = editors.activeEditor;
-    // Under an extension row's file its reply's composer, a key of its own; else the selection's. A page has its own reply box.
+    // Under a file opened from a row's page, while that page's tab is open, the page's reply box, a key of its own; else the selection's. A page has its own reply box.
     const reply = active instanceof TurnsInput ? null : rowComposer(active);
     const target = reply?.target ?? selectedTarget();
     const key = reply?.key ?? JSON.stringify(target);

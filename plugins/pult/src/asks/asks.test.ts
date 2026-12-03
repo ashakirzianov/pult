@@ -186,13 +186,13 @@ it.effect(
           () => published,
         );
       /** A Send from the row's reply box, its page having shown `last` last: `{}`, or the refusal's words. */
-      const reply = (key: string, last: string | undefined, text: string) =>
+      const reply = (key: string, last: string, text: string) =>
         ui
           .send({
             extension: "pult",
             slot: "shelf-row",
             key,
-            ...(last === undefined ? {} : { last }),
+            last,
             message: {
               text,
               attachments: [],
@@ -938,7 +938,7 @@ it.effect(
         status: { time: { at: "2026-11-10T13:01:03.000Z" } },
       });
 
-      // The user's turn from the page's reply box names the last turn the page showed, and is answered with no thread: the page stays.
+      // The user's turn from the page's reply box names the last turn the page showed, and is answered with nothing: the page stays.
       const reopened = pageOf(posted.id);
       expect(
         reopened.turns.map(({ file, at }: { file: string; at: string }) => [file, at]),
@@ -954,10 +954,6 @@ it.effect(
         ],
       ]);
       expect(reopened.reply.chips).toEqual([{ label: "Derive", text: "Derive" }]);
-      // A send naming no turn is no reply box's, refused before it reaches the asks.
-      expect(yield* reply(posted.id, undefined, "Derive")).toBe(
-        `The item "${posted.id}" is now answered in a reply box. Open it again to send.`,
-      );
       yield* TestClock.adjust(1000);
       const replying = declared(posted.id, "reply");
       expect(yield* reply(posted.id, reopened.turns.at(-1).file, "Derive")).toEqual({});
@@ -1149,10 +1145,8 @@ it.effect(
     ),
 );
 
-/** The asks over the server's own contract, Stars and delivery, its stores faked: a Star with an open conversation, a worker's thread, the state files read, and `records` from before the folders. */
-const asksAlone = Effect.fn(function* (
-  records: ReadonlyArray<{ readonly id: string } & Record<string, unknown>> = [],
-) {
+/** The asks over the server's own contract, Stars and delivery, its stores faked: a Star with an open conversation, a worker's thread, and the state files read. */
+const asksAlone = Effect.fn(function* () {
   yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1195,12 +1189,6 @@ const asksAlone = Effect.fn(function* (
       }),
   };
   const dataDir = path.join(server.tmp, "data");
-  yield* fs.makeDirectory(path.join(dataDir, "asks"), { recursive: true });
-  for (const record of records)
-    yield* fs.writeFileString(
-      path.join(dataDir, "asks", `${record.id}.json`),
-      JSON.stringify(record),
-    );
   const built = yield* Layer.build(
     ExtensionUi.layer.pipe(
       Layer.provideMerge(Layer.mergeAll(server.layer, McpHttpServer.layerInProcessMcpServer)),
@@ -1700,39 +1688,5 @@ it.effect(
       worker.shell = { ...worker.shell, archivedAt: at("2026-12-10T13:00:00.000Z") };
       expect((yield* list(true)).ids).toEqual([]);
       expect((yield* fs.readDirectory(folder)).toSorted()).toEqual(["notes.md", "unfinished.ask"]);
-    }).pipe(Effect.scoped, Effect.provide(services)),
-);
-
-it.effect(
-  "an ask from before the folders is there at the start, under its id, its folder a project",
-  () =>
-    Effect.gen(function* () {
-      // Replied to before comments were kept, so no turn of the user's says it waits on its poster.
-      const { asks, folder, path, server, shown, later } = yield* asksAlone([
-        {
-          id: "0123abcd",
-          title: "Which crate?",
-          poster: thread,
-          file: "/gone/list.csv",
-          kept: false,
-          posted: "2026-11-10T12:00:00.000Z",
-          replied: "2026-11-10T12:30:00.000Z",
-          snoozedUntil: null,
-          settled: null,
-        },
-      ]);
-      const { ask, last } = yield* shown("0123abcd");
-      expect(ask).toMatchObject({
-        status: "replied",
-        replied: null,
-        waitingOn: "poster",
-        folder: path.join(folder, "0123abcd.ask"),
-      });
-      yield* later;
-      expect(yield* asks.reply("0123abcd", last, said("Still?"))).toMatchObject({
-        status: "replied",
-        replied: "2026-11-10T13:00:01.000Z",
-      });
-      expect(server.projects.shells.map((each) => each.workspaceRoot)).toContain(folder);
     }).pipe(Effect.scoped, Effect.provide(services)),
 );

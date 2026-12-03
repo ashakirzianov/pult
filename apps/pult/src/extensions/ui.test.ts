@@ -2,7 +2,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
-import { ExtensionItems, replyLanding, replyMountKey, type Transport } from "./ui.ts";
+import { ExtensionItems, posterLanding, type Transport } from "./ui.ts";
 
 const row = (key: string, shelf = "inbox", extra: Record<string, unknown> = {}) => ({
   key,
@@ -20,13 +20,15 @@ const row = (key: string, shelf = "inbox", extra: Record<string, unknown> = {}) 
     { id: "settle", label: "Settle", icon: "check", text: true },
   ],
   open: {
-    file: "/q.md",
-    reply: { target: { handled: { project: "p1" } }, chips: [{ label: "Yes", text: "Yes" }] },
+    page: {
+      turns: [{ file: "/q.md", author: { thread: "t1" }, at: "2026-11-28T11:00:00.000Z" }],
+      reply: { project: "p1", chips: [{ label: "Yes", text: "Yes" }] },
+    },
   },
   ...extra,
 });
 
-/** A row whose snooze, settle and reply declare what they do to it. */
+/** A row whose snooze, settle and reply box declare what they do to it. */
 const declaring = (key: string, extra: Record<string, unknown> = {}) => {
   const base = row(key);
   const [snooze, settle] = base.actions;
@@ -48,12 +50,14 @@ const declaring = (key: string, extra: Record<string, unknown> = {}) => {
       },
     ],
     open: {
-      ...base.open,
-      reply: {
-        ...base.open.reply,
-        then: {
-          shelf: "working",
-          status: { icon: "comment", label: "Replied", time: { of: "click", as: "age" } },
+      page: {
+        ...base.open.page,
+        reply: {
+          ...base.open.page.reply,
+          then: {
+            shelf: "working",
+            status: { icon: "comment", label: "Replied", time: { of: "click", as: "age" } },
+          },
         },
       },
     },
@@ -91,7 +95,7 @@ function held() {
     },
     send: (environmentId, input) => {
       sent.push({ environmentId, ...input });
-      const waiting = wait({ thread: "t2" });
+      const waiting = wait({});
       arrived();
       return waiting;
     },
@@ -274,16 +278,16 @@ NodeTest.describe("ExtensionItems", () => {
       call.refuse(new Error("asked again meanwhile"));
       NodeAssert.equal(await settling, "asked again meanwhile");
       NodeAssert.equal(model.row("env", "a", "x")?.row.shelf, "inbox");
-      // A handled send draws its reply's `then`, and a refused one throws its words.
+      // A reply box's send draws its `then`, and a refused one throws its words.
       const name = { environmentId: "env", extension: "a", key: "x" };
-      const sending = model.send(call.transport, name, message);
+      const sending = model.send(call.transport, name, message, "/q.md");
       NodeAssert.equal(model.row("env", "a", "x")?.row.shelf, "working");
       call.refuse(new Error("not here"));
       await NodeAssert.rejects(sending, /not here/);
       NodeAssert.equal(model.row("env", "a", "x")?.row.shelf, "inbox");
-      const sent = model.send(call.transport, name, message);
+      const sent = model.send(call.transport, name, message, "/q.md");
       call.answer();
-      NodeAssert.deepEqual(await sent, { thread: "t2" });
+      NodeAssert.deepEqual(await sent, {});
       NodeAssert.equal(model.row("env", "a", "x")?.row.shelf, "working");
     },
   );
@@ -412,55 +416,32 @@ NodeTest.describe("ExtensionItems", () => {
       NodeAssert.equal(model.pendingOf(page), undefined);
     },
   );
-
-  NodeTest.test("keeps a handled reply's mount across a republish with the same target", () => {
-    const { model } = items();
-    const publish = (extra: Record<string, unknown>) => {
-      model.apply("env", { extension: "a", slot: "shelf-row", items: [row("x", "inbox", extra)] });
-      return replyMountKey(1, model.row("env", "a", "x")!);
-    };
-    const first = publish({});
-    NodeAssert.equal(
-      publish({ title: "Renamed", status: { icon: "comment", label: "Replied" } }),
-      first,
-    );
-    NodeAssert.notEqual(
-      publish({
-        open: { file: "/q.md", reply: { target: { handled: { project: "p2" } }, chips: [] } },
-      }),
-      first,
-    );
-    NodeAssert.notEqual(replyMountKey(2, model.row("env", "a", "x")!), first);
-  });
 });
 
-NodeTest.describe("replyLanding", () => {
-  // The decision takes no conversation, so a reply that wakes a fresh one, which the page's Stars
-  // do not know yet, lands where a reply into an open one does.
+NodeTest.describe("posterLanding", () => {
+  // The decision takes no conversation, so a channel in a fresh one, which the page's Stars do not
+  // know yet, opens where an open one does.
   const star = { id: "s1", defaultChannel: "desk" };
 
-  NodeTest.test("lands a default channel's reply on the Star's tab, open or fresh", () => {
-    NodeAssert.deepEqual(replyLanding({ star: "s1", channel: "desk" }, star), {
+  NodeTest.test("opens a default channel on the Star's tab, open or fresh", () => {
+    NodeAssert.deepEqual(posterLanding({ star: "s1", channel: "desk" }, star), {
       kind: "star",
       star: "s1",
     });
   });
 
-  NodeTest.test("lands another channel's reply on that channel's tab, open or fresh", () => {
-    NodeAssert.deepEqual(replyLanding({ star: "s1", channel: "main" }, star), {
+  NodeTest.test("opens another channel on that channel's tab, open or fresh", () => {
+    NodeAssert.deepEqual(posterLanding({ star: "s1", channel: "main" }, star), {
       kind: "channel",
       star: "s1",
       slug: "main",
     });
   });
 
-  NodeTest.test(
-    "lands a thread poster's reply, and a Star's the page does not hold, on the thread",
-    () => {
-      NodeAssert.deepEqual(replyLanding({ thread: "t1" }, undefined), { kind: "thread" });
-      NodeAssert.deepEqual(replyLanding({ star: "gone", channel: "desk" }, undefined), {
-        kind: "thread",
-      });
-    },
-  );
+  NodeTest.test("opens a thread poster, and a Star the page does not hold, on the thread", () => {
+    NodeAssert.deepEqual(posterLanding({ thread: "t1" }, undefined), { kind: "thread" });
+    NodeAssert.deepEqual(posterLanding({ star: "gone", channel: "desk" }, undefined), {
+      kind: "thread",
+    });
+  });
 });
