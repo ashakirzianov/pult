@@ -634,117 +634,20 @@ it("a draft's first send carries the app's creation tags, its mode and its heade
   expect(messageHeaderOf(draft.launches[0]?.initialMessage?.context)).toEqual(CHANNEL_HEADER);
 });
 
-it("a reply's composer offers the suggested replies, a click filling the input and sending nothing", async () => {
+it("a reply box offers the suggested replies and no model control, and opens no menu: what is typed is sent as typed, its attachments uploaded", async () => {
   const suggestions = ["Yes", "Not yet"];
-  await using draft = await renderShellDraft({
-    suggestions: { get: () => suggestions, subscribe: () => () => {} },
-  });
-  const { editor, launches } = draft;
-
-  // A suggested reply fills the message over a draft, which Undo brings back, and sends nothing.
-  await userEvent.click(editor);
-  await insertText("My own draft");
-  await page.getByRole("button", { name: "Not yet" }).click();
-  await expect.element(editor).toHaveTextContent("Not yet");
-  await vi.waitFor(() => expect(document.activeElement).toBe(editor.element()));
-  expect(launches).toHaveLength(0);
-  await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
-  await expect.element(editor).toHaveTextContent("My own draft");
-  expect(launches).toHaveLength(0);
-  await userEvent.click(editor);
-
-  await page.getByRole("button", { name: "Yes" }).click();
-  await expect.element(editor).toHaveTextContent("Yes");
-  await userEvent.keyboard("{Enter}");
-
-  await vi.waitFor(() => expect(launches).toHaveLength(1));
-  expect(launches[0]?.tags).toEqual(["pult:channel:review"]);
-  expect(launches[0]?.initialMessage?.text).toBe("Yes");
-  expect(messageHeaderOf(launches[0]?.initialMessage?.context)).toEqual(CHANNEL_HEADER);
-});
-
-it("a composer whose sends the app takes offers no access to pick, and its send hands the app its text and uploaded attachment, keeping its content until the answer, a refusal its error", async () => {
-  const sends: Array<ExtensionComposed> = [];
-  let answer: (outcome: Error | null) => void = () => {};
-  const send = vi.fn(() => async (message: () => Promise<ExtensionComposed>) => {
-    sends.push(await message());
-    return new Promise<unknown>((resolve, reject) => {
-      answer = (outcome) => (outcome === null ? resolve({}) : reject(outcome));
-    });
-  });
-  // A ceiling below the draft's access, which a send that carries none never meets.
-  await using draft = await renderShellDraft(null, send, {
-    organization: "Acme",
-    lockedSettings: [],
-    limits: { maxRuntimeMode: "approval-required" },
-  });
-  using _uploads = acceptAttachmentUploads();
-  const { editor, launches } = draft;
-  // Its sends carry no access, so neither a chip, the overflow, nor the model picker answers composer.mode...
-  expect(document.querySelector('[data-composer-shortcut~="composer.mode"]')).toBeNull();
-  // ...and the picker's footer holds no permissions.
-  const modelPicker = document.querySelector<HTMLElement>(
-    '[data-composer-shortcut~="composer.effort"]',
-  );
-  await userEvent.click(modelPicker!);
-  await vi.waitFor(() =>
-    expect(document.querySelector("[data-model-picker-content]")).not.toBeNull(),
-  );
-  expect(document.querySelector("[data-composer-permissions-trigger]")).toBeNull();
-  await userEvent.keyboard("{Escape}");
-  expect(page.getByText("Acme limits threads to", { exact: false }).query()).toBeNull();
-  await userEvent.click(editor);
-  // Unlike a reply box's, its menus open.
-  await userEvent.keyboard("/");
-  await expect.element(page.getByText("/model", { exact: true })).toBeVisible();
-  await userEvent.keyboard("{Backspace}");
-  await insertText("Ship it");
-  const clipboardData = new DataTransfer();
-  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-  editor
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
-  await userEvent.keyboard("{Enter}");
-
-  await vi.waitFor(() => expect(sends).toHaveLength(1));
-  expect(sends[0]).toMatchObject({
-    // With the attachment's marker, as any send writes it, its record in the context.
-    text: expect.stringMatching(/^Ship\sit !\[shot\.png\]\(t3-context:/),
-    attachments: [expect.objectContaining({ id: "upload-1", type: "image" })],
-    model: null,
-    runtimeMode: null,
-    interactionMode: null,
-  });
-  // No header of its own: the handler writes where it lands.
-  expect(messageHeaderOf(sends[0]?.context)).toBeNull();
-  // Pending, the content stays; refused, it stays with the handler's words.
-  expect(editor.element().textContent).toMatch(/^Ship it/);
-  await act(() => answer(new Error("The channel is busy.")));
-  await expect.element(page.getByText("The channel is busy.")).toBeVisible();
-  expect(editor.element().textContent).toMatch(/^Ship it/);
-  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
-
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(sends).toHaveLength(2));
-  await act(() => answer(null));
-  await vi.waitFor(() => expect(editor.element().textContent).not.toMatch(/Ship it/));
-  expect(page.getByRole("img", { name: "shot.png" }).query()).toBeNull();
-  // It became no thread.
-  expect(launches).toHaveLength(0);
-});
-
-it("a reply box offers the suggested replies and no model control, and opens no menu: what is typed is sent as typed", async () => {
-  const suggestions = ["Yes"];
   const sends: string[] = [];
+  const composed: ExtensionComposed[] = [];
   let refusal: Error | null = null;
+  let held: Promise<void> | null = null;
   // Called at the Send, before its attachments are uploaded and its message made.
   const send = vi.fn(() => async (message: () => Promise<ExtensionComposed>) => {
     setLocked(true);
-    const { text } = await message().finally(() => setLocked(false));
+    const made = await message().finally(() => setLocked(false));
+    composed.push(made);
+    if (held !== null) await held;
     if (refusal !== null) throw refusal;
-    sends.push(text);
+    sends.push(made.text);
   });
   let locked = false;
   const listeners = new Set<() => void>();
@@ -755,7 +658,8 @@ it("a reply box offers the suggested replies and no model control, and opens no 
   await using draft = await renderShellDraft(
     { suggestions: { get: () => suggestions, subscribe: () => () => {} } },
     send,
-    undefined,
+    // A ceiling below the draft's access, which a send that carries none never meets.
+    { organization: "Acme", lockedSettings: [], limits: { maxRuntimeMode: "approval-required" } },
     {
       locked: {
         get: () => locked,
@@ -768,6 +672,19 @@ it("a reply box offers the suggested replies and no model control, and opens no 
   );
   await expect.element(page.getByRole("button", { name: "Yes" })).toBeVisible();
   expect(document.querySelector("[data-composer-shortcut]")).toBeNull();
+  expect(page.getByText("Acme limits threads to", { exact: false }).query()).toBeNull();
+  // A suggested reply fills the message over a draft, which Undo brings back, and sends nothing.
+  await userEvent.click(draft.editor);
+  await insertText("My own draft");
+  await page.getByRole("button", { name: "Not yet" }).click();
+  await expect.element(draft.editor).toHaveTextContent("Not yet");
+  await vi.waitFor(() => expect(document.activeElement).toBe(draft.editor.element()));
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.keyboard("{ControlOrMeta>}z{/ControlOrMeta}");
+  await expect.element(draft.editor).toHaveTextContent("My own draft");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sends.at(-1)).toBe("My own draft"));
+  await vi.waitFor(() => expect(draft.editor.element().textContent).toBe(""));
   // Enter is the menu's while one is open, so each send also shows that none takes the keys.
   for (const text of ["/", "/clear", "@", "$", "#1"]) {
     await userEvent.click(draft.editor);
@@ -823,10 +740,55 @@ it("a reply box offers the suggested replies and no model control, and opens no 
     });
   await expect.element(attached("after.png")).toBeVisible();
   expect(attached("dropped.png").query()).toBeNull();
+
+  // A pasted image: its marker in the text, as any send writes it, its upload handed over with no
+  // model, modes or header; pending, and through a refusal, the content stays, and it goes with the answer.
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+  draft.editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  let release = () => {};
+  held = new Promise<void>((resolve) => (release = resolve));
+  refusal = new Error("Not now.");
+  const before = composed.length;
+  await userEvent.click(draft.editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(composed).toHaveLength(before + 1));
+  expect(composed.at(-1)).toMatchObject({
+    text: expect.stringMatching(/^Keep me[\s\S]*!\[shot\.png\]\(t3-context:/),
+    model: null,
+    runtimeMode: null,
+    interactionMode: null,
+  });
+  expect(composed.at(-1)?.attachments).toEqual([
+    expect.objectContaining({ type: "image", name: "after.png" }),
+    expect.objectContaining({ type: "image", name: "shot.png" }),
+  ]);
+  expect(messageHeaderOf(composed.at(-1)?.context)).toBeNull();
+  expect(draft.editor.element().textContent).toMatch(/^Keep me/);
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  await act(() => release());
+  await vi.waitFor(() =>
+    expect(
+      document.querySelector('form [data-chat-composer-validation="prompt-length"]')?.textContent,
+    ).toBe("Not now."),
+  );
+  expect(draft.editor.element().textContent).toMatch(/^Keep me/);
+  await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+  held = null;
+  refusal = null;
+  await userEvent.click(draft.editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sends.at(-1)).toMatch(/^Keep me/));
+  await vi.waitFor(() => expect(draft.editor.element().textContent).not.toMatch(/Keep me/));
+  expect(page.getByRole("img", { name: "shot.png" }).query()).toBeNull();
+  expect(attached("after.png").query()).toBeNull();
   expect(draft.launches).toHaveLength(0);
 });
 
-it("a handled send reads the app's state at the Send, before its attachments are uploaded", async () => {
+it("a reply box's send reads the app's state at the Send, before its attachments are uploaded", async () => {
   const order: string[] = [];
   const send = vi.fn(() => {
     order.push("sent");
@@ -835,7 +797,14 @@ it("a handled send reads the app's state at the Send, before its attachments are
       order.push("uploaded");
     };
   });
-  await using draft = await renderShellDraft(null, send);
+  // As the app builds a reply box: its suggestions, its send and its lock together.
+  const none: ReadonlyArray<string> = [];
+  await using draft = await renderShellDraft(
+    { suggestions: { get: () => none, subscribe: () => () => {} } },
+    send,
+    undefined,
+    { locked: { get: () => false, subscribe: () => () => {} } },
+  );
   let accept = () => {};
   using _uploads = acceptAttachmentUploads(new Promise<void>((resolve) => (accept = resolve)));
   await userEvent.click(draft.editor);

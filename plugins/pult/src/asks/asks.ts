@@ -286,6 +286,18 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
 
   const asksFolder = stars.asksFolder;
   const folderOf = (id: string) => path.join(asksFolder, `${id}.ask`);
+
+  // The records from before the folders were converted by 0.0.42 alone; one left here is an ask the user no longer sees.
+  const records = (yield* fs
+    .readDirectory(path.join(host.dataDir, "asks"))
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))).filter((name) =>
+    name.endsWith(".json"),
+  ).length;
+  if (records > 0)
+    yield* Effect.logError(
+      "Asks from before their folders are left unconverted: start Pult 0.0.42 on this home first.",
+      { records },
+    );
   const failed = (operation: AsksError["operation"]) => (cause: unknown) =>
     new AsksError({ operation, cause });
   const unavailable = (error: { readonly message: string }) =>
