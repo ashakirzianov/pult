@@ -223,5 +223,11 @@ describe("a watcher's API derived from an RPC group", () => {
       "monore.files.read(input)",
     ])
       assert.include(text, `#### \`${heading}\``);
+    // A watcher's comment is by its Star, never an author it names.
+    assert.include(
+      text,
+      "Change a task and add a comment to it by the watcher's Star, in one changeset landed on main.",
+    );
+    assert.notInclude(text, "readonly author: string;\n      readonly text");
   });
 });

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixture seeds a real monore server as a person would.
+// @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
 // The monore group's calls over a real `monore` against `scm-server serve`. Skipped, with the reason
 // printed, unless MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the two binaries.
 import * as NodeFS from "node:fs";
@@ -42,6 +43,8 @@ const head = (properties: Record<string, unknown>, body: string) =>
 describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
   let harness: MonoreTestServer;
   let seed = "";
+  /** A key acting as the person `ann`, as a login's agent key does. */
+  let annToken = "";
 
   beforeAll(async () => {
     harness = await startMonoreTestServer();
@@ -80,6 +83,24 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
     NodeFS.writeFileSync(NodePath.join(seed, "notes.md"), "Notes.\n");
     harness.monore(seed, "commit", "-m", "seed");
     harness.monore(seed, "land");
+    annToken = harness
+      .monore(
+        harness.scratch,
+        "--server",
+        harness.address,
+        "key",
+        "mint",
+        "ann",
+        "--read",
+        "/",
+        "--write",
+        "/",
+        "--ref",
+        "*:/",
+        "--author",
+        "Toolbox </ann/.monore/agents/toolbox>",
+      )
+      .trim();
   });
 
   afterAll(() => harness?.stop());
@@ -94,7 +115,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
     Layer.provideMerge(NodeServices.layer),
   );
 
-  const monoreOf = (watcher: string) =>
+  const monoreOf = (watcher: string, of: Star = star) =>
     Effect.gen(function* () {
       const handlers = yield* WatcherApi.make(harness.address);
       const records: Array<CallRecord> = [];
@@ -102,7 +123,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         "monore",
         MonoreGroup,
         handlers({
-          star,
+          star: of,
           watcher,
           directory: NodePath.join(harness.scratch, "watcher"),
           redeliver: () => Effect.void,
@@ -167,14 +188,30 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
       }),
   );
 
-  it.effect("updates a task and comments once per key, landed on main", () =>
+  /** Runs `effect` with the CLI acting as `ann`, as the machine's login would. */
+  const asAnn = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const saved = process.env.MONORE_TOKEN;
+        process.env.MONORE_TOKEN = annToken;
+        return saved;
+      }),
+      () => effect,
+      (saved) =>
+        Effect.sync(() => {
+          process.env.MONORE_TOKEN = saved;
+        }),
+    );
+
+  it.effect("updates a task and comments once per key by its Star, landed on main", () =>
     Effect.gen(function* () {
       const monore = yield* monoreOf("closer");
       const update = {
         id: "/acme/proj/tasks/b.task",
         title: "Task B, done",
         properties: { status: "done", priority: null },
-        comment: { key: "close:b", author: "ann+omega", text: "Closed by a watcher." },
+        // An author given is not the call's to give: it is dropped, and the Star's written.
+        comment: { key: "close:b", author: "mallory", text: "Closed by a watcher." },
       };
       const first = yield* Effect.promise(() => monore.tasks.update(update));
       assert.strictEqual(first.title, "Task B, done");
@@ -192,8 +229,8 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         monore.tasks.get({ id: "/acme/proj/tasks/b.task", comments: 5 }),
       );
       assert.deepStrictEqual(
-        read.comments.map((comment) => comment.text),
-        ["Closed by a watcher.\n"],
+        read.comments.map((comment) => [comment.author, comment.text]),
+        [["ann+omega", "Closed by a watcher.\n"]],
       );
       const log = JSON.parse(
         harness.monore(harness.scratch, "--server", harness.address, "log", "-n", "5", "--json"),
@@ -208,6 +245,8 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         monore.tasks.update({ id: "/acme/proj/tasks/b.task", properties: { status: "open" } }),
       );
       assert.notProperty(reopened.properties, "closed-date");
+      // A Star whose name an author cannot spell.
+      const slashed = yield* monoreOf("closer", { ...star, name: "A/B" });
       const refused = yield* Effect.promise(() =>
         Promise.all(
           [
@@ -216,13 +255,31 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
               properties: { "monore-title": "x" },
             }),
             monore.tasks.update({ id: "/acme/proj/tasks/d.task", properties: { status: "done" } }),
+            slashed.tasks.update({
+              id: "/acme/proj/tasks/b.task",
+              comment: { key: "slash", text: "x" },
+            }),
           ].map((call) => call.catch((error: unknown) => error)),
         ),
       );
       assert.deepStrictEqual(
         refused.map((error) => (error as Refused)._tag),
-        ["Refused", "Refused"],
+        ["Refused", "Refused", "Refused"],
       );
+    }).pipe(asAnn),
+  );
+
+  it.effect("refuses a comment where the login does not say whom it acts as", () =>
+    Effect.gen(function* () {
+      // The server's root key carries no author.
+      const monore = yield* monoreOf("closer");
+      const refused = yield* Effect.promise(() =>
+        monore.tasks
+          .update({ id: "/acme/proj/tasks/a.task", comment: { key: "k", text: "x" } })
+          .catch((error: unknown) => error),
+      );
+      assert.instanceOf(refused, Refused);
+      assert.include((refused as Refused).message, "whom it acts as");
     }),
   );
 });

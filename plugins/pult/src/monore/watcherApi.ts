@@ -17,6 +17,7 @@ import type { Handlers } from "../watchers/derive/api.ts";
 import { CallError, NotFound, Refused } from "../watchers/package/api.ts";
 import type { MonoreRpcs } from "../watchers/package/monore.ts";
 import type { Caller } from "../watchers/runtime.ts";
+import type { Star } from "../stars/stars.ts";
 import * as MonoreCli from "./cli.ts";
 
 type Input<Tag extends MonoreRpcs["_tag"]> = Rpc.Payload<Rpc.ExtractTag<MonoreRpcs, Tag>>;
@@ -30,6 +31,9 @@ const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 const TITLE = "monore-title";
 const COMMENT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{6}Z)-(.+)\.md$/;
 const HEAD_LINE = /^([a-z][a-z0-9-]*): (.*)$/;
+/** `key self`'s author line: `author: <name> </<username>[+<agent>]/…>`. */
+const KEY_AUTHOR = /^author: [^\n]*<\/([^/>]+)/m;
+const COMMENT_AUTHOR = /^[^/:\p{Cc}]+$/u;
 
 const isCallError = Schema.is(CallError);
 
@@ -145,6 +149,31 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
       there ? fs.readFileString(file) : Effect.undefined,
     );
 
+  /** A watcher's comment's author, its Star as the tracker spells one: `<username>+<star>`. */
+  const authorOf = Effect.fn("Monore.watcherApi.authorOf")(function* (
+    call: string,
+    dir: string,
+    star: Star,
+  ) {
+    const self = yield* cliCall(call)(
+      cli.run({ operation: `${call}.key`, cwd: dir, args: ["key", "self", ...serverArgs] }),
+    );
+    const username = KEY_AUTHOR.exec(self.stdout)?.[1]?.split("+")[0];
+    if (username === undefined || username === "")
+      return yield* new Refused({
+        call,
+        message: "The monore login does not say whom it acts as.",
+      });
+    const name = star.name.trim().toLowerCase();
+    const author = `${username}+${name}`;
+    if (name === "" || !COMMENT_AUTHOR.test(author))
+      return yield* new Refused({
+        call,
+        message: `The Star's name cannot be spelt in a comment's author: "${star.name}".`,
+      });
+    return author;
+  });
+
   const notTask = (call: string, id: string) =>
     new NotFound({ call, message: `There is no task ${id} at main's tip.` });
 
@@ -219,6 +248,7 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
   /** One try of an update from main's tip: written, committed and landed; a land that conflicts fails as such. */
   const updateOnce = Effect.fn("monore.tasks.update.once")(function* (
     input: Input<"tasks.update">,
+    star: Star,
     key: string,
     commitMessage: string,
     dir: string,
@@ -259,12 +289,13 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
         if (parseHead(body).properties.key === key) comment = `${input.id}/comments/${name}`;
       }
       if (comment === null) {
+        const author = yield* authorOf(call, dir, star);
         yield* fs.makeDirectory(commentsDir, { recursive: true });
         // A comment's name is its second and its author: a second taken is passed for the next.
         let at = yield* DateTime.now;
         let name = "";
         for (;;) {
-          name = `${DateTime.formatIso(at).slice(0, 19).replaceAll(":", "")}Z-${input.comment.author}.md`;
+          name = `${DateTime.formatIso(at).slice(0, 19).replaceAll(":", "")}Z-${author}.md`;
           if (!(yield* fs.exists(path.join(commentsDir, name)))) break;
           at = DateTime.add(at, { seconds: 1 });
         }
@@ -349,7 +380,7 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
       // A comment's key as it is written: the watcher's own.
       const key = `watcher:${caller.star.id}/${caller.watcher}:${input.comment?.key ?? ""}`;
       const message = `The Star ${caller.star.name.trim() || "Star"}'s watcher ${caller.watcher} updates ${input.id}`;
-      return scratch((dir) => updateOnce(input, key, message, dir)).pipe(
+      return scratch((dir) => updateOnce(input, caller.star, key, message, dir)).pipe(
         Effect.retry({
           times: LAND_TRIES - 1,
           while: (error) => error._tag === "MonoreLandConflicted",

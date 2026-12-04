@@ -102,10 +102,10 @@ export const MonoreGroup = RpcGroup.make(
             description:
               "Once per watcher: a comment of this key already there is not written again.",
           }),
-          author: Schema.String.check(Schema.isPattern(/^[^/:\p{Cc}]+$/u)).annotate({
-            description: "A person by username, an agent as `<username>+<agent>`.",
-          }),
           text: Schema.NonEmptyString,
+        }).annotate({
+          description:
+            "Written by the watcher's Star, `<username>+<star>`: the person the machine's monore login acts as, and the Star's name in lower case.",
         }),
       ),
     },
@@ -119,7 +119,7 @@ export const MonoreGroup = RpcGroup.make(
     error: Errors,
   }).annotate(
     OpenRpc.Description,
-    "Change a task and add a comment to it, in one changeset landed on main.",
+    "Change a task and add a comment to it by the watcher's Star, in one changeset landed on main.",
   ),
   Rpc.make("files.read", {
     payload: {
