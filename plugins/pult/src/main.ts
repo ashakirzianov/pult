@@ -13,6 +13,7 @@ import {
   Path,
   type PluginHost,
   ProcessRunner,
+  Scheduler,
   ServerConfig,
   ThreadLaunchGuard,
 } from "./host.ts";
@@ -36,6 +37,7 @@ import * as SettledThreads from "./threads/settled.ts";
 import * as MonoreDriver from "./monore/driver.ts";
 import * as MonoreKept from "./monore/kept.ts";
 import * as MonoreKind from "./monore/kind.ts";
+import * as Watchers from "./watchers/runtime.ts";
 
 /**
  * What this build does, one name per feature the page relies on; the page
@@ -83,6 +85,9 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
     runCommand(root, command).pipe(Effect.provideService(ProcessRunner.ProcessRunner, runner)),
   );
   yield* ChildFailures.make(stars, delivering.deliver);
+  // Bundle Stars' watchers (unit 4 of `watchers-as-typescript-scripts.task`): no event source sends to them yet.
+  const watchers = yield* Watchers.make(stars, []);
+  yield* (yield* Scheduler.Scheduler).register("pult-watchers", watchers.pass);
   // Only where the desktop app opts its server in; elsewhere it builds to nothing.
   yield* Layer.build(InstallAtRest.layer);
   const kept = yield* MonoreKept.make(stars.directory, monore);

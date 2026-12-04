@@ -1,0 +1,126 @@
+/**
+ * A Star's watchers as its folder holds them (design §5 and §7): each `<name>.watcher/` with a
+ * `main.ts`, switched off by `enabled: false` in its `bundle.md`. A version is the content of its
+ * `.ts` files, copied into the plugin's state under its hash and imported from there, since Node
+ * keeps a module by its path for the life of the process.
+ */
+import { Digest, Effect, FileSystem, Path } from "../host.ts";
+import { frontMatter } from "../stars/record.ts";
+import { toJson } from "./store.ts";
+
+const WATCHER_SUFFIX = ".watcher";
+
+/** A watcher's name names its state and record files: one path segment of plain characters. */
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+export interface WatcherFile {
+  /** Relative to the watcher's folder, `/`-separated. */
+  readonly path: string;
+  readonly text: string;
+}
+
+export interface Found {
+  readonly name: string;
+  readonly folder: string;
+  readonly enabled: boolean;
+  /** Its `.ts` files, by path. */
+  readonly files: ReadonlyArray<WatcherFile>;
+}
+
+/** Whether a watcher's head switches it off: `enabled: false` in its front matter. */
+const isEnabled = (head: string | undefined): boolean => {
+  const matter = head === undefined ? undefined : frontMatter(head);
+  return !(matter?.lines.some((line) => /^enabled:\s*false\s*(#.*)?$/.test(line)) ?? false);
+};
+
+/** The watchers of the Star whose folder is `root`, by name. */
+export const find = Effect.fn("Watchers.find")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const found: Array<Found> = [];
+  for (const entry of yield* fs.readDirectoryEntries(root)) {
+    if (entry.type !== "Directory" || !entry.name.endsWith(WATCHER_SUFFIX)) continue;
+    const name = entry.name.slice(0, -WATCHER_SUFFIX.length);
+    const folder = path.join(root, entry.name);
+    if (!NAME.test(name) || !(yield* fs.exists(path.join(folder, "main.ts")))) continue;
+    const headPath = path.join(folder, "bundle.md");
+    const head = (yield* fs.exists(headPath)) ? yield* fs.readFileString(headPath) : undefined;
+    const files: Array<WatcherFile> = [];
+    const folders = [""];
+    for (let relative = folders.pop(); relative !== undefined; relative = folders.pop()) {
+      for (const child of yield* fs.readDirectoryEntries(path.join(folder, relative))) {
+        if (child.name.startsWith(".") || child.name === "node_modules") continue;
+        const at = relative === "" ? child.name : `${relative}/${child.name}`;
+        if (child.type === "Directory") folders.push(at);
+        else if (child.type === "File" && child.name.endsWith(".ts"))
+          files.push({ path: at, text: yield* fs.readFileString(path.join(folder, at)) });
+      }
+    }
+    files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+    found.push({ name, folder, enabled: isEnabled(head), files });
+  }
+  return found.sort((left, right) => (left.name < right.name ? -1 : 1));
+});
+
+/** A version's name: the hash of its Star, its name and its files, so two watchers never share a module. */
+export const versionOf = Effect.fn("Watchers.versionOf")(function* (
+  starId: string,
+  watcher: Pick<Found, "name" | "files">,
+) {
+  const digest = yield* Digest.Digest;
+  const bytes = new TextEncoder().encode(yield* toJson([starId, watcher.name, watcher.files]));
+  return (yield* digest.digestHex(Digest.sha256, bytes)).slice(0, 16);
+});
+
+/** Copies the files into `<versions>/<version>/`, once: written aside, then moved in whole. */
+export const copyVersion = Effect.fn("Watchers.copyVersion")(function* (
+  versions: string,
+  version: string,
+  files: ReadonlyArray<WatcherFile>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const target = path.join(versions, version);
+  if (yield* fs.exists(target)) return target;
+  yield* fs.makeDirectory(versions, { recursive: true });
+  const aside = yield* fs.makeTempDirectory({ directory: versions, prefix: `.${version}-` });
+  // Node and the typecheck read the files as modules, as `@pult/watcher` is.
+  yield* fs.writeFileString(path.join(aside, "package.json"), '{ "type": "module" }\n');
+  for (const file of files) {
+    const at = path.join(aside, ...file.path.split("/"));
+    yield* fs.makeDirectory(path.dirname(at), { recursive: true });
+    yield* fs.writeFileString(at, file.text);
+  }
+  yield* fs.rename(aside, target);
+  return target;
+});
+
+/** The global through which `@pult/watcher` above the versions hands a watcher the runtime's own module. */
+export const PACKAGE_GLOBAL = "pult/watcher";
+
+/**
+ * Writes `<watchers>/node_modules/@pult/watcher`, which every version finds above it as Node
+ * resolves a package: a module exporting `names` from the runtime's package (`./package/index.ts`).
+ */
+export const writePackageShim = Effect.fn("Watchers.writePackageShim")(function* (
+  watchers: string,
+  names: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = path.join(watchers, "node_modules", "@pult", "watcher");
+  yield* fs.makeDirectory(folder, { recursive: true });
+  const manifest = yield* toJson({ name: "@pult/watcher", type: "module", exports: "./index.js" });
+  const global = yield* toJson(PACKAGE_GLOBAL);
+  yield* fs.writeFileString(path.join(folder, "package.json"), `${manifest}\n`);
+  yield* fs.writeFileString(
+    path.join(folder, "index.js"),
+    [
+      "// Written by Pult's watcher runtime: the runtime's own `@pult/watcher`, which it set before importing any watcher.",
+      `const runtime = globalThis[Symbol.for(${global})];`,
+      'if (runtime === undefined) throw new Error("@pult/watcher is imported outside Pult\'s watcher runtime.");',
+      `export const { ${names.join(", ")} } = runtime;`,
+      "",
+    ].join("\n"),
+  );
+});

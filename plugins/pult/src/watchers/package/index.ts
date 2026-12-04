@@ -1,0 +1,19 @@
+/**
+ * `@pult/watcher`, the one module a watcher imports (design §1, §2, §5, §9). It imports Effect alone:
+ * a watcher's typecheck reads these files with Effect's declarations (`../typecheck.ts`), and the
+ * runtime hands a watcher this module's values through the shim above its versions (`../versions.ts`).
+ */
+export * as Schema from "effect/Schema";
+export {
+  type Context,
+  type Event,
+  type EventSource,
+  type Handler,
+  type On,
+  type Options,
+  type State,
+  type Watcher,
+  on,
+  watcher,
+} from "./watcher.ts";
+export { pult } from "./pult.ts";

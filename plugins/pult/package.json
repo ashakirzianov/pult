@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@t3tools/contracts": "workspace:*",
-    "@t3tools/shared": "workspace:*"
+    "@t3tools/shared": "workspace:*",
+    "typescript": "6.0.3"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

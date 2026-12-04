@@ -64,6 +64,13 @@ const handlers: Derive.Handlers<Toy> = {
   "files.tree": (input) => Effect.succeed({ name: input.path, meta: {}, children: [] }),
 };
 
+/** Records each call as it ends. */
+const recording = (calls: Array<Derive.CallRecord>): Derive.Recorder => ({
+  start: () => (entry) => {
+    calls.push(entry);
+  },
+});
+
 const rejection = (promise: Promise<unknown>): Promise<unknown> =>
   promise.then(
     () => assert.fail("expected a rejection"),
@@ -73,7 +80,7 @@ const rejection = (promise: Promise<unknown>): Promise<unknown> =>
 describe("a watcher's API derived from an RPC group", () => {
   it("calls by dotted name, checks the input, throws tagged errors, and records every call as data", async () => {
     const calls: Derive.CallRecord[] = [];
-    const toy = Derive.api("toy", Toy, handlers, (call) => calls.push(call));
+    const toy = Derive.api("toy", Toy, handlers, recording(calls));
 
     const launched = await toy.threads.launch({ key: "build:x", prompt: "Build x." });
     assert.deepStrictEqual(launched, { id: "thread:build:x", turns: 3 });
@@ -137,7 +144,7 @@ describe("a watcher's API derived from an RPC group", () => {
       "toy",
       Toy,
       { "threads.launch": (input) => ({ id: `fake:${input.key}`, turns: 0 }) },
-      (call) => calls.push(call),
+      recording(calls),
     );
 
     assert.deepStrictEqual(await toy.threads.launch({ key: "k", prompt: "p" }), {
@@ -161,10 +168,10 @@ describe("a watcher's API derived from an RPC group", () => {
 
   it("refuses a group whose calls a watcher's API cannot hold", () => {
     const clash = RpcGroup.make(Rpc.make("threads"), Rpc.make("threads.get"));
-    assert.throws(() => Derive.fake("toy", clash, {}, () => {}), /threads is also a namespace/);
+    assert.throws(() => Derive.fake("toy", clash, {}, recording([])), /threads is also a namespace/);
     const proto = RpcGroup.make(Rpc.make("__proto__.y"));
     assert.throws(
-      () => Derive.fake("toy", proto, {}, () => {}),
+      () => Derive.fake("toy", proto, {}, recording([])),
       /not a dotted path of identifiers/,
     );
   });

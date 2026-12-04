@@ -513,6 +513,8 @@ export default defineConfig({
           "plugins/pult/src/host.ts",
           "plugins/pult/src/extension.ts",
           "plugins/pult/src/**/*.test.ts",
+          // `@pult/watcher`, which a watcher's typecheck reads with Effect's declarations alone.
+          "plugins/pult/src/watchers/package/**",
         ],
         rules: {
           "eslint/no-restricted-imports": [

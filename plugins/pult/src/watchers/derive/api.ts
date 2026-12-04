@@ -80,6 +80,16 @@ export type CallRecord =
       readonly message: string;
     };
 
+/**
+ * Where a handler's calls go: `start` is called as a call begins, before its input is checked, and
+ * returns the function that records how it ended, in the place the call took when it began, so the
+ * record keeps the order calls were made in whatever order they end. `start` throws to refuse the
+ * call, as the runtime does once a handler's deadline has passed.
+ */
+export interface Recorder {
+  readonly start: (call: string) => (entry: CallRecord) => void;
+}
+
 /** A call's input its payload Schema refused: the watcher's mistake, outside every call's errors. */
 export class InvalidInput extends Schema.TaggedError<InvalidInput>()("InvalidInput", {
   call: Schema.String,
@@ -147,7 +157,7 @@ const derive = <Rpcs extends Rpc.Any>(
   name: string,
   group: RpcGroup.RpcGroup<Rpcs>,
   invoke: (rpc: Rpc.AnyWithProps, input: unknown) => Promise<Answer>,
-  record: (entry: CallRecord) => void,
+  recorder: Recorder,
 ): Api<Rpcs> => {
   const api: Record<string, unknown> = Object.create(null);
   for (const rpc of callsOf(group)) {
@@ -155,11 +165,12 @@ const derive = <Rpcs extends Rpc.Any>(
     const encodeInput = encoder(rpc.payloadSchema);
     const encodeResult = encoder(rpc.successSchema);
     const encodeError = encoder(rpc.errorSchema);
-    const defect = (input: unknown, error: unknown): never => {
-      record({ call, input, outcome: "defect", message: message(error) });
-      throw error;
-    };
     const fn = async (given: unknown): Promise<unknown> => {
+      const record = recorder.start(call);
+      const defect = (input: unknown, error: unknown): never => {
+        record({ call, input, outcome: "defect", message: message(error) });
+        throw error;
+      };
       const checked = Effect.runSync(Effect.result(rpc.payloadSchema.makeEffect(given)));
       if (checked._tag === "Failure") {
         const refusal = new Schema.SchemaError(checked.failure).message;
@@ -204,7 +215,7 @@ export const api = <Rpcs extends Rpc.Any>(
   name: string,
   group: RpcGroup.RpcGroup<Rpcs>,
   handlers: NoInfer<Handlers<Rpcs>>,
-  record: (entry: CallRecord) => void,
+  recorder: Recorder,
 ): Api<Rpcs> =>
   derive(
     name,
@@ -220,7 +231,7 @@ export const api = <Rpcs extends Rpc.Any>(
         onNone: (): Answer => ({ _tag: "Defect", error: Cause.squash(exit.cause) }),
       });
     },
-    record,
+    recorder,
   );
 
 /** The fake of extension `name`'s API object for a watcher's tests: each call answered by `answers`, acting on nothing. */
@@ -228,7 +239,7 @@ export const fake = <Rpcs extends Rpc.Any>(
   name: string,
   group: RpcGroup.RpcGroup<Rpcs>,
   answers: NoInfer<Answers<Rpcs>>,
-  record: (entry: CallRecord) => void,
+  recorder: Recorder,
 ): Api<Rpcs> => {
   const kinds = new Map(
     callsOf(group).map((rpc) => {
@@ -258,6 +269,6 @@ export const fake = <Rpcs extends Rpc.Any>(
         return kind.isError(error) ? { _tag: "Failure", error } : { _tag: "Defect", error };
       }
     },
-    record,
+    recorder,
   );
 };
