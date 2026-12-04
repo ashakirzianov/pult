@@ -72,6 +72,9 @@ export interface Schedule {
   readonly title: string | undefined;
 }
 
+/** What a due time is computed from: a rule in a zone. */
+export type When = Pick<Schedule, "rule" | "zone">;
+
 export type Parsed =
   | { readonly ok: true; readonly schedule: Schedule }
   | { readonly ok: false; readonly problem: string };
@@ -80,7 +83,7 @@ export type Parsed =
 export const scheduleName = (file: string): string | undefined =>
   file.endsWith(".md") && !file.startsWith(".") ? file.slice(0, -".md".length) : undefined;
 
-const problem = (text: string): Parsed => ({ ok: false, problem: text });
+const problem = (text: string) => ({ ok: false, problem: text }) as const;
 
 const parseTime = (value: string): ClockTime | undefined => {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
@@ -138,10 +141,8 @@ export function parseSchedule(name: string, text: string): Parsed {
     if (fields.has(parsed.key)) return problem(`\`${parsed.key}\` is given twice`);
     fields.set(parsed.key, parsed.value);
   }
-  const timezone = fields.get("timezone");
-  if (timezone === undefined) return problem("it has no `timezone`, an IANA name");
-  const zone = DateTime.zoneMakeNamed(timezone);
-  if (Option.isNone(zone)) return problem(`\`timezone\` "${timezone}" is no IANA time zone`);
+  const zone = parseZone(fields);
+  if (!zone.ok) return zone;
   const message = text.slice(matter.bodyStart).trim();
   if (message === "") return problem("its message, the text after the front matter, is empty");
   const to = fields.get("to");
@@ -157,14 +158,45 @@ export function parseSchedule(name: string, text: string): Parsed {
   // A label never makes a schedule invalid: a blank one is none.
   const title = fields.get("title")?.trim() || undefined;
 
+  const rule = parseRule(fields);
+  if (!rule.ok) return rule;
+  return {
+    ok: true,
+    schedule: {
+      name,
+      timezone: zone.timezone,
+      zone: zone.zone,
+      rule: rule.rule,
+      to,
+      text: message,
+      command,
+      title,
+    },
+  };
+}
+
+/** A schedule's `timezone` among its fields, an IANA name, or why there is none. */
+export function parseZone(
+  fields: ReadonlyMap<string, string>,
+):
+  | { readonly ok: true; readonly timezone: string; readonly zone: DateTime.TimeZone }
+  | { readonly ok: false; readonly problem: string } {
+  const timezone = fields.get("timezone");
+  if (timezone === undefined) return problem("it has no `timezone`, an IANA name");
+  const zone = DateTime.zoneMakeNamed(timezone);
+  if (Option.isNone(zone)) return problem(`\`timezone\` "${timezone}" is no IANA time zone`);
+  return { ok: true, timezone, zone: zone.value };
+}
+
+/** A schedule's rule among its fields: `time`, on `days` or a `date`, or `every`; or why there is none. */
+export function parseRule(
+  fields: ReadonlyMap<string, string>,
+): { readonly ok: true; readonly rule: Rule } | { readonly ok: false; readonly problem: string } {
   const time = fields.get("time");
   const days = fields.get("days");
   const date = fields.get("date");
   const every = fields.get("every");
-  const schedule = (rule: Rule): Parsed => ({
-    ok: true,
-    schedule: { name, timezone, zone: zone.value, rule, to, text: message, command, title },
-  });
+  const schedule = (rule: Rule) => ({ ok: true, rule }) as const;
   if (time !== undefined && every !== undefined)
     return problem("it has both `time` and `every`; a schedule has one of them");
   if (every !== undefined) {
@@ -215,7 +247,7 @@ const instantOf = (zone: DateTime.TimeZone, date: CalendarDate, time: ClockTime)
   );
 
 /** The instants the rule names on one date of its zone. */
-function dueOn(schedule: Schedule, date: CalendarDate): ReadonlyArray<number> {
+function dueOn(schedule: When, date: CalendarDate): ReadonlyArray<number> {
   const { rule, zone } = schedule;
   switch (rule.kind) {
     case "daily":
@@ -241,7 +273,7 @@ const dateIn = (zone: DateTime.TimeZone, at: number): CalendarDate => {
 };
 
 /** The instants of the dates from `from` to `to` days around `at`'s date in the zone. */
-const dueAround = (schedule: Schedule, at: number, from: number, to: number) => {
+const dueAround = (schedule: When, at: number, from: number, to: number) => {
   const today = dateIn(schedule.zone, at);
   const instants: number[] = [];
   for (let offset = from; offset <= to; offset += 1)
@@ -250,7 +282,7 @@ const dueAround = (schedule: Schedule, at: number, from: number, to: number) => 
 };
 
 /** The latest due time at or before `at`, in epoch milliseconds; undefined where none is. */
-export function latestDue(schedule: Schedule, at: number): number | undefined {
+export function latestDue(schedule: When, at: number): number | undefined {
   const { rule } = schedule;
   if (rule.kind === "once") {
     const instant = instantOf(schedule.zone, rule.date, rule.time);
@@ -262,7 +294,7 @@ export function latestDue(schedule: Schedule, at: number): number | undefined {
 }
 
 /** The first due time after `at`, in epoch milliseconds; undefined where none is. */
-export function nextDue(schedule: Schedule, at: number): number | undefined {
+export function nextDue(schedule: When, at: number): number | undefined {
   const { rule } = schedule;
   if (rule.kind === "once") {
     const instant = instantOf(schedule.zone, rule.date, rule.time);

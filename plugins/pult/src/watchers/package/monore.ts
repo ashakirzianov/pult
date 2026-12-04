@@ -1,12 +1,14 @@
 /**
- * The monore extension's part of what a watcher sees (design §4): its calls on the tracker's tasks
- * and the tree's files, answered by Pult's plugin through the machine's `monore` login
- * (`../../monore/watcherApi.ts`) until monore has an extension of its own. Plain JSON once decoded.
+ * The monore extension's part of what a watcher sees: its calls on the tracker's tasks and the tree's
+ * files (design §4), answered by Pult's plugin through the machine's `monore` login
+ * (`../../monore/watcherApi.ts`) until monore has an extension of its own, and its changes landed on
+ * `main` under a prefix (design §3). Plain JSON once decoded.
  */
 import * as Schema from "effect/Schema";
 import { OpenRpc, Rpc, RpcGroup } from "effect/rpc";
 
 import { NotFound, Refused } from "./api.ts";
+import { sources } from "./watcher.ts";
 
 const TaskId = Schema.String.check(Schema.isPattern(/^\/.+\.task$/)).annotate({
   description:
@@ -37,6 +39,26 @@ export const Task = Schema.Struct({
 const TaskRow = Schema.Struct({ id: Schema.String, title: Schema.String, properties: Properties });
 
 const Errors = Schema.Union([NotFound, Refused]);
+
+/**
+ * One changeset that touched the prefix, in monore's hook shape: `before` its first parent,
+ * `after` the changeset, `paths` what it changed under the prefix, each from the tree's root.
+ */
+export const Changed = Schema.Struct({
+  ref: Schema.Literal("main"),
+  before: Schema.String,
+  after: Schema.String,
+  paths: Schema.Array(Schema.String),
+  /** The record's one string, `Name <id>`. */
+  author: Schema.String,
+  message: Schema.String,
+});
+
+/** Changes under `under`, a folder from the tree's root (`/owner/repo/tasks/`), on `ref`: `main` alone for now. */
+const Under = {
+  under: Schema.String.check(Schema.isPattern(/^\//)),
+  ref: Schema.optional(Schema.Literal("main")),
+};
 
 export const MonoreGroup = RpcGroup.make(
   Rpc.make("tasks.get", {
@@ -131,6 +153,9 @@ export const MonoreGroup = RpcGroup.make(
     success: Schema.Struct({ path: Schema.String, text: Schema.String }),
     error: Errors,
   }).annotate(OpenRpc.Description, "Read a text file at main's tip."),
+  Rpc.make("changed", { payload: Under, success: Changed, stream: true }),
 );
 
 export type MonoreRpcs = RpcGroup.Rpcs<typeof MonoreGroup>;
+
+export const monore = sources("monore", MonoreGroup);

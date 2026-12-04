@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 import * as Exit from "effect/Exit";
+import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
@@ -68,6 +69,25 @@ export default watcher({ deadline: "1 second" }, [
 ]);
 `;
 
+/** Notes each failure of \`failing\` and each missed subscription, as \`<type> <subject> <attempt or subscription>\`, throwing after a missed one. */
+const LISTEN = `import { on, pult, watcher } from "@pult/watcher";
+
+const note = async (line: string, state: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void> }) => {
+  const seen = ((await state.get("seen")) as Array<string> | undefined) ?? [];
+  await state.set("seen", [...seen, line]);
+};
+
+export default watcher([
+  on(pult.watchers.failed({ watcher: "failing" }), (event, { state }) =>
+    note(\`\${event.type} \${event.subject} \${event.data.attempt}\`, state),
+  ),
+  on(pult.watchers.missed({}), async (event, { state }) => {
+    await note(\`\${event.type} \${event.subject} \${event.data.subscription}\`, state);
+    throw new Error("a listener's own failure");
+  }),
+]);
+`;
+
 const star = (root: string, form: Star["form"], id: string): Star => ({
   id,
   name: "",
@@ -118,12 +138,12 @@ const harness = Effect.gen(function* () {
   const subscriptions: Array<{
     readonly filter: unknown;
     readonly cursor: string | undefined;
-    readonly queue: Queue.Queue<Delivered>;
+    readonly queue: Queue.Queue<Watchers.Told, Watchers.CursorLost>;
   }> = [];
   const ticks = Watchers.source("test", TestGroup, "ticks", ({ filter, cursor }) =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const queue = yield* Queue.unbounded<Delivered>();
+        const queue = yield* Queue.unbounded<Watchers.Told, Watchers.CursorLost>();
         subscriptions.push({ filter, cursor, queue });
         yield* Queue.offer(milestones, "subscribed");
         return Stream.fromQueue(queue).pipe(Stream.ensuring(Queue.offer(milestones, "ended")));
@@ -436,6 +456,118 @@ describe("the watcher runtime", () => {
         yield* h.pass;
         yield* h.after("subscribed", 10);
         assert.strictEqual(h.latest().cursor, undefined);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "hands failures to another watcher from its cursor, and raises missed for a lost cursor, subscribing from now",
+    () => {
+      const warnings: Array<unknown> = [];
+      const logger = Logger.make(({ message, logLevel }) => {
+        const [text, fields] = Array.isArray(message) ? message : [message];
+        if (
+          logLevel === "Warn" &&
+          typeof text === "string" &&
+          text.startsWith("A watcher's folder is skipped")
+        )
+          warnings.push(fields);
+      });
+      return Effect.gen(function* () {
+        const h = yield* harness;
+        yield* h.write(h.bundle.root, "failing.watcher/ticks.ts", TICKS);
+        yield* h.write(h.bundle.root, "failing.watcher/main.ts", FAILING);
+        yield* h.write(h.bundle.root, "listen.watcher/main.ts", LISTEN);
+        // No watcher's name: it names no file of the runtime's.
+        yield* h.write(h.bundle.root, "two words.watcher/main.ts", LISTEN);
+        // A cursor the Star's failures no longer hold reads all they keep, so none raised before the
+        // subscription began is lost to the race between the two watchers' starts.
+        const listened = h.path.join(h.directory, h.bundle.id, "listen");
+        yield* h.write(
+          listened,
+          "cursors.json",
+          JSON.stringify({
+            'pult.watchers.failed {"watcher":"failing"}': "trimmed",
+            "pult.watchers.missed {}": "trimmed",
+          }),
+        );
+        yield* h.pass;
+        yield* h.after("subscribed", 1);
+        assert.deepStrictEqual(warnings, [
+          { folder: h.path.join(h.bundle.root, "two words.watcher") },
+        ]);
+
+        yield* Queue.offer(h.latest().queue, h.tick(-1, "neg"));
+        yield* h.after(h.wrote("listen/cursors.json"), 1);
+        yield* Queue.fail(
+          h.latest().queue,
+          new Watchers.CursorLost({ message: "Its cursor is older than the source keeps." }),
+        );
+        // Subscribed again at once, from now.
+        yield* h.after("subscribed", 2);
+        assert.strictEqual(h.latest().cursor, undefined);
+        yield* h.after(h.wrote("listen/cursors.json"), 2);
+        assert.deepStrictEqual(
+          yield* h.json(h.path.join(h.directory, h.bundle.id, "failing", "cursors.json")),
+          {},
+        );
+        const [, missed] = yield* h.failures;
+        assert.strictEqual(missed!.type, "pult.watchers.missed");
+        assert.deepStrictEqual(missed!.data, {
+          star: "star-1",
+          watcher: "failing",
+          subscription: "test.ticks {}",
+          error: "Its cursor is older than the source keeps.",
+        });
+
+        // Across a restart, the listener resumes after its cursors: what it handled comes no more.
+        yield* h.stop;
+        yield* h.start;
+        yield* h.pass;
+        yield* h.after("subscribed", 3);
+        yield* Queue.offer(h.latest().queue, h.tick(-2, "neg2"));
+        yield* h.after(h.wrote("listen/cursors.json"), 3);
+        assert.deepStrictEqual(yield* h.json(h.path.join(listened, "state.json")), {
+          seen: [
+            "pult.watchers.failed failing 1",
+            "pult.watchers.missed failing test.ticks {}",
+            "pult.watchers.failed failing 1",
+          ],
+        });
+        // A handler of failures raises none of its own: its throw is in its record alone.
+        assert.strictEqual((yield* h.failures).length, 3);
+        assert.deepStrictEqual(
+          (yield* h.records("listen")).map((entry) => entry.outcome),
+          ["returned", "threw", "returned"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+    },
+  );
+
+  it.effect(
+    "moves the cursor to a position its source passed, never past an event whose handler has not finished",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        yield* h.write(h.bundle.root, "failing.watcher/ticks.ts", TICKS);
+        yield* h.write(h.bundle.root, "failing.watcher/main.ts", FAILING);
+        yield* h.pass;
+        yield* h.after("subscribed", 1);
+        const cursors = h.path.join(h.directory, h.bundle.id, "failing", "cursors.json");
+        // Passed with nothing to deliver: the cursor moves, no handler runs, nothing is recorded.
+        yield* Queue.offer(h.latest().queue, Watchers.passed("p1"));
+        // A matched event, then a position past it: stopped mid-handler, the cursor is before the event.
+        yield* Queue.offer(h.latest().queue, h.tick(0, "zero"));
+        yield* Queue.offer(h.latest().queue, Watchers.passed("p2"));
+        // The hanging handler has begun, so the move to p1 before it has ended.
+        yield* h.after(h.wrote("failing/state.json"), 1);
+        assert.deepStrictEqual(yield* h.json(cursors), { "test.ticks {}": "p1" });
+        assert.deepStrictEqual(yield* h.records("failing"), []);
+        yield* h.stop;
+        assert.deepStrictEqual(yield* h.json(cursors), { "test.ticks {}": "p1" });
+        yield* h.start;
+        yield* h.pass;
+        yield* h.after("subscribed", 2);
+        assert.strictEqual(h.latest().cursor, "p1");
       }).pipe(Effect.scoped),
   );
 });

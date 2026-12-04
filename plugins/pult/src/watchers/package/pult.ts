@@ -1,7 +1,8 @@
 /**
  * The Pult extension's part of what a watcher sees: its group of calls (design §4), each answered
- * by `../pultApi.ts`, and its events, a handler's failure and a failed load (design §1 and §5).
- * Every shape is plain JSON once decoded: times are ISO strings, nothing is an Effect value.
+ * by `../pultApi.ts`, and its event sources (design §3): time, this server's threads and the
+ * runtime's own failures (§1 and §5). Every shape is plain JSON once decoded: times are ISO strings,
+ * nothing is an Effect value.
  */
 import * as Schema from "effect/Schema";
 import { OpenRpc, Rpc, RpcGroup } from "effect/rpc";
@@ -41,6 +42,18 @@ export const LoadFailed = Schema.Struct({
   error: Schema.String,
   /** The version that keeps running, the last that loaded; null where none ever did. */
   running: Schema.NullOr(Schema.String),
+});
+
+/**
+ * A subscription's source could not resume from its cursor, so events after it were lost and it
+ * delivers from now: a thread source's cursor older than the thread events this server keeps.
+ */
+export const Missed = Schema.Struct({
+  star: Schema.String,
+  watcher: Schema.String,
+  /** The subscription, as its cursor is keyed: the source's type and the filter as written. */
+  subscription: Schema.String,
+  error: Schema.String,
 });
 
 /** Which watchers' failures, of the watcher's own Star: one by name, else all of them. */
@@ -150,6 +163,50 @@ export const Limits = Schema.Struct({
 
 const OnThread = { threadId: ThreadId };
 const ThreadErrors = Schema.Union([NotFound, Refused]);
+
+/** A thread event naming its thread. */
+const ThreadEvent = Schema.Struct(OnThread);
+
+/**
+ * A time rule, as a schedule's front matter writes it (`star-schedules`): an IANA `timezone` with
+ * `time` (`"09:00"`) every day, on `days` or once on a `date` (`"2026-12-24"`), or with `every`,
+ * counted from midnight in the zone. The runtime refuses at load a rule a schedule could not be.
+ */
+const Time = {
+  timezone: Schema.String,
+  time: Schema.optional(Schema.String),
+  days: Schema.optional(
+    Schema.Array(Schema.Literals(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])),
+  ),
+  date: Schema.optional(Schema.String),
+  every: Schema.optional(
+    Schema.Literals(["15m", "30m", "1h", "2h", "3h", "4h", "6h", "8h", "12h"]),
+  ),
+};
+
+/** A due time came: the event's `time` is the instant it was due, after downtime its latest missed one. */
+const Due = Schema.Struct({ due: Schema.String });
+
+/** How a run stopped. */
+const Outcome = Schema.Literals(["completed", "failed", "interrupted", "cancelled", "limited"]);
+
+/** What a thread waits on the user for. */
+const WaitingKind = Schema.Literals(["approval", "question", "secret"]);
+
+/** A run stopped; `messageId` the message it started from. Told again for each update of the run. */
+const RunEnded = Schema.Struct({
+  threadId: Schema.String,
+  runId: Schema.String,
+  messageId: Schema.String,
+  outcome: Outcome,
+});
+
+/** A request of the thread's waits on the user. Told again for each update while it is pending. */
+const Waiting = Schema.Struct({
+  threadId: Schema.String,
+  requestId: Schema.String,
+  kind: WaitingKind,
+});
 
 export const PultGroup = RpcGroup.make(
   Rpc.make("threads.launch", {
@@ -281,8 +338,24 @@ export const PultGroup = RpcGroup.make(
     OpenRpc.Description,
     "Deliver the event a handler failed on to the failed watcher again, after the handler running now; it arrives out of order. It returns once the event is queued, and a restart before it runs loses it.",
   ),
+  Rpc.make("time", { payload: Time, success: Due, stream: true }),
+  Rpc.make("threads.settled", { payload: {}, success: ThreadEvent, stream: true }),
+  Rpc.make("threads.unsettled", { payload: {}, success: ThreadEvent, stream: true }),
+  Rpc.make("threads.archived", { payload: {}, success: ThreadEvent, stream: true }),
+  Rpc.make("threads.deleted", { payload: {}, success: ThreadEvent, stream: true }),
+  Rpc.make("threads.runEnded", {
+    payload: { outcome: Schema.optional(Outcome) },
+    success: RunEnded,
+    stream: true,
+  }),
+  Rpc.make("threads.waiting", {
+    payload: { kind: Schema.optional(WaitingKind) },
+    success: Waiting,
+    stream: true,
+  }),
   Rpc.make("watchers.failed", { payload: Failures, success: HandlerFailed, stream: true }),
   Rpc.make("watchers.loadFailed", { payload: Failures, success: LoadFailed, stream: true }),
+  Rpc.make("watchers.missed", { payload: Failures, success: Missed, stream: true }),
 );
 
 export type PultRpcs = RpcGroup.Rpcs<typeof PultGroup>;

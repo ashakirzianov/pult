@@ -29,7 +29,13 @@ import {
   VcsProcess,
 } from "../host.ts";
 import * as MonoreCli from "./cli.ts";
-import { makeVcsDriver, MONORE_HEAD_REF, MONORE_MARKER, MONORE_TIP_REF } from "./driver.ts";
+import {
+  makeVcsDriver,
+  MONORE_HEAD_REF,
+  MONORE_MARKER,
+  MONORE_TIP_REF,
+  type MonoreVcsDriver,
+} from "./driver.ts";
 import {
   committed,
   landed,
@@ -576,6 +582,9 @@ describe.skipIf(skipped)(suite, () => {
         monore(a, "commit", "-m", "for b to get");
         monore(a, "land");
         // Two Get latests at once: the second waits for the first, then finds main where it is.
+        // Each tells the watchers' monore source, the one that moved nothing too.
+        let told = 0;
+        const removed = (driver as MonoreVcsDriver).onPull(() => told++);
         const twice = yield* Effect.all([driver.getLatest(b), driver.getLatest(b)], {
           concurrency: "unbounded",
         });
@@ -583,6 +592,8 @@ describe.skipIf(skipped)(suite, () => {
           "pulled",
           "skipped_up_to_date",
         ]);
+        removed();
+        assert.equal(told, 2);
 
         // A Get latest beside a Commit & Land: the land goes through, and the Get latest either
         // lands after it or waits on the edit or the stack, never on the lock.

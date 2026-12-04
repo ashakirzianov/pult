@@ -15,6 +15,7 @@ import {
   ProcessRunner,
   Scheduler,
   ServerConfig,
+  ServerEnvironment,
   ThreadLaunchGuard,
 } from "./host.ts";
 import * as InstallAtRest from "./installAtRest/installAtRest.ts";
@@ -43,6 +44,9 @@ import { MonoreGroup } from "./watchers/package/monore.ts";
 import { PultGroup } from "./watchers/package/pult.ts";
 import * as PultWatcherApi from "./watchers/pultApi.ts";
 import * as Watchers from "./watchers/runtime.ts";
+import * as MonoreSource from "./watchers/sources/monore.ts";
+import * as ThreadSources from "./watchers/sources/threads.ts";
+import * as TimeSource from "./watchers/sources/time.ts";
 
 /**
  * What this build does, one name per feature the page relies on; the page
@@ -91,13 +95,23 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   );
   yield* ChildFailures.make(stars, delivering.deliver);
   const readLimits = yield* UsageLimitsTool.makeRead();
-  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`): no event source sends to them yet.
+  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, this server's threads
+  // and monore's changes; the runtime adds its own failures.
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits);
   const monoreCalls = yield* MonoreWatcherApi.make();
-  const watchers = yield* Watchers.make(stars, [], (caller, recorder) => ({
-    pult: api("pult", PultGroup, pultCalls(caller), recorder),
-    monore: api("monore", MonoreGroup, monoreCalls(caller), recorder),
-  }));
+  const watchers = yield* Watchers.make(
+    stars,
+    [
+      yield* TimeSource.make(`pult@${environmentId}`),
+      ...ThreadSources.make(`pult@${environmentId}`, host.extension),
+      yield* MonoreSource.make(`monore@${environmentId}`, monore),
+    ],
+    (caller, recorder) => ({
+      pult: api("pult", PultGroup, pultCalls(caller), recorder),
+      monore: api("monore", MonoreGroup, monoreCalls(caller), recorder),
+    }),
+  );
   yield* (yield* Scheduler.Scheduler).register("pult-watchers", watchers.pass);
   // Only where the desktop app opts its server in; elsewhere it builds to nothing.
   yield* Layer.build(InstallAtRest.layer);

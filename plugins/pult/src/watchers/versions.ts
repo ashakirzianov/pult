@@ -42,7 +42,14 @@ export const find = Effect.fn("Watchers.find")(function* (root: string) {
     if (entry.type !== "Directory" || !entry.name.endsWith(WATCHER_SUFFIX)) continue;
     const name = entry.name.slice(0, -WATCHER_SUFFIX.length);
     const folder = path.join(root, entry.name);
-    if (!NAME.test(name) || !(yield* fs.exists(path.join(folder, "main.ts")))) continue;
+    if (!NAME.test(name)) {
+      yield* Effect.logWarning(
+        "A watcher's folder is skipped: its name is not letters, digits, `-` and `_`, starting with a letter or a digit.",
+        { folder },
+      );
+      continue;
+    }
+    if (!(yield* fs.exists(path.join(folder, "main.ts")))) continue;
     const headPath = path.join(folder, "bundle.md");
     const head = (yield* fs.exists(headPath)) ? yield* fs.readFileString(headPath) : undefined;
     const files: Array<WatcherFile> = [];

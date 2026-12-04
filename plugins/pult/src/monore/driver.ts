@@ -294,6 +294,10 @@ export interface MonoreVcsDriver extends VcsWorkflow.VcsWorkflow {
   readonly checkouts: (
     cwd: string,
   ) => Effect.Effect<ReadonlyArray<MonoreCli.MonoreCheckout>, GitCommandError>;
+  /** The CLI the driver runs, at the `monoreBinaryPath` setting. */
+  readonly cli: MonoreCli.MonoreCli;
+  /** Tells `listener` after each Get latest, whatever it did, until the returned call removes it. */
+  readonly onPull: (listener: () => void) => () => void;
 }
 
 /**
@@ -878,6 +882,16 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const pulls = new Set<() => void>();
+  const onPull: MonoreVcsDriver["onPull"] = (listener) => {
+    pulls.add(listener);
+    return () => pulls.delete(listener);
+  };
+  // The watchers' monore source checks main at once (design §3).
+  const pulled = Effect.sync(() => {
+    for (const tell of pulls) tell();
+  });
+
   const getLatest: MonoreVcsDriver["getLatest"] = Effect.fn("MonoreVcsDriver.getLatest")(
     function* (root) {
       return yield* writeLocks.withLock(
@@ -896,7 +910,7 @@ export const make = Effect.gen(function* () {
             refName: "main",
             upstreamRef: null,
           } satisfies VcsPullResult;
-        }),
+        }).pipe(Effect.ensuring(pulled)),
       );
     },
   );
@@ -1070,6 +1084,8 @@ export const make = Effect.gen(function* () {
     runStackedAction,
     resolveConflict,
     checkouts,
+    cli,
+    onPull,
     createCopy: copies.create,
     canCopy: copies.canCopy,
     removeCopy: copies.remove,

@@ -14,6 +14,7 @@ import {
   FileSystem,
   Option,
   Path,
+  Queue,
   type Rpc,
   type RpcGroup,
   RpcSchema,
@@ -28,7 +29,7 @@ import type { Star, Stars } from "../stars/stars.ts";
 import type { CallRecord, Recorder } from "./derive/api.ts";
 import { CallError, NotFound, Refused } from "./package/api.ts";
 import * as Package from "./package/index.ts";
-import { HandlerFailed, LoadFailed } from "./package/pult.ts";
+import { HandlerFailed, LoadFailed, Missed, PultGroup } from "./package/pult.ts";
 import {
   type Event,
   type Handler,
@@ -69,6 +70,32 @@ const RESUBSCRIBE = Duration.seconds(5);
 /** The failure events' types: a failure while handling one raises no further event. */
 export const HANDLER_FAILED = "pult.watchers.failed";
 export const LOAD_FAILED = "pult.watchers.loadFailed";
+export const MISSED = "pult.watchers.missed";
+/** A failures subscription's start where its Star has raised none: no failure's id, so all later ones are after it. */
+const NO_FAILURE = "none";
+const FAILURES: ReadonlySet<string> = new Set([HANDLER_FAILED, LOAD_FAILED, MISSED]);
+
+/**
+ * A source could not resume a subscription from its cursor, the events after it lost: the runtime
+ * raises `pult.watchers.missed` naming the subscription, drops its cursor and subscribes from now.
+ */
+export class CursorLost extends Schema.TaggedError<CursorLost>()("CursorLost", {
+  message: Schema.String,
+}) {}
+
+/**
+ * A position a source passed with nothing to deliver: the subscription's cursor moves to it, with no
+ * handler run and no record entry. A source tells its start where it was given no cursor, so "from
+ * now" holds once, at a subscription's first subscribe, and a later one resumes from there.
+ */
+export interface Passed {
+  readonly _tag: "Passed";
+  readonly id: string;
+}
+export const passed = (id: string): Passed => ({ _tag: "Passed", id });
+
+/** What a subscription's stream tells: an event to handle, or a position passed. */
+export type Told = Delivered | Passed;
 
 /**
  * An event source a watcher can name in `on`: one stream RPC of an extension's group, whose payload
@@ -77,7 +104,7 @@ export const LOAD_FAILED = "pult.watchers.loadFailed";
  */
 export interface Source {
   readonly type: string;
-  /** A watcher's filter as the source's payload decodes it. */
+  /** A watcher's filter as the source's payload decodes it, and its own check refuses. */
   readonly decodeFilter: Decoder;
   /** An event's encoded data as the source's element decodes it. */
   readonly decodeData: Decoder;
@@ -85,29 +112,46 @@ export interface Source {
     readonly star: Star;
     readonly filter: unknown;
     readonly cursor: string | undefined;
-  }) => Stream.Stream<Delivered>;
+  }) => Stream.Stream<Told, CursorLost>;
 }
 
-type Decoder = (input: unknown) => Exit.Exit<unknown, Schema.SchemaError>;
+type Decoder = (input: unknown) => Exit.Exit<unknown, unknown>;
 
 const decoder = (schema: Schema.Top): Decoder =>
   Schema.decodeUnknownExit(schema as Schema.Codec<unknown, unknown>);
 
-/** Makes the stream RPC `tag` of extension `name`'s group a source, its events streamed by `subscribe`. */
-export const source = <Rpcs extends Rpc.Any>(
+/** What a source's `subscribe` is given, its filter as the source's payload decoded it. */
+export interface Subscribed<Filter> {
+  readonly star: Star;
+  readonly filter: Filter;
+  readonly cursor: string | undefined;
+}
+
+/**
+ * Makes the stream RPC `tag` of extension `name`'s group a source, its events streamed by
+ * `subscribe`. `check` refuses, with its reason, a decoded filter the payload's Schema lets through.
+ */
+export const source = <Rpcs extends Rpc.Any, Filter = unknown>(
   name: string,
   group: RpcGroup.RpcGroup<Rpcs>,
   tag: Rpcs["_tag"],
-  subscribe: Source["subscribe"],
+  subscribe: (input: Subscribed<Filter>) => Stream.Stream<Told, CursorLost>,
+  check?: (filter: Filter) => string | undefined,
 ): Source => {
   const rpc = group.requests.get(tag) as Rpc.AnyWithProps | undefined;
   if (rpc === undefined || !RpcSchema.isStreamSchema(rpc.successSchema))
     throw new Error(`${name}.${tag} is no event source of its group.`);
+  const decode = decoder(rpc.payloadSchema);
   return {
     type: `${name}.${tag}`,
-    decodeFilter: decoder(rpc.payloadSchema),
+    decodeFilter: (input) => {
+      const decoded = decode(input);
+      if (Exit.isFailure(decoded)) return decoded;
+      const refused = check?.(decoded.value as Filter);
+      return refused === undefined ? decoded : Exit.fail(refused);
+    },
     decodeData: decoder(Schema.toCodecJson(rpc.successSchema.success)),
-    subscribe,
+    subscribe: subscribe as Source["subscribe"],
   };
 };
 
@@ -212,6 +256,7 @@ const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)
 
 const encodeHandlerFailed = Schema.encodeSync(Schema.toCodecJson(HandlerFailed));
 const encodeLoadFailed = Schema.encodeSync(Schema.toCodecJson(LoadFailed));
+const encodeMissed = Schema.encodeSync(Schema.toCodecJson(Missed));
 const isCallError = Schema.is(CallError);
 const decodeHandlerFailed = Schema.decodeUnknownExit(Schema.toCodecJson(HandlerFailed));
 
@@ -294,7 +339,6 @@ export const make = Effect.fn("Watchers.make")(function* (
   const versionsDir = path.join(directory, "versions");
   const offFile = path.join(pluginDir, "watchers-off");
   const origin = `pult@${yield* environment.getEnvironmentId}`;
-  const byType = new Map(sources.map((each) => [each.type, each]));
 
   // Before any watcher is imported: `@pult/watcher` above the versions hands a watcher this module.
   (globalThis as Record<symbol, unknown>)[Symbol.for(PACKAGE_GLOBAL)] = Package;
@@ -345,11 +389,13 @@ export const make = Effect.fn("Watchers.make")(function* (
     );
 
   const failuresFile = (star: Star) => path.join(directory, star.id, "failures.jsonl");
+  /** The failures sources' subscriptions, each told of a failure once it is in its Star's file. */
+  const raised = new Set<(starId: string, event: Delivered) => void>();
 
   /** Raises a failure event: appended to the Star's failures, where the failures source finds it. */
   const raise = Effect.fn("Watchers.raise")(function* (
     star: Star,
-    type: typeof HANDLER_FAILED | typeof LOAD_FAILED,
+    type: typeof HANDLER_FAILED | typeof LOAD_FAILED | typeof MISSED,
     subject: string,
     data: unknown,
   ) {
@@ -363,6 +409,7 @@ export const make = Effect.fn("Watchers.make")(function* (
       data,
     };
     yield* appendFailure(failuresFile(star), event);
+    for (const tell of raised) tell(star.id, event);
     yield* Effect.logWarning("A watcher failed.", {
       starId: star.id,
       watcher: subject,
@@ -370,6 +417,59 @@ export const make = Effect.fn("Watchers.make")(function* (
       data,
     });
   });
+
+  /**
+   * A failure type's source: the Star's failures after the cursor, from its file, then each as it is
+   * raised; a cursor the file no longer holds, trimmed away, gives all the file keeps. With no cursor
+   * its start is the file's last failure, or one no failure has where it holds none.
+   */
+  const failures = (tag: "watchers.failed" | "watchers.loadFailed" | "watchers.missed") =>
+    source(
+      "pult",
+      PultGroup,
+      tag,
+      ({ star, filter, cursor }: Subscribed<{ readonly watcher?: string }>) =>
+        Stream.callback<Told>((queue) =>
+          Effect.gen(function* () {
+            const type = `pult.${tag}`;
+            const wanted = (event: Delivered) =>
+              event.type === type &&
+              (filter.watcher === undefined || event.subject === filter.watcher);
+            // Told before the file is read, so none raised meanwhile is lost; offered after it.
+            let early: Array<Delivered> | undefined = [];
+            const tell = (starId: string, event: Delivered) => {
+              if (starId !== star.id || !wanted(event)) return;
+              if (early === undefined) Queue.offerUnsafe(queue, event);
+              else early.push(event);
+            };
+            yield* Effect.acquireRelease(
+              Effect.sync(() => raised.add(tell)),
+              () => Effect.sync(() => raised.delete(tell)),
+            );
+            const all = yield* readFailures(failuresFile(star));
+            if (cursor === undefined)
+              Queue.offerUnsafe(queue, passed(all.at(-1)?.id ?? NO_FAILURE));
+            const past =
+              cursor === undefined
+                ? []
+                : all.slice(all.findIndex((event) => event.id === cursor) + 1).filter(wanted);
+            // One raised meanwhile is in the file, so it is past with a cursor and before the start without.
+            const read = new Set(all.map((event) => event.id));
+            for (const event of [...past, ...early.filter((event) => !read.has(event.id))])
+              Queue.offerUnsafe(queue, event);
+            early = undefined;
+          }).pipe(Effect.orDie, Effect.provide(services)),
+        ),
+    );
+
+  const byType = new Map(
+    [
+      ...sources,
+      failures("watchers.failed"),
+      failures("watchers.loadFailed"),
+      failures("watchers.missed"),
+    ].map((each) => [each.type, each]),
+  );
 
   /** Checks a version's module and makes its subscriptions; a string says why it is no watcher. */
   const admit = (version: string, exported: unknown): Loaded | string => {
@@ -473,6 +573,16 @@ export const make = Effect.fn("Watchers.make")(function* (
     return running === null ? undefined : (good as Loaded);
   });
 
+  /** The subscription's cursor at `id`, under its slot's lock as its handlers' are. */
+  const moveCursor = Effect.fn("Watchers.moveCursor")(function* (
+    slot: Slot,
+    subscription: Subscription,
+    id: string,
+  ) {
+    const cursors = yield* Effect.orElseSucceed(slot.files.readCursors, () => ({}));
+    yield* slot.files.writeCursors({ ...cursors, [subscription.key]: id });
+  });
+
   /** One event through its handler, under the watcher's lock: the record, the failure event, then the cursor, which a redelivery leaves. */
   const handle = Effect.fn("Watchers.handle")(function* (
     slot: Slot,
@@ -545,11 +655,7 @@ export const make = Effect.fn("Watchers.make")(function* (
         type: delivered.type,
         error,
       });
-    if (
-      (outcome === "threw" || outcome === "timedOut") &&
-      delivered.type !== HANDLER_FAILED &&
-      delivered.type !== LOAD_FAILED
-    )
+    if ((outcome === "threw" || outcome === "timedOut") && !FAILURES.has(delivered.type))
       yield* raise(
         slot.star,
         HANDLER_FAILED,
@@ -565,8 +671,7 @@ export const make = Effect.fn("Watchers.make")(function* (
         }),
       ).pipe(logged("Could not raise a watcher's failure."));
     if (redelivered) return;
-    const cursors = yield* Effect.orElseSucceed(slot.files.readCursors, () => ({}));
-    yield* slot.files.writeCursors({ ...cursors, [subscription.key]: delivered.id });
+    yield* moveCursor(slot, subscription, delivered.id);
   });
 
   /** `Caller.redeliver` for the watchers of `star`: the failed event to its watcher's subscription that took it, by the record. */
@@ -655,21 +760,57 @@ export const make = Effect.fn("Watchers.make")(function* (
         Effect.provide(services),
       );
 
+  /** A cursor its source could not resume from: raised as missed, dropped under the lock, so the next subscription starts from now. */
+  const missed = (slot: Slot, subscription: Subscription, lost: CursorLost) =>
+    slot.lock.withPermits(1)(
+      Effect.gen(function* () {
+        yield* raise(
+          slot.star,
+          MISSED,
+          slot.name,
+          encodeMissed({
+            star: slot.star.id,
+            watcher: slot.name,
+            subscription: subscription.key,
+            error: lost.message,
+          }),
+        );
+        const cursors = yield* slot.files.readCursors;
+        yield* slot.files.writeCursors(
+          Object.fromEntries(Object.entries(cursors).filter(([key]) => key !== subscription.key)),
+        );
+      }),
+    );
+
   /** A subscription's life: from its cursor, each event handled in turn, subscribing again after its source ends. */
   const subscribe = (slot: Slot, loaded: Loaded, subscription: Subscription) =>
     Effect.gen(function* () {
       const cursors = yield* slot.files.readCursors;
-      yield* subscription.source
+      const lost = yield* subscription.source
         .subscribe({
           star: slot.star,
           filter: subscription.filter,
           cursor: cursors[subscription.key],
         })
         .pipe(
-          Stream.runForEach((delivered) =>
-            slot.lock.withPermits(1)(handle(slot, loaded, subscription, delivered)),
+          // One at a time, in the source's order: a position is written only once every event
+          // before it was handled, so a stop mid-handler leaves the cursor before that event.
+          Stream.runForEach((told) =>
+            slot.lock.withPermits(1)(
+              "_tag" in told
+                ? moveCursor(slot, subscription, told.id)
+                : handle(slot, loaded, subscription, told),
+            ),
           ),
+          Effect.as(undefined),
+          Effect.catchTag("CursorLost", Effect.succeed),
         );
+      // A source loses only a cursor the subscription has; one lost from now would raise missed without end.
+      if (lost !== undefined && (yield* slot.files.readCursors)[subscription.key] === undefined)
+        return yield* Effect.die(new Error(`${subscription.key} lost a cursor it does not have.`));
+      // Subscribed again at once: from now is the moment the cursor is dropped.
+      if (lost !== undefined) yield* missed(slot, subscription, lost);
+      else yield* Effect.sleep(RESUBSCRIBE);
     }).pipe(
       Effect.catchCause((cause) =>
         Cause.hasInterruptsOnly(cause)
@@ -679,9 +820,8 @@ export const make = Effect.fn("Watchers.make")(function* (
               watcher: slot.name,
               subscription: subscription.key,
               cause,
-            }),
+            }).pipe(Effect.andThen(Effect.sleep(RESUBSCRIBE))),
       ),
-      Effect.andThen(Effect.sleep(RESUBSCRIBE)),
       Effect.forever,
     );
 

@@ -25,6 +25,8 @@ export * as Layer from "effect/Layer";
 export * as Option from "effect/Option";
 // The Pult plugin's Stars: their folders, records and transcripts.
 export * as Path from "effect/Path";
+// The Pult plugin's watcher sources: a subscription's events, offered as they come.
+export * as Queue from "effect/Queue";
 // The Pult plugin's monore kind: a copy's folder name, and the nonce of a base it hands out.
 export * as Random from "effect/Random";
 // The Pult plugin's install-at-rest: the last reason it logged, so a quiet night logs it once.

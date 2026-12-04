@@ -17,4 +17,5 @@ export {
   watcher,
 } from "./watcher.ts";
 export { type Api, NotFound, Refused } from "./api.ts";
+export { monore } from "./monore.ts";
 export { pult } from "./pult.ts";
