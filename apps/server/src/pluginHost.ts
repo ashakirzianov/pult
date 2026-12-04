@@ -36,6 +36,10 @@ export * as Semaphore from "effect/Semaphore";
 export * as SecureRandom from "effect/crypto/SecureRandom";
 export * as Stream from "effect/Stream";
 export { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+// The Pult plugin's watchers: a watcher's API object, its fake, its call record and the guide's
+// reference, derived from an RPC group (`plugins/pult/src/watchers/derive/`).
+export { OpenRpc, Rpc, RpcGroup, RpcSchema } from "effect/rpc";
+export * as SchemaAST from "effect/SchemaAST";
 // A plugin declares its tools as the built-in toolkits declare theirs, with Tool and Toolkit,
 // McpToolAccess and toolkitRegistration below, so upstream's access checks run for them too.
 // McpServer stays for the loader's context.
