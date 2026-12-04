@@ -12,6 +12,7 @@ Pult is an unofficial fork of T3 Code. This page says what Pult sends from your 
 - **GitHub, public data:** T3 Code's list of models, and a price table for usage costs, at most once a day.
 - **Anthropic, OpenAI and npm:** to see whether your coding agents have newer versions. The setting for provider update checks turns this off.
 - **Google's favicon service:** to draw the icon beside a link in a chat, which tells Google the link's domain.
+- **Websites your agents open:** to draw a site's icon beside that step in a chat, Pult loads it from the site itself.
 - **Open VSX:** when you browse extensions or themes, and to check the extensions you installed from it for updates, at launch and every 12 hours.
 - **Google's storage:** to download the browser for previews, the first time one is needed.
 - **The ACP registry:** when you search it to add an agent, and to refresh an agent you added from it, with its icon.
