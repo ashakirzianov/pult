@@ -1,0 +1,186 @@
+/**
+ * The `pult` group's calls (design §4), answered against the server through the extension contract,
+ * as the watcher's Star: a key is the watcher's own, mapped onto the contract's, a launched thread
+ * carries the Star's tag, and a message the watcher's name in its header.
+ */
+import { ModelSelection } from "@t3tools/contracts";
+
+import type { ExtensionHost, HostCallError } from "../extension.ts";
+import { Effect, FileSystem, Path, type Rpc, Schema, Semaphore } from "../host.ts";
+import type { ReadLimits } from "../limits/usageLimitsTool.ts";
+import { childTag } from "../stars/channels.ts";
+import { caption, headerTitle } from "../stars/deliver.ts";
+import { starName } from "../stars/record.ts";
+import type { Handlers } from "./derive/api.ts";
+import { NotFound, Refused } from "./package/api.ts";
+import type { PultRpcs } from "./package/pult.ts";
+import type { Caller } from "./runtime.ts";
+
+type Input<Tag extends PultRpcs["_tag"]> = Rpc.Payload<Rpc.ExtractTag<PultRpcs, Tag>>;
+
+/** `threads.read`'s count where a watcher names none. */
+const READ_LIMIT = 20;
+
+const isRefused = Schema.is(Refused);
+const decodeModel = Schema.decodeUnknownEffect(ModelSelection);
+const KeysJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+const parseKeys = Schema.decodeEffect(KeysJson);
+const printKeys = Schema.encodeEffect(KeysJson);
+
+/** Any failure but a refusal of the call's own, refused with its message. */
+const refused =
+  (call: string) =>
+  (error: Refused | { readonly message: string }): Refused =>
+    isRefused(error) ? error : new Refused({ call: `pult.${call}`, message: error.message });
+
+/** The pult group's handlers for one handler's run, by the watcher that makes the calls. */
+export const make = Effect.fn("Watchers.pultApi")(function* (
+  host: ExtensionHost,
+  readLimits: ReadLimits,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  /** Held by a project's creation, so two at once never lose each other's key. */
+  const creating = yield* Semaphore.make(1);
+
+  /** A call on a thread: `NotFound` for an id of none. */
+  const onThread = Effect.fn("Watchers.pultApi.onThread")(function* <A>(
+    call: string,
+    threadId: string,
+    act: Effect.Effect<A, HostCallError>,
+  ) {
+    const thread = yield* host.threads.get(threadId).pipe(Effect.mapError(refused(call)));
+    if (thread === null)
+      return yield* new NotFound({
+        call: `pult.${call}`,
+        message: `There is no thread ${threadId}.`,
+      });
+    return yield* act.pipe(Effect.mapError(refused(call)));
+  });
+
+  return (caller: Caller): Handlers<PultRpcs> => {
+    /** The contract's key: the watcher's own, so two watchers' keys never meet. */
+    const scoped = (key: string) => `watcher:${caller.star.id}/${caller.watcher}:${key}`;
+    const name = starName(caller.star);
+    const header = {
+      line: headerTitle(`From the Star ${name}'s watcher ${caller.watcher}`),
+      caption: caption("From", name, null, `watcher ${caller.watcher}`),
+    };
+
+    // A project's key is kept beside the watcher's files, written before the project is made, so a
+    // run stopped between the two finds, on its retry, the project its key names by its folder.
+    const keysFile = path.join(caller.directory, "project-keys.json");
+    const readKeys = Effect.fn("Watchers.pultApi.readKeys")(function* () {
+      if (!(yield* fs.exists(keysFile))) return {};
+      return yield* parseKeys(yield* fs.readFileString(keysFile));
+    });
+    const writeKeys = Effect.fn("Watchers.pultApi.writeKeys")(function* (
+      keys: Record<string, string>,
+    ) {
+      yield* fs.makeDirectory(caller.directory, { recursive: true });
+      yield* fs.writeFileString(`${keysFile}.tmp`, yield* printKeys(keys));
+      yield* fs.rename(`${keysFile}.tmp`, keysFile);
+    });
+
+    return {
+      "threads.launch": Effect.fn("pult.threads.launch")(
+        function* (input: Input<"threads.launch">) {
+          const reserved = (input.tags ?? []).find((tag) => tag.startsWith("pult:"));
+          if (reserved !== undefined)
+            return yield* new Refused({
+              call: "pult.threads.launch",
+              message: `The tag ${reserved} is Pult's own.`,
+            });
+          const modelSelection = yield* decodeModel(input.modelSelection);
+          return yield* host.threads.launch({
+            key: scoped(input.key),
+            path: input.path,
+            title: input.title,
+            ...(input.message === undefined ? {} : { message: input.message }),
+            modelSelection,
+            runtimeMode: input.runtimeMode,
+            interactionMode: input.interactionMode ?? "default",
+            tags: [...new Set([childTag(caller.star.id), ...(input.tags ?? [])])],
+            header,
+          });
+        },
+        Effect.mapError(refused("threads.launch")),
+      ),
+      "threads.send": (input) =>
+        onThread(
+          "threads.send",
+          input.threadId,
+          host.threads.send({
+            threadId: input.threadId,
+            key: scoped(input.key),
+            text: input.message,
+            header,
+          }),
+        ),
+      "threads.get": (input) =>
+        host.threads.get(input.threadId).pipe(Effect.mapError(refused("threads.get"))),
+      "threads.list": (input) =>
+        host.threads
+          .list({
+            ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+            ...(input.tag === undefined ? {} : { tag: input.tag }),
+          })
+          .pipe(Effect.mapError(refused("threads.list"))),
+      "threads.read": (input) =>
+        onThread(
+          "threads.read",
+          input.threadId,
+          host.threads.read({ threadId: input.threadId, limit: input.limit ?? READ_LIMIT }),
+        ),
+      "threads.update": (input) =>
+        onThread(
+          "threads.update",
+          input.threadId,
+          host.threads.update(
+            input.action === "rename"
+              ? { threadId: input.threadId, title: input.title }
+              : { threadId: input.threadId, tag: input.tag, tagged: input.tagged },
+          ),
+        ),
+      "threads.settle": (input) =>
+        onThread("threads.settle", input.threadId, host.threads.settle(input.threadId)),
+      "threads.archive": (input) =>
+        onThread("threads.archive", input.threadId, host.threads.archive(input.threadId)),
+      "threads.interrupt": (input) =>
+        onThread("threads.interrupt", input.threadId, host.threads.interrupt(input.threadId)),
+      "projects.list": () => host.projects.list().pipe(Effect.mapError(refused("projects.list"))),
+      "projects.create": Effect.fn("pult.projects.create")(
+        function* (input: Input<"projects.create">) {
+          const call = "pult.projects.create";
+          if (!path.isAbsolute(input.workspaceRoot))
+            return yield* new Refused({
+              call,
+              message: `The folder ${input.workspaceRoot} is not absolute.`,
+            });
+          const root = path.resolve(input.workspaceRoot);
+          const keys = yield* readKeys();
+          const named = keys[input.key];
+          if (named !== undefined && named !== root)
+            return yield* new Refused({
+              call,
+              message: `The key ${input.key} created the project of ${named}, a folder of its own.`,
+            });
+          const there = (yield* host.projects.list()).find(
+            (project) => path.resolve(project.workspaceRoot) === root,
+          );
+          if (there !== undefined) {
+            if (named === root) return there;
+            return yield* new Refused({ call, message: `A project of ${root} is there already.` });
+          }
+          if (named === undefined) yield* writeKeys({ ...keys, [input.key]: root });
+          return yield* host.projects.create({ title: input.title, workspaceRoot: root });
+        },
+        Effect.mapError(refused("projects.create")),
+        creating.withPermits(1),
+      ),
+      "models.list": () => host.models.list().pipe(Effect.mapError(refused("models.list"))),
+      "limits.get": () => readLimits().pipe(Effect.mapError(refused("limits.get"))),
+      "events.redeliver": (input) => caller.redeliver(input.failure),
+    };
+  };
+});

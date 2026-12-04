@@ -26,6 +26,7 @@ import {
 } from "../host.ts";
 import type { Star, Stars } from "../stars/stars.ts";
 import type { CallRecord, Recorder } from "./derive/api.ts";
+import { CallError, NotFound, Refused } from "./package/api.ts";
 import * as Package from "./package/index.ts";
 import { HandlerFailed, LoadFailed } from "./package/pult.ts";
 import {
@@ -40,6 +41,7 @@ import {
   appendFailure,
   type Delivered,
   type Outcome,
+  readFailures,
   type RecordEntry,
   type WatcherFiles,
   watcherFiles,
@@ -108,6 +110,23 @@ export const source = <Rpcs extends Rpc.Any>(
     subscribe,
   };
 };
+
+/** The watcher a handler's calls are made by. */
+export interface Caller {
+  readonly star: Star;
+  readonly watcher: string;
+  /** `watchers/<star id>/<name>` in the plugin's state, where the runtime keeps the watcher's files. */
+  readonly directory: string;
+  /**
+   * The event a failure event of the Star names, `failure` its id, handled again by the watcher that
+   * failed it, out of order and leaving its cursor as it is; the call returns once it is queued, and
+   * a restart before it runs loses it.
+   */
+  readonly redeliver: (failure: string) => Effect.Effect<void, NotFound | Refused>;
+}
+
+/** The extensions' API objects of a handler's run, each call recorded by `recorder`. */
+export type Apis = (caller: Caller, recorder: Recorder) => Omit<Package.Context, "state">;
 
 /** One subscription of a loaded version: its cursor's key, its source, its decoded filter, its handler. */
 interface Subscription {
@@ -193,6 +212,8 @@ const isoOf = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)
 
 const encodeHandlerFailed = Schema.encodeSync(Schema.toCodecJson(HandlerFailed));
 const encodeLoadFailed = Schema.encodeSync(Schema.toCodecJson(LoadFailed));
+const isCallError = Schema.is(CallError);
+const decodeHandlerFailed = Schema.decodeUnknownExit(Schema.toCodecJson(HandlerFailed));
 
 type Services = FileSystem.FileSystem | Path.Path;
 
@@ -256,6 +277,7 @@ const stateOf = (
 export const make = Effect.fn("Watchers.make")(function* (
   stars: Pick<Stars, "list">,
   sources: ReadonlyArray<Source>,
+  apis: Apis,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -420,10 +442,10 @@ export const make = Effect.fn("Watchers.make")(function* (
     const loaded = refused.has(key)
       ? "It was refused before."
       : state.good === version
-          ? yield* load(version, false)
-          : yield* Effect.flatMap(copyVersion(versionsDir, version, found.files), () =>
-              load(version, true),
-            );
+        ? yield* load(version, false)
+        : yield* Effect.flatMap(copyVersion(versionsDir, version, found.files), () =>
+            load(version, true),
+          );
     if (typeof loaded !== "string") {
       if (state.good !== version) yield* slot.files.writeLoad({ ...state, good: version });
       return loaded;
@@ -451,12 +473,13 @@ export const make = Effect.fn("Watchers.make")(function* (
     return running === null ? undefined : (good as Loaded);
   });
 
-  /** One event through its handler, under the watcher's lock: the record, the failure event, then the cursor. */
+  /** One event through its handler, under the watcher's lock: the record, the failure event, then the cursor, which a redelivery leaves. */
   const handle = Effect.fn("Watchers.handle")(function* (
     slot: Slot,
     loaded: Loaded,
     subscription: Subscription,
     delivered: Delivered,
+    redelivered = false,
   ) {
     const started = yield* now;
     const session = new Session();
@@ -468,7 +491,16 @@ export const make = Effect.fn("Watchers.make")(function* (
       error = `Its data does not match ${delivered.type}: ${messageOf(Cause.squash(decoded.cause))}`;
     } else {
       const event: Event<unknown> = { ...delivered, data: decoded.value };
-      const context: Package.Context = { state: stateOf(slot.files, session, run) };
+      const caller: Caller = {
+        star: slot.star,
+        watcher: slot.name,
+        directory: slot.files.dir,
+        redeliver: redeliver(slot.star),
+      };
+      const context: Package.Context = {
+        ...apis(caller, session),
+        state: stateOf(slot.files, session, run),
+      };
       const ran = yield* Effect.tryPromise({
         try: async () => subscription.handler(event, context),
         catch: messageOf,
@@ -532,9 +564,96 @@ export const make = Effect.fn("Watchers.make")(function* (
           attempt,
         }),
       ).pipe(logged("Could not raise a watcher's failure."));
+    if (redelivered) return;
     const cursors = yield* Effect.orElseSucceed(slot.files.readCursors, () => ({}));
     yield* slot.files.writeCursors({ ...cursors, [subscription.key]: delivered.id });
   });
+
+  /** `Caller.redeliver` for the watchers of `star`: the failed event to its watcher's subscription that took it, by the record. */
+  const redeliver =
+    (star: Star) =>
+    (failure: string): Effect.Effect<void, NotFound | Refused> =>
+      Effect.gen(function* () {
+        const call = "pult.events.redeliver";
+        const raised = (yield* readFailures(failuresFile(star))).findLast(
+          (event) => event.id === failure && event.type === HANDLER_FAILED,
+        );
+        if (raised === undefined)
+          return yield* new NotFound({
+            call,
+            message: `The Star has no handler's failure event "${failure}" among its last 1,000.`,
+          });
+        const decoded = decodeHandlerFailed(raised.data);
+        if (decoded._tag === "Failure")
+          return yield* new Refused({
+            call,
+            message: `The failure event "${failure}" does not match ${HANDLER_FAILED}.`,
+          });
+        const { watcher, event, version, kind, error } = decoded.value;
+        const slot = slots.get(`${star.id}/${watcher}`);
+        if (slot?.running === undefined)
+          return yield* new Refused({ call, message: `The watcher ${watcher} is not running.` });
+        // The failure names its event, not the subscription that took it: the record's failed run
+        // of that event by its version, kind and error does, unless two of its subscriptions failed so.
+        const takers = new Set(
+          (yield* slot.files.readRecord)
+            .filter(
+              (entry) =>
+                entry.event.source === event.source &&
+                entry.event.id === event.id &&
+                entry.version === version &&
+                entry.outcome === kind &&
+                (entry.error ?? "") === error,
+            )
+            .map((entry) => entry.subscription),
+        );
+        const [key] = takers;
+        if (key === undefined || takers.size > 1)
+          return yield* new Refused({
+            call,
+            message:
+              key === undefined
+                ? `The watcher ${watcher}'s record no longer holds the failed run.`
+                : `More than one of the watcher ${watcher}'s subscriptions failed so on the event; which to run again is not known.`,
+          });
+        if (!slot.running.loaded.subscriptions.some((each) => each.key === key))
+          return yield* new Refused({
+            call,
+            message: `The watcher ${watcher}'s running version has no subscription ${key}.`,
+          });
+        // The version is read under the lock: one switched to meanwhile runs it, and a watcher
+        // stopped meanwhile drops it.
+        yield* slot.lock
+          .withPermits(1)(
+            Effect.gen(function* () {
+              const running = slot.running;
+              const subscription = running?.loaded.subscriptions.find((each) => each.key === key);
+              if (running === undefined || subscription === undefined)
+                return yield* Effect.logWarning(
+                  "A redelivered event's watcher stopped before it ran; it is dropped.",
+                  { starId: star.id, watcher, failure },
+                );
+              yield* handle(slot, running.loaded, subscription, event, true);
+            }),
+          )
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not redeliver a watcher's event.", {
+                starId: star.id,
+                watcher,
+                cause,
+              }),
+            ),
+            Effect.forkIn(scope),
+          );
+      }).pipe(
+        Effect.mapError((error) =>
+          isCallError(error)
+            ? error
+            : new Refused({ call: "pult.events.redeliver", message: messageOf(error) }),
+        ),
+        Effect.provide(services),
+      );
 
   /** A subscription's life: from its cursor, each event handled in turn, subscribing again after its source ends. */
   const subscribe = (slot: Slot, loaded: Loaded, subscription: Subscription) =>

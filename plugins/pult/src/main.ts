@@ -37,6 +37,11 @@ import * as SettledThreads from "./threads/settled.ts";
 import * as MonoreDriver from "./monore/driver.ts";
 import * as MonoreKept from "./monore/kept.ts";
 import * as MonoreKind from "./monore/kind.ts";
+import * as MonoreWatcherApi from "./monore/watcherApi.ts";
+import { api } from "./watchers/derive/api.ts";
+import { MonoreGroup } from "./watchers/package/monore.ts";
+import { PultGroup } from "./watchers/package/pult.ts";
+import * as PultWatcherApi from "./watchers/pultApi.ts";
 import * as Watchers from "./watchers/runtime.ts";
 
 /**
@@ -85,8 +90,14 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
     runCommand(root, command).pipe(Effect.provideService(ProcessRunner.ProcessRunner, runner)),
   );
   yield* ChildFailures.make(stars, delivering.deliver);
-  // Bundle Stars' watchers (unit 4 of `watchers-as-typescript-scripts.task`): no event source sends to them yet.
-  const watchers = yield* Watchers.make(stars, []);
+  const readLimits = yield* UsageLimitsTool.makeRead();
+  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`): no event source sends to them yet.
+  const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits);
+  const monoreCalls = yield* MonoreWatcherApi.make();
+  const watchers = yield* Watchers.make(stars, [], (caller, recorder) => ({
+    pult: api("pult", PultGroup, pultCalls(caller), recorder),
+    monore: api("monore", MonoreGroup, monoreCalls(caller), recorder),
+  }));
   yield* (yield* Scheduler.Scheduler).register("pult-watchers", watchers.pass);
   // Only where the desktop app opts its server in; elsewhere it builds to nothing.
   yield* Layer.build(InstallAtRest.layer);
@@ -96,7 +107,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
     yield* MessageTool.make(stars, delivering.deliver),
     yield* ListTool.make(stars),
     yield* SleepTool.make(stars),
-    yield* UsageLimitsTool.make(),
+    UsageLimitsTool.make(readLimits),
     yield* DraftTools.make(drafts),
   );
   yield* host.serve((request, path) => {

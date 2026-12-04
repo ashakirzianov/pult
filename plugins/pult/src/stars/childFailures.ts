@@ -42,8 +42,9 @@ export const make = Effect.fn("ChildFailures.make")(function* (
     failedAt: DateTime.Utc,
   ) {
     const star = yield* stars.get(starId);
-    // A tag naming no Star of this server's is someone else's.
-    if (star === undefined) return;
+    // A tag naming no Star of this server's is someone else's. A bundle Star has no channels to tell:
+    // its watchers hear of a run's end themselves.
+    if (star === undefined || star.form === "bundle") return;
     const project = yield* projects.getShell(thread.projectId);
     // The thread sender's form (`star-delivery`), as `pult_star_message` writes it.
     const about =

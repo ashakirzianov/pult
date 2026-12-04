@@ -10,6 +10,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { Digest, Effect, FileSystem, Layer, Path, Rpc, RpcGroup, Schema, Stream } from "../host.ts";
 import type { Star } from "../stars/stars.ts";
 import { fakeServer } from "../stars/testing.ts";
+import { fake } from "./derive/api.ts";
+import { MonoreGroup } from "./package/monore.ts";
+import { PultGroup } from "./package/pult.ts";
 import * as Watchers from "./runtime.ts";
 import type { Delivered, RecordEntry } from "./store.ts";
 import * as Toolchain from "./toolchain.ts";
@@ -49,13 +52,14 @@ export default watcher([
 ]);
 `;
 
-/** Throws for a negative \`n\`, never returns for zero. */
+/** Throws for a negative \`n\`, never returns for zero, lists the models for two. */
 const FAILING = `import { on, watcher } from "@pult/watcher";
 import { ticks } from "./ticks.ts";
 
 export default watcher({ deadline: "1 second" }, [
-  on(ticks({}), async (event, { state }) => {
+  on(ticks({}), async (event, { pult, state }) => {
     if (event.data.n < 0) throw new Error("a negative tick");
+    if (event.data.n === 2) await pult.models.list();
     if (event.data.n === 0) {
       await state.set("hanging", true);
       await new Promise(() => {});
@@ -79,7 +83,7 @@ const star = (root: string, form: Star["form"], id: string): Star => ({
 /**
  * A bundle and a folder Star over a fake server and the runtime over the test source. `start` runs a
  * runtime in a scope of its own, `stop` closes it as a restart would; `after(milestone, n)` waits for
- * the `n`th `wrote <file>` (an aside counted as its target), `removed <file>`, `subscribed` or `ended`.
+ * the `n`th `wrote <file>` (an aside counted as its target once moved in), `removed <file>`, `subscribed` or `ended`.
  */
 const harness = Effect.gen(function* () {
   yield* TestClock.setTime(Date.parse("2026-12-04T08:00:00Z"));
@@ -99,9 +103,14 @@ const harness = Effect.gen(function* () {
     });
   const watchedFs: FileSystem.FileSystem = {
     ...fs,
+    // A file written aside is written once it is moved in, where a reader sees it.
     writeFileString: (file, data, options) =>
       Effect.tap(fs.writeFileString(file, data, options), () =>
-        Queue.offer(milestones, `wrote ${file.replace(/\.[0-9a-z]+\.tmp$/, "")}`),
+        file.endsWith(".tmp") ? Effect.void : Queue.offer(milestones, `wrote ${file}`),
+      ),
+    rename: (from, to) =>
+      Effect.tap(fs.rename(from, to), () =>
+        from.endsWith(".tmp") ? Queue.offer(milestones, `wrote ${to}`) : Effect.void,
       ),
     remove: (file, options) =>
       Effect.tap(fs.remove(file, options), () => Queue.offer(milestones, `removed ${file}`)),
@@ -122,11 +131,20 @@ const harness = Effect.gen(function* () {
     ),
   );
   const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | Digest.Digest>();
+  /** Each handler's run's caller, in the order they ran. */
+  const callers: Array<Watchers.Caller> = [];
+  const apis: Watchers.Apis = (caller, recorder) => {
+    callers.push(caller);
+    return {
+      pult: fake("pult", PultGroup, { "models.list": () => [] }, recorder),
+      monore: fake("monore", MonoreGroup, {}, recorder),
+    };
+  };
   let scope: Scope.Closeable | undefined;
   let runtime: Watchers.Runtime | undefined;
   const start = Effect.gen(function* () {
     scope = yield* Scope.make();
-    runtime = yield* Watchers.make({ list: Effect.succeed([bundle, folder]) }, [ticks]).pipe(
+    runtime = yield* Watchers.make({ list: Effect.succeed([bundle, folder]) }, [ticks], apis).pipe(
       Effect.provide(server.layer),
       Scope.provide(scope),
       Effect.provideService(FileSystem.FileSystem, watchedFs),
@@ -193,6 +211,7 @@ const harness = Effect.gen(function* () {
     bundle,
     folder,
     subscriptions,
+    callers,
     latest,
     directory,
     start,
@@ -258,7 +277,7 @@ describe("the watcher runtime", () => {
   );
 
   it.effect(
-    "raises a failure event for a throw and a timeout, counting attempts, and refuses data its source does not send",
+    "raises a failure event for a throw and a timeout, counting attempts, redelivers one, and refuses data its source does not send",
     () =>
       Effect.gen(function* () {
         const h = yield* harness;
@@ -299,15 +318,40 @@ describe("the watcher runtime", () => {
         assert.strictEqual(timedOut.kind, "timedOut");
         assert.strictEqual(timedOut.error, "It ran past its deadline, 1s.");
 
+        // Redelivered, the failed event runs again out of order, its attempt counted, and leaves the
+        // cursor: the next cursor written is the next event's.
+        const caller = h.callers.findLast((each) => each.watcher === "failing")!;
+        yield* caller.redeliver(threw[0]!.id);
+        yield* h.after(h.wrote("failures.jsonl"), 4);
+        const again = (yield* h.failures)[3]!.data as Record<string, unknown>;
+        assert.deepStrictEqual([again.kind, again.attempt], ["threw", 3]);
+        const missing = yield* Effect.flip(caller.redeliver("no-such-failure"));
+        assert.strictEqual(missing._tag, "NotFound");
+
         yield* Queue.offer(queue, h.tick("one", "word"));
         yield* h.after(h.wrote("failing/cursors.json"), 4);
-        const refused = (yield* h.records("failing"))[3]!;
+        const refused = (yield* h.records("failing"))[4]!;
         assert.strictEqual(refused.outcome, "refused");
         assert.strictEqual(refused.calls.length, 0);
-        assert.strictEqual((yield* h.failures).length, 3);
+        assert.strictEqual((yield* h.failures).length, 4);
+
+        // A call of the API is recorded with the state's.
+        yield* Queue.offer(queue, h.tick(2, "two"));
+        yield* h.after(h.wrote("failing/cursors.json"), 5);
+        const records = yield* h.records("failing");
         assert.deepStrictEqual(
-          (yield* h.records("failing")).map((entry) => entry.outcome),
-          ["threw", "threw", "timedOut", "refused"],
+          records.map((entry) => entry.outcome),
+          ["threw", "threw", "timedOut", "threw", "refused", "returned"],
+        );
+        assert.deepStrictEqual(
+          records[5]!.calls.map((call) => [call.call, call.outcome]),
+          [["pult.models.list", "success"]],
+        );
+        assert.deepStrictEqual(
+          yield* h.json(h.path.join(h.directory, h.bundle.id, "failing", "cursors.json")),
+          {
+            "test.ticks {}": "two",
+          },
         );
       }).pipe(Effect.scoped),
   );
@@ -351,10 +395,7 @@ describe("the watcher runtime", () => {
         yield* h.start;
         yield* h.pass;
         yield* h.after("subscribed", 4);
-        assert.deepStrictEqual(
-          [h.latest().cursor, h.latest("b").cursor],
-          ["second", undefined],
-        );
+        assert.deepStrictEqual([h.latest().cursor, h.latest("b").cursor], ["second", undefined]);
         assert.strictEqual((yield* h.failures).length, 1);
 
         const cursors = h.path.join(h.directory, h.bundle.id, "count", "cursors.json");
@@ -425,7 +466,10 @@ describe("the typecheck", () => {
         ].join("\n"),
       );
       const diagnostics = typecheck(toolchain, version);
-      assert.match(diagnostics, /main\.ts\(3,19\): error TS2307: Cannot find module '\.\.\/outside\.ts'/);
+      assert.match(
+        diagnostics,
+        /main\.ts\(3,19\): error TS2307: Cannot find module '\.\.\/outside\.ts'/,
+      );
       assert.match(diagnostics, /It reaches .*@types\/node\/index\.d\.ts, beyond its own files/);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

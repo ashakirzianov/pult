@@ -13,32 +13,9 @@ import {
   RpcSchema,
   Schema,
 } from "../../host.ts";
+import type { Api, Calls } from "../package/api.ts";
 
-/** A call: an RPC of the group whose success is not a stream. */
-export type Calls<Rpcs extends Rpc.Any> = Rpcs extends Rpc.Any
-  ? [Rpc.SuccessSchema<Rpcs>] extends [RpcSchema.Stream<Schema.Top, Schema.Top>]
-    ? never
-    : Rpcs
-  : never;
-
-/** A call as a watcher sees it. */
-export type Call<R> = (input: Rpc.PayloadConstructor<R>) => Promise<Rpc.Success<R>>;
-
-/** The names at one level of the API object: the segment of each tag after `Prefix`. */
-type Names<Tag extends string, Prefix extends string> = Tag extends `${Prefix}${infer Rest}`
-  ? Rest extends `${infer Head}.${string}`
-    ? Head
-    : Rest
-  : never;
-
-/** The API object: a dotted tag, `threads.launch`, is the nested function `api.threads.launch`. */
-export type Api<Rpcs extends Rpc.Any, Prefix extends string = ""> = {
-  readonly [Name in Names<Calls<Rpcs>["_tag"], Prefix>]: [
-    Rpc.ExtractTag<Calls<Rpcs>, `${Prefix}${Name}`>,
-  ] extends [never]
-    ? Api<Rpcs, `${Prefix}${Name}.`>
-    : Call<Rpc.ExtractTag<Calls<Rpcs>, `${Prefix}${Name}`>>;
-};
+export type { Api, Call, Calls } from "../package/api.ts";
 
 /** What an extension implements a group's calls with: each the call's Effect, needing no services. */
 export type Handlers<Rpcs extends Rpc.Any> = {

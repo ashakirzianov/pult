@@ -2,6 +2,8 @@ import { assert, describe, it } from "@effect/vitest";
 
 import { DateTime, Effect, OpenRpc, Rpc, RpcGroup, Schema } from "../../host.ts";
 import * as Derive from "./api.ts";
+import { MonoreGroup } from "../package/monore.ts";
+import { PultGroup } from "../package/pult.ts";
 import { reference } from "./reference.ts";
 
 class ThreadNotFound extends Schema.TaggedError<ThreadNotFound>()("ThreadNotFound", {
@@ -168,7 +170,10 @@ describe("a watcher's API derived from an RPC group", () => {
 
   it("refuses a group whose calls a watcher's API cannot hold", () => {
     const clash = RpcGroup.make(Rpc.make("threads"), Rpc.make("threads.get"));
-    assert.throws(() => Derive.fake("toy", clash, {}, recording([])), /threads is also a namespace/);
+    assert.throws(
+      () => Derive.fake("toy", clash, {}, recording([])),
+      /threads is also a namespace/,
+    );
     const proto = RpcGroup.make(Rpc.make("__proto__.y"));
     assert.throws(
       () => Derive.fake("toy", proto, {}, recording([])),
@@ -204,5 +209,19 @@ describe("a watcher's API derived from an RPC group", () => {
         "The event's `data`:\n\n```ts\n{\n  readonly ref: string;\n  readonly paths: ReadonlyArray<string>;\n}\n```",
       ].join("\n\n"),
     );
+  });
+
+  it("writes the reference of Pult's own groups, every call and event", () => {
+    const text = [reference("pult", PultGroup), reference("monore", MonoreGroup)].join("\n\n");
+    for (const heading of [
+      "pult.threads.launch(input)",
+      "pult.threads.update(input)",
+      "pult.models.list()",
+      "pult.events.redeliver(input)",
+      "on(pult.watchers.failed(filter), handler)",
+      "monore.tasks.update(input)",
+      "monore.files.read(input)",
+    ])
+      assert.include(text, `#### \`${heading}\``);
   });
 });

@@ -4,6 +4,10 @@ import type * as Schema from "effect/Schema";
 import type { Rpc, RpcGroup } from "effect/rpc";
 import { RpcSchema } from "effect/rpc";
 
+import type { Api } from "./api.ts";
+import type { MonoreRpcs } from "./monore.ts";
+import type { PultRpcs } from "./pult.ts";
+
 const WATCHER = Symbol.for("pult/watcher/Watcher");
 const ON = Symbol.for("pult/watcher/On");
 const SOURCE = Symbol.for("pult/watcher/EventSource");
@@ -41,8 +45,13 @@ export interface State<Value = unknown> {
   readonly values: () => Promise<ReadonlyArray<Value>>;
 }
 
-/** What a handler receives beside its event. `Value` is the watcher's own type for its state's values, unchecked at run time. */
+/**
+ * What a handler receives beside its event: one API object per extension and its state. `Value` is
+ * the watcher's own type for its state's values, unchecked at run time.
+ */
 export interface Context<Value = unknown> {
+  readonly pult: Api<PultRpcs>;
+  readonly monore: Api<MonoreRpcs>;
   readonly state: State<Value>;
 }
 

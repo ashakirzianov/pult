@@ -85,8 +85,8 @@ const UsageLimitsTool = Tool.make("pult_usage_limits", {
 
 const UsageLimitsToolkit = Toolkit.make(UsageLimitsTool);
 
-/** The tool's registration, to build in the plugin's activation once everything else is up. */
-export const make = Effect.fn("PultTools.makeUsageLimits")(function* () {
+/** What `pult_usage_limits` answers, read again on each run: the tool's, and a watcher's `pult.limits.get`. */
+export const makeRead = Effect.fn("PultTools.makeUsageLimitsRead")(function* () {
   const registry = yield* ProviderRegistry.ProviderRegistry;
   const sources = yield* UsageLimitSources.UsageLimitSources;
   const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -172,12 +172,17 @@ export const make = Effect.fn("PultTools.makeUsageLimits")(function* () {
       notices: collectLimitNotices(presentations),
     };
   });
+  return read;
+});
 
-  return toolkitRegistration(
+export type ReadLimits = Effect.Success<ReturnType<typeof makeRead>>;
+
+/** The tool's registration over `read`, shared with the watchers' API so one floor holds between refreshes. */
+export const make = (read: ReadLimits) =>
+  toolkitRegistration(
     UsageLimitsToolkit,
     McpToolAccess.toLayer(UsageLimitsToolkit, { pult_usage_limits: McpToolAccess.reads(read) }),
   );
-});
 
 /**
  * The shelf's `paceShare` (`apps/pult/src/limits/limits.ts`) over its default weekend, at the

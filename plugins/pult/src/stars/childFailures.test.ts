@@ -51,7 +51,16 @@ const harness = Effect.gen(function* () {
         : Effect.succeed<Delivered>({ outcome: "launched", threadId: ThreadId.make("woken") });
     });
   yield* ChildFailures.make(
-    { get: (id) => Effect.succeed(id === star.id ? star : undefined) },
+    {
+      get: (id) =>
+        Effect.succeed(
+          id === star.id
+            ? star
+            : id === "star-3"
+              ? { ...star, id, form: "bundle" as const }
+              : undefined,
+        ),
+    },
     deliver,
   ).pipe(Effect.provide(server.layer));
   const child = (id: string, shell: Partial<OrchestrationV2ThreadShell> = {}) =>
@@ -130,7 +139,7 @@ describe("the child failures pass", () => {
   );
 
   it.effect(
-    "tells no usage limit's stop, no interrupt or cancel, and no settled or foreign thread",
+    "tells no usage limit's stop, no interrupt or cancel, no settled or foreign thread, and no bundle Star's",
     () =>
       Effect.gen(function* () {
         const h = yield* harness;
@@ -141,6 +150,7 @@ describe("the child failures pass", () => {
         h.child("foreign", { tags: ["pult:child:star:star-9", "pult:channel:main"] });
         h.child("untagged", { tags: ["pult:channel:main"] });
         h.child("shared", { tags: ["pult:child:star:star-1", "pult:child:star:star-2"] });
+        h.child("watched", { tags: ["pult:child:star:star-3"] });
         yield* h.pass;
         assert.deepStrictEqual(h.deliveries, []);
       }),

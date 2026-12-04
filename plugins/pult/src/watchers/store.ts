@@ -120,6 +120,9 @@ export const watcherFiles = (path: Path.Path, dir: string) => {
 
 export type WatcherFiles = ReturnType<typeof watcherFiles>;
 
+/** A Star's raised failure events, oldest first. */
+export const readFailures = (file: string) => readJsonLines<Delivered>(file);
+
 /** Appends a raised failure event to its Star's `failures.jsonl`, kept to its last 1,000 as a record is. */
 export const appendFailure = Effect.fn("Watchers.appendFailure")(function* (
   file: string,

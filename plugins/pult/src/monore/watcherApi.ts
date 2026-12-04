@@ -1,0 +1,367 @@
+/**
+ * The `monore` group's calls (design §4), through the machine's `monore` login (`monore-login`):
+ * each call works on main's tip in a checkout made for it in the system's temporary folder, outside
+ * any checkout, and removed after it. A comment's key is in its own front matter.
+ */
+import {
+  DateTime,
+  Effect,
+  FileSystem,
+  Path,
+  type Rpc,
+  Schema,
+  ServerSettings,
+  VcsProcess,
+} from "../host.ts";
+import type { Handlers } from "../watchers/derive/api.ts";
+import { CallError, NotFound, Refused } from "../watchers/package/api.ts";
+import type { MonoreRpcs } from "../watchers/package/monore.ts";
+import type { Caller } from "../watchers/runtime.ts";
+import * as MonoreCli from "./cli.ts";
+
+type Input<Tag extends MonoreRpcs["_tag"]> = Rpc.Payload<Rpc.ExtractTag<MonoreRpcs, Tag>>;
+
+/** A passing failure of a read (not a refusal) is tried this many times in all. */
+const TRIES = 3;
+/** A land that conflicts is made again from main's new tip this many times in all. */
+const LAND_TRIES = 3;
+const CLOSED = new Set(["done", "canceled"]);
+const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
+const TITLE = "monore-title";
+const COMMENT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{6}Z)-(.+)\.md$/;
+const HEAD_LINE = /^([a-z][a-z0-9-]*): (.*)$/;
+
+const isCallError = Schema.is(CallError);
+
+type Properties = Record<string, Schema.Json>;
+
+interface Head {
+  readonly properties: Properties;
+  readonly body: string;
+  /** Every line of its front matter is `key: <JSON>`, as the tracker writes it: only such a head is rewritten. */
+  readonly plain: boolean;
+}
+
+/** A head's front matter, read for what it holds of `key: <JSON>` lines; any other line makes it not `plain`. */
+const parseHead = (text: string): Head => {
+  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text.replace(/\r\n/g, "\n"));
+  if (match === null) return { properties: {}, body: text, plain: true };
+  const properties: Properties = {};
+  let plain = true;
+  for (const line of match[1]!.split("\n")) {
+    const fields = HEAD_LINE.exec(line);
+    try {
+      if (fields === null) throw new Error(line);
+      properties[fields[1]!] = JSON.parse(fields[2]!) as Schema.Json;
+    } catch {
+      plain = false;
+    }
+  }
+  return { properties, body: match[2]!.replace(/^\n/, ""), plain };
+};
+
+/** A head as the tracker writes it: its keys sorted, a blank line before the body. */
+const printHead = (head: Omit<Head, "plain">) => {
+  const lines = Object.keys(head.properties)
+    .toSorted()
+    .map((key) => `${key}: ${JSON.stringify(head.properties[key])}`);
+  return `---\n${lines.join("\n")}\n---\n\n${head.body.replace(/^\n+/, "")}`;
+};
+
+const titleOf = (properties: Properties) =>
+  typeof properties[TITLE] === "string" ? properties[TITLE] : "";
+
+const withoutTitle = (properties: Properties) =>
+  Object.fromEntries(Object.entries(properties).filter(([key]) => key !== TITLE));
+
+const matches = (value: unknown, wanted: string) =>
+  value === wanted || (Array.isArray(value) && value.includes(wanted));
+
+const rank = (properties: Properties) => {
+  const at = PRIORITIES.indexOf(String(properties.priority ?? "none"));
+  return at < 0 ? PRIORITIES.length : at;
+};
+
+/** Any failure but the call's own errors, refused with its message. */
+const refused =
+  (call: string) =>
+  (error: NotFound | Refused | { readonly message: string }): NotFound | Refused =>
+    isCallError(error) ? error : new Refused({ call, message: error.message });
+
+/** The monore group's handlers for one handler's run; `server` is the CLI's own where unset. */
+export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const cli = MonoreCli.make(
+    yield* VcsProcess.VcsProcess,
+    settings.getSettings.pipe(
+      Effect.map((current) => current.monoreBinaryPath),
+      // Unreadable settings leave the CLI on PATH, as the default does.
+      Effect.orElseSucceed(() => ""),
+    ),
+  );
+  const serverArgs = server === undefined ? [] : ["--server", server];
+
+  /** The CLI's refusals and failures as the call's errors; a read's passing failure is tried again, never a write's. */
+  const cliCall =
+    (call: string, retried = true) =>
+    <A>(effect: Effect.Effect<A, MonoreCli.MonoreCliError>): Effect.Effect<A, NotFound | Refused> =>
+      effect.pipe(
+        Effect.retry({
+          times: retried ? TRIES - 1 : 0,
+          while: (error) =>
+            error._tag === "GitCommandError" && MonoreCli.refusalCode(error) === null,
+        }),
+        Effect.mapError((error) =>
+          error._tag === "MonoreRefusal" && error.code === "no-such-path"
+            ? new NotFound({ call, message: error.message })
+            : new Refused({ call, message: error.message }),
+        ),
+      );
+
+  /** A fresh folder for the call, its real path, removed once the call ends. */
+  const scratch = <A, E>(use: (dir: string) => Effect.Effect<A, E>) =>
+    Effect.acquireUseRelease(
+      Effect.flatMap(fs.makeTempDirectory({ prefix: "pult-monore-call-" }), (made) =>
+        fs.realPath(made),
+      ),
+      use,
+      (dir) => Effect.ignore(fs.remove(dir, { recursive: true })),
+    );
+
+  /** A checkout of `prefix` at main's tip, `tree` in `dir`, its root. */
+  const checkout = (call: string, dir: string, prefix: string) =>
+    cliCall(call)(
+      cli.write({
+        operation: `${call}.checkout`,
+        cwd: dir,
+        args: ["checkout", ...serverArgs, prefix, "tree"],
+      }),
+    ).pipe(Effect.as(path.join(dir, "tree")));
+
+  const readText = (file: string) =>
+    Effect.flatMap(fs.exists(file), (there) =>
+      there ? fs.readFileString(file) : Effect.undefined,
+    );
+
+  const notTask = (call: string, id: string) =>
+    new NotFound({ call, message: `There is no task ${id} at main's tip.` });
+
+  /** A task's comment files, oldest first. */
+  const commentNames = Effect.fn("Monore.watcherApi.commentNames")(function* (dir: string) {
+    if (!(yield* fs.exists(dir))) return [];
+    return (yield* fs.readDirectory(dir)).filter((name) => COMMENT_NAME.test(name)).toSorted();
+  });
+
+  const getTask = Effect.fn("monore.tasks.get")(function* (input: Input<"tasks.get">, dir: string) {
+    const call = "monore.tasks.get";
+    const root = yield* checkout(call, dir, input.id);
+    const text = yield* readText(path.join(root, "bundle.md"));
+    if (text === undefined) return yield* notTask(call, input.id);
+    const head = parseHead(text);
+    const wanted = input.comments ?? 0;
+    const commentsDir = path.join(root, "comments");
+    const names = wanted === 0 ? [] : (yield* commentNames(commentsDir)).slice(-wanted);
+    const comments = yield* Effect.forEach(names, (name) =>
+      Effect.map(fs.readFileString(path.join(commentsDir, name)), (body) => {
+        const [, time, author] = COMMENT_NAME.exec(name)!;
+        return {
+          path: `${input.id}/comments/${name}`,
+          time: time!.replace(/T(\d{2})(\d{2})(\d{2})Z$/, "T$1:$2:$3Z"),
+          author: author!,
+          text: parseHead(body).body,
+        };
+      }),
+    );
+    return {
+      id: input.id,
+      title: titleOf(head.properties),
+      description: head.body,
+      properties: withoutTitle(head.properties),
+      comments,
+    };
+  });
+
+  const listTasks = Effect.fn("monore.tasks.list")(function* (
+    input: Input<"tasks.list">,
+    dir: string,
+  ) {
+    const under = input.under.replace(/\/+$/, "") || "/";
+    const root = yield* checkout("monore.tasks.list", dir, under);
+    const files = (yield* fs.readDirectory(root, { recursive: true })).filter((file) =>
+      file.endsWith(".task/bundle.md"),
+    );
+    const rows = yield* Effect.forEach(files, (file) =>
+      Effect.map(fs.readFileString(path.join(root, file)), (text) => {
+        const { properties } = parseHead(text);
+        const id = `${under === "/" ? "" : under}/${file.slice(0, -"/bundle.md".length)}`;
+        return { id, title: titleOf(properties), properties: withoutTitle(properties) };
+      }),
+    );
+    const where = Object.entries(input.where ?? {});
+    return rows
+      .filter(
+        (row) =>
+          (input.closed === true || !CLOSED.has(String(row.properties.status))) &&
+          where.every(([key, wanted]) =>
+            typeof wanted === "string"
+              ? matches(row.properties[key], wanted)
+              : wanted.some((each) => matches(row.properties[key], each)),
+          ),
+      )
+      .toSorted(
+        (a, b) =>
+          rank(a.properties) - rank(b.properties) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
+  });
+
+  /** One try of an update from main's tip: written, committed and landed; a land that conflicts fails as such. */
+  const updateOnce = Effect.fn("monore.tasks.update.once")(function* (
+    input: Input<"tasks.update">,
+    key: string,
+    commitMessage: string,
+    dir: string,
+  ) {
+    const call = "monore.tasks.update";
+    const root = yield* checkout(call, dir, input.id);
+    const bundle = path.join(root, "bundle.md");
+    const text = yield* readText(bundle);
+    if (text === undefined) return yield* notTask(call, input.id);
+    const head = parseHead(text);
+    if (!head.plain)
+      return yield* new Refused({
+        call,
+        message: `The task's head has a line that is not \`key: <JSON>\`; it is changed by hand.`,
+      });
+    const properties: Properties = { ...head.properties };
+    for (const [name, value] of Object.entries(input.properties ?? {})) {
+      if (name === TITLE)
+        return yield* new Refused({ call, message: "A task's title is set by `title`." });
+      if (value === null) delete properties[name];
+      else properties[name] = value;
+    }
+    if (input.title !== undefined) properties[TITLE] = input.title;
+    const was = CLOSED.has(String(head.properties.status));
+    const is = CLOSED.has(String(properties.status));
+    if (is && !was) properties["closed-date"] = DateTime.formatIsoDateUtc(yield* DateTime.now);
+    if (!is && was) delete properties["closed-date"];
+    yield* fs.writeFileString(
+      bundle,
+      printHead({ properties, body: input.description ?? head.body }),
+    );
+
+    let comment: string | null = null;
+    if (input.comment !== undefined) {
+      const commentsDir = path.join(root, "comments");
+      for (const name of yield* commentNames(commentsDir)) {
+        const body = yield* fs.readFileString(path.join(commentsDir, name));
+        if (parseHead(body).properties.key === key) comment = `${input.id}/comments/${name}`;
+      }
+      if (comment === null) {
+        yield* fs.makeDirectory(commentsDir, { recursive: true });
+        // A comment's name is its second and its author: a second taken is passed for the next.
+        let at = yield* DateTime.now;
+        let name = "";
+        for (;;) {
+          name = `${DateTime.formatIso(at).slice(0, 19).replaceAll(":", "")}Z-${input.comment.author}.md`;
+          if (!(yield* fs.exists(path.join(commentsDir, name)))) break;
+          at = DateTime.add(at, { seconds: 1 });
+        }
+        yield* fs.writeFileString(
+          path.join(commentsDir, name),
+          printHead({ properties: { key }, body: `${input.comment.text.trim()}\n` }),
+          { flag: "wx" },
+        );
+        comment = `${input.id}/comments/${name}`;
+      }
+    }
+
+    const committed = yield* cliCall(
+      call,
+      false,
+    )(
+      cli
+        .write({ operation: `${call}.commit`, cwd: root, args: ["commit", "-m", commitMessage] })
+        .pipe(
+          Effect.as(true),
+          // Nothing changed: the update is there already, as a retried handler finds it.
+          Effect.catchIf(
+            (error) => error._tag === "MonoreRefusal" && error.code === "nothing-to-commit",
+            () => Effect.succeed(false),
+          ),
+        ),
+    );
+    if (committed)
+      yield* cli.land({ operation: `${call}.land`, cwd: root }).pipe(
+        Effect.catchTags({
+          MonoreRefusal: (error) => Effect.fail(new Refused({ call, message: error.message })),
+          GitCommandError: (error) => Effect.fail(new Refused({ call, message: error.message })),
+        }),
+      );
+    return {
+      id: input.id,
+      title: titleOf(properties),
+      properties: withoutTitle(properties),
+      comment,
+    };
+  });
+
+  const readFile = Effect.fn("monore.files.read")(function* (
+    input: Input<"files.read">,
+    dir: string,
+  ) {
+    const call = "monore.files.read";
+    const log = yield* cliCall(call)(
+      cli.json(
+        { operation: `${call}.log`, cwd: dir, args: ["log", ...serverArgs, "-n", "1", "--json"] },
+        MonoreCli.MonoreLog,
+      ),
+    );
+    const hash = log.changesets[0]?.hash;
+    if (hash === undefined)
+      return yield* new NotFound({ call, message: "The tree has no changeset." });
+    const show = (file: string) =>
+      cliCall(call)(
+        cli.run({ operation: `${call}.show`, cwd: dir, args: ["show", ...serverArgs, hash, file] }),
+      ).pipe(
+        Effect.flatMap((shown) =>
+          shown.stdoutTruncated
+            ? Effect.fail(new Refused({ call, message: `${file} is larger than a read takes.` }))
+            : Effect.succeed({ path: file, text: shown.stdout }),
+        ),
+      );
+    // A bundle is a folder, which `show` does not read: its head is.
+    return yield* show(input.path).pipe(
+      Effect.catchTag("NotFound", (error) =>
+        show(`${input.path.replace(/\/+$/, "")}/bundle.md`).pipe(Effect.mapError(() => error)),
+      ),
+    );
+  });
+
+  return (caller: Caller): Handlers<MonoreRpcs> => ({
+    "tasks.get": (input) =>
+      scratch((dir) => getTask(input, dir)).pipe(Effect.mapError(refused("monore.tasks.get"))),
+    "tasks.list": (input) =>
+      scratch((dir) => listTasks(input, dir)).pipe(Effect.mapError(refused("monore.tasks.list"))),
+    "tasks.update": (input) => {
+      const call = "monore.tasks.update";
+      // A comment's key as it is written: the watcher's own.
+      const key = `watcher:${caller.star.id}/${caller.watcher}:${input.comment?.key ?? ""}`;
+      const message = `The Star ${caller.star.name.trim() || "Star"}'s watcher ${caller.watcher} updates ${input.id}`;
+      return scratch((dir) => updateOnce(input, key, message, dir)).pipe(
+        Effect.retry({
+          times: LAND_TRIES - 1,
+          while: (error) => error._tag === "MonoreLandConflicted",
+        }),
+        Effect.mapError((error) =>
+          error._tag === "MonoreLandConflicted"
+            ? new Refused({ call, message: `Its land conflicted ${LAND_TRIES} times.` })
+            : refused(call)(error),
+        ),
+      );
+    },
+    "files.read": (input) =>
+      scratch((dir) => readFile(input, dir)).pipe(Effect.mapError(refused("monore.files.read"))),
+  });
+});
