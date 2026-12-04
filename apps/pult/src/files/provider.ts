@@ -119,6 +119,20 @@ export class PultFileSystemProvider
     );
   }
 
+  /** Throws what `rename` would refuse before anything is written, two environments included; the guard's question (`guard.ts`). */
+  checkMove(from: URI, to: URI): Promise<void> {
+    return this.call(to, () =>
+      this.call(from, (files, path) => files.checkMove(path, to.path), to),
+    );
+  }
+
+  /** Throws what `copy` would refuse before anything is written, an existing target aside; the guard's question (`guard.ts`). */
+  checkCopy(from: URI, to: URI): Promise<void> {
+    return this.call(to, () =>
+      this.call(from, async (files, path) => void (await files.checkCopy(path, to.path)), to),
+    );
+  }
+
   /** Runs `operation` on the files of the environment `resource` names; a move or copy (`across`) stays within one environment. */
   private async call<A>(
     resource: URI,

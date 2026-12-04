@@ -1,6 +1,7 @@
 import {
   getService,
   IDecorationsService,
+  IFileService,
   ILabelService,
   IWorkspaceContextService,
 } from "@codingame/monaco-vscode-api";
@@ -10,6 +11,7 @@ import { registerCustomProvider } from "@codingame/monaco-vscode-files-service-o
 import { connection } from "../connection/index.ts";
 import { threadStore } from "../threads/store.ts";
 import { registerFilesCommands } from "./commands.ts";
+import { guardMoveCopy } from "./guard.ts";
 import { projectsUnder, PULT_SCHEME, toUriPath } from "./paths.ts";
 import { endedTurns } from "./projects.ts";
 import { PultFileSystemProvider, workspaceDecorations } from "./provider.ts";
@@ -36,7 +38,9 @@ import {
  * `pult:` path outside the workspace's folders (another checkout's row in
  * Source Control, a tab's hover) is labelled as its host path: unformatted,
  * the label service tildifies it by the page's home, `/`, as `~/Users/…`,
- * and it knows no environment's home.
+ * and it knows no environment's home. A move or copy between `pult:`
+ * resources is asked of the files before the file service deletes its target
+ * (`guard.ts`).
  */
 export function registerPultFiles(): void {
   const provider = new PultFileSystemProvider();
@@ -48,6 +52,7 @@ export function registerPultFiles(): void {
 
 async function followWorkspace(provider: PultFileSystemProvider): Promise<void> {
   await servicesReady;
+  guardMoveCopy(await getService(IFileService), provider);
   (await getService(IDecorationsService)).registerDecorationsProvider(workspaceDecorations);
   (await getService(ILabelService)).registerFormatter({
     scheme: PULT_SCHEME,

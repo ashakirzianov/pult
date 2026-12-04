@@ -381,14 +381,37 @@ export class WorkspaceFiles implements Disposable {
     this.host.changed([{ path, kind: "deleted" }]);
   }
 
-  /** The server never replaces an entry; VS Code deletes the target itself before an overwriting move. */
-  async rename(from: string, to: string): Promise<void> {
+  /**
+   * Throws what `rename` refuses before the server writes anything: both ends
+   * writable under one root, and, where the server stats, the source's parent
+   * not behind a link out of the root, as the server's own mutation check
+   * asks; a link itself is moved like any entry. Asked by the workbench's file
+   * service too, before it deletes an overwritten target (`guard.ts`).
+   */
+  async checkMove(from: string, to: string): Promise<void> {
     const source = this.writable(from);
     const target = this.writable(to);
     if (source.root !== target.root) {
       throw new FilesError("NoPermissions", "Pult moves entries only within one workspace folder.");
     }
-    await this.requireMutations();
+    const features = await this.features();
+    if (!features.entryMutations) throw new FilesError("NoPermissions", MUTATIONS_UNSUPPORTED);
+    if (!features.fileVersions) return;
+    const parent = joinPath(source.root, parentOf(source.relativePath));
+    const { readOnly } = await this.statEntry(parent).catch(failed(parent));
+    if (readOnly === true) {
+      throw new FilesError(
+        "NoPermissions",
+        `${baseName(from)} lies outside its project, behind a link, so Pult will not move it.`,
+      );
+    }
+  }
+
+  /** The server never replaces an entry; VS Code deletes the target itself before an overwriting move. */
+  async rename(from: string, to: string): Promise<void> {
+    await this.checkMove(from, to);
+    const source = this.writable(from);
+    const target = this.writable(to);
     await this.server
       .renameEntry({
         cwd: toHostPath(source.root),
@@ -411,13 +434,24 @@ export class WorkspaceFiles implements Disposable {
    * only contents the server writes, and refused otherwise.
    */
   async copy(from: string, to: string, options: { readonly overwrite: boolean }): Promise<void> {
+    const kind = await this.checkCopy(from, to);
+    if (!options.overwrite && (await this.exists(to))) throw new FilesError("FileExists", to);
+    await this.copyEntry(from, to, kind);
+    this.host.changed([{ path: to, kind: "created" }]);
+  }
+
+  /**
+   * Throws what `copy` refuses before the server writes anything, an existing
+   * target aside, which the workbench asks about itself; answers the source's
+   * kind. Asked by the workbench's file service too (`guard.ts`).
+   */
+  async checkCopy(from: string, to: string): Promise<"file" | "directory"> {
     this.writable(to);
     if (relativeTo(from, to) !== undefined) {
       throw new FilesError("NoPermissions", `Pult cannot copy ${baseName(from)} into itself.`);
     }
     const features = await this.features();
     if (!features.entryMutations) throw new FilesError("NoPermissions", MUTATIONS_UNSUPPORTED);
-    if (!options.overwrite && (await this.exists(to))) throw new FilesError("FileExists", to);
     const source = this.target(from);
     const { kind, readOnly } = features.fileVersions
       ? await this.statEntry(from).catch(failed(from))
@@ -431,8 +465,7 @@ export class WorkspaceFiles implements Disposable {
         `${baseName(from)} lies outside its project, behind a link, so Pult will not copy the whole folder.`,
       );
     }
-    await this.copyEntry(from, to, kind);
-    this.host.changed([{ path: to, kind: "created" }]);
+    return kind;
   }
 
   /**

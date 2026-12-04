@@ -358,10 +358,12 @@ NodeTest.describe("WorkspaceFiles on a stock server", () => {
       rejection(files.delete(`${ROOT}/src/a.ts`, { recursive: false })),
       rejection(files.rename(`${ROOT}/src/a.ts`, `${ROOT}/src/b.ts`)),
       rejection(files.copy(`${ROOT}/src/a.ts`, `${ROOT}/src/b.ts`, { overwrite: false })),
+      rejection(files.checkMove(`${ROOT}/src/a.ts`, `${ROOT}/src/b.ts`)),
+      rejection(files.checkCopy(`${ROOT}/src/a.ts`, `${ROOT}/src/b.ts`)),
     ]);
     NodeAssert.deepEqual(
       refusals.map((error) => error.code),
-      ["NoPermissions", "NoPermissions", "NoPermissions", "NoPermissions", "NoPermissions"],
+      Array.from({ length: 7 }, () => "NoPermissions"),
     );
     NodeAssert.deepEqual([...server.files.keys()], [`${ROOT}/src/a.ts`]);
   });
@@ -628,10 +630,12 @@ NodeTest.describe("WorkspaceFiles copying on a server with the fork's features",
 
     NodeAssert.equal(server.files.get(`${ROOT}/copy/a.ts`)?.contents, "export const a = 1;\n");
     NodeAssert.equal(server.files.get(`${ROOT}/copy/lib/b.ts`)?.contents, "b");
-    NodeAssert.equal(
-      (await rejection(files.copy(`${ROOT}/src`, `${ROOT}/src/inner`, { overwrite: false }))).code,
-      "NoPermissions",
-    );
+    for (const refused of [
+      files.checkCopy(`${ROOT}/src`, `${ROOT}/src/inner`),
+      files.copy(`${ROOT}/src`, `${ROOT}/src/inner`, { overwrite: false }),
+    ]) {
+      NodeAssert.match((await rejection(refused)).message, /into itself/);
+    }
     NodeAssert.equal(
       (await rejection(files.copy(`${ROOT}/src/a.ts`, `${ROOT}/copy/a.ts`, { overwrite: false })))
         .code,
@@ -642,12 +646,13 @@ NodeTest.describe("WorkspaceFiles copying on a server with the fork's features",
     server.links.set(`${ROOT}/src`, `${HOME}/src`);
     server.links.set(`${ROOT}/src/a.ts`, `${HOME}/src/a.ts`);
     for (const root of [ROOT, HOME]) {
-      const refused = await rejection(
-        openWindow(server, [], [root]).files.copy(`${ROOT}/src`, `${ROOT}/linked`, {
-          overwrite: false,
-        }),
-      );
-      NodeAssert.match(refused.message, /outside its project/);
+      const window = openWindow(server, [], [root]).files;
+      for (const refused of [
+        window.checkCopy(`${ROOT}/src`, `${ROOT}/linked`),
+        window.copy(`${ROOT}/src`, `${ROOT}/linked`, { overwrite: true }),
+      ]) {
+        NodeAssert.match((await rejection(refused)).message, /outside its project/);
+      }
     }
     NodeAssert.equal(server.directories.has(`${ROOT}/linked`), false);
     await files.copy(`${ROOT}/src/a.ts`, `${ROOT}/linked.ts`, { overwrite: false });
@@ -823,6 +828,27 @@ NodeTest.describe("WorkspaceFiles on a server with the fork's features", () => {
       "FileExists",
     );
     await files.rename(`${ROOT}/src/b.ts`, `${ROOT}/src/c.ts`);
+    // Refused before anything is written, by the check the workbench's file service asks first and by the move.
+    for (const refused of [
+      files.checkMove(`${ROOT}/src/c.ts`, `${OTHER_PROJECT}/c.ts`),
+      files.rename(`${ROOT}/src/c.ts`, `${OTHER_PROJECT}/c.ts`),
+    ]) {
+      NodeAssert.match((await rejection(refused)).message, /only within one workspace folder/);
+    }
+    // Out of a folder behind a link, as the server would refuse it; the link itself moves.
+    server.links.set(`${ROOT}/src`, `${HOME}/src`);
+    for (const refused of [
+      files.checkMove(`${ROOT}/src/c.ts`, `${ROOT}/c.ts`),
+      files.rename(`${ROOT}/src/c.ts`, `${ROOT}/c.ts`),
+    ]) {
+      NodeAssert.match(
+        (await rejection(refused)).message,
+        /^c\.ts lies outside its project, behind a link/,
+      );
+    }
+    await files.checkMove(`${ROOT}/src`, `${ROOT}/moved`);
+    server.links.delete(`${ROOT}/src`);
+    NodeAssert.equal(server.files.has(`${ROOT}/src/c.ts`), true);
     await files.createDirectory(`${ROOT}/lib`);
     NodeAssert.equal(
       (await rejection(files.delete(`${ROOT}/src`, { recursive: false }))).code,
@@ -870,6 +896,12 @@ NodeTest.describe("WorkspaceFiles on a server with the fork's features", () => {
       "NoPermissions",
     );
     NodeAssert.equal((await rejection(files.rename(ROOT, "/moved"))).code, "NoPermissions");
+    for (const [from, to] of [
+      [ROOT, `${OTHER_PROJECT}/moved`],
+      [`${ROOT}/src/a.ts`, ROOT],
+    ] as const) {
+      NodeAssert.equal((await rejection(files.checkMove(from, to))).code, "NoPermissions");
+    }
   });
 
   NodeTest.it("reads a binary file's bytes over the asset route", async () => {
