@@ -21,6 +21,9 @@ import { bundledPlugins } from "../../../../apps/server/src/plugins/bundled.ts";
 import * as ExtensionContract from "../../../../apps/server/src/plugins/ExtensionContract.ts";
 import * as PluginLoader from "../../../../apps/server/src/plugins/PluginLoader.ts";
 import * as ExtensionUi from "../../../../apps/server/src/plugins/ExtensionUi.ts";
+import { EventSinkV2 } from "../../../../apps/server/src/orchestration-v2/EventSink.ts";
+import { OrchestrationEventStore } from "../../../../apps/server/src/persistence/OrchestrationEventStore.ts";
+import * as ExtensionRpc from "../../../../apps/server/src/plugins/ExtensionRpc.ts";
 import {
   Cause,
   Context,
@@ -35,9 +38,12 @@ import {
   McpServer,
   Path,
   ProjectService,
+  ProviderRegistry,
   SecureRandom,
   ServerConfig,
+  ServerEnvironment,
   ThreadManagementService,
+  UsageLimitSources,
 } from "../host.ts";
 import * as Delivery from "../stars/deliver.ts";
 import { forAsks } from "../stars/forAsks.ts";
@@ -46,6 +52,16 @@ import { at, fakeServer, type FakeMessage, run } from "../stars/testing.ts";
 import * as Asks from "./asks.ts";
 import type { Reply } from "./turns.ts";
 
+/** The server's stored events, which the loader reads for `threadEventsAfter`; these tests tell none. */
+const layerNoStoredEvents = Layer.mergeAll(
+  Layer.succeed(EventSinkV2, {
+    latestSequence: () => Effect.succeed(0),
+    stream: () => Stream.empty,
+  } as unknown as EventSinkV2["Service"]),
+  Layer.succeed(OrchestrationEventStore, {
+    prunedThroughSequence: Effect.succeed(0),
+  } as unknown as OrchestrationEventStore["Service"]),
+);
 const mcpClient = McpSchema.McpServerClient.of({
   clientId: 1,
   protocolVersion: "2025-06-18",
@@ -102,6 +118,7 @@ it.effect(
       const context = yield* Layer.build(
         PluginLoader.layer(bundledPlugins).pipe(
           Layer.provideMerge(ExtensionUi.layer),
+          Layer.provideMerge(layerNoStoredEvents),
           Layer.provideMerge(Layer.mergeAll(server.layer, McpHttpServer.layerInProcessMcpServer)),
         ),
       );
@@ -1190,7 +1207,7 @@ const asksAlone = Effect.fn(function* () {
   };
   const dataDir = path.join(server.tmp, "data");
   const built = yield* Layer.build(
-    ExtensionUi.layer.pipe(
+    Layer.mergeAll(ExtensionUi.layer, ExtensionRpc.layer, layerNoStoredEvents).pipe(
       Layer.provideMerge(Layer.mergeAll(server.layer, McpHttpServer.layerInProcessMcpServer)),
     ),
   );
@@ -1206,6 +1223,12 @@ const asksAlone = Effect.fn(function* () {
         threads: yield* ThreadManagementService.ThreadManagementService,
         projects: yield* ProjectService.ProjectService,
         ui: yield* ExtensionUi.ExtensionUi,
+        rpc: yield* ExtensionRpc.ExtensionRpc,
+        events: yield* EventSinkV2,
+        eventStore: yield* OrchestrationEventStore,
+        providers: yield* ProviderRegistry.ProviderRegistry,
+        limitSources: yield* UsageLimitSources.UsageLimitSources,
+        environment: yield* ServerEnvironment.ServerEnvironment,
         random: yield* SecureRandom.SecureRandom,
       },
     );

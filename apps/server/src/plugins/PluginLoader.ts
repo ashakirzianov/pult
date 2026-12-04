@@ -28,8 +28,14 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 import { CONTRACT, type ExtensionHost, Manifest } from "./contract.ts";
 import * as ExtensionContract from "./ExtensionContract.ts";
+import * as ExtensionRpc from "./ExtensionRpc.ts";
 import * as ExtensionUi from "./ExtensionUi.ts";
 
 /** The bare specifier an extension's build leaves external; resolved to the extension entry here. */
@@ -214,6 +220,12 @@ const make = Effect.fn("PluginLoader.make")(function* (bundled: BundledPlugins) 
     threads: yield* ThreadManagementService.ThreadManagementService,
     projects: yield* ProjectService.ProjectService,
     ui: yield* ExtensionUi.ExtensionUi,
+    rpc: yield* ExtensionRpc.ExtensionRpc,
+    events: yield* EventSink.EventSinkV2,
+    eventStore: yield* OrchestrationEventStore.OrchestrationEventStore,
+    providers: yield* ProviderRegistry.ProviderRegistry,
+    limitSources: yield* UsageLimitSources.UsageLimitSources,
+    environment: yield* ServerEnvironment.ServerEnvironment,
     random: yield* SecureRandom.SecureRandom,
   };
   // Everything the server provided to this layer, for the plugins to run with.
@@ -443,5 +455,9 @@ const make = Effect.fn("PluginLoader.make")(function* (bundled: BundledPlugins) 
   });
 });
 
-/** The loader over `bundled`, the plugins compiled into the server (`bundled.ts`); tests pass their own. */
-export const layer = (bundled: BundledPlugins) => Layer.effect(PluginLoader, make(bundled));
+/**
+ * The loader over `bundled`, the plugins compiled into the server (`bundled.ts`); tests pass their
+ * own. It provides the RPC groups its plugins and extensions register, which their activations read.
+ */
+export const layer = (bundled: BundledPlugins) =>
+  Layer.effect(PluginLoader, make(bundled)).pipe(Layer.provideMerge(ExtensionRpc.layer));

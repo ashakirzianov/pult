@@ -19,6 +19,9 @@ import { bundledPlugins } from "../../../../apps/server/src/plugins/bundled.ts";
 import * as PluginsHttp from "../../../../apps/server/src/plugins/http.ts";
 import * as PluginLoader from "../../../../apps/server/src/plugins/PluginLoader.ts";
 import * as ExtensionUi from "../../../../apps/server/src/plugins/ExtensionUi.ts";
+import { EventSinkV2 } from "../../../../apps/server/src/orchestration-v2/EventSink.ts";
+import { OrchestrationEventStore } from "../../../../apps/server/src/persistence/OrchestrationEventStore.ts";
+import * as Stream from "effect/Stream";
 import * as ServerSettings from "../../../../apps/server/src/serverSettings.ts";
 import * as VcsProcess from "../../../../apps/server/src/vcs/VcsProcess.ts";
 import {
@@ -43,6 +46,16 @@ import {
 } from "./driver.testkit.ts";
 import type { KeptView } from "./kept.ts";
 
+/** The server's stored events, which the loader reads for `threadEventsAfter`; these tests tell none. */
+const layerNoStoredEvents = Layer.mergeAll(
+  Layer.succeed(EventSinkV2, {
+    latestSequence: () => Effect.succeed(0),
+    stream: () => Stream.empty,
+  } as unknown as EventSinkV2["Service"]),
+  Layer.succeed(OrchestrationEventStore, {
+    prunedThroughSequence: Effect.succeed(0),
+  } as unknown as OrchestrationEventStore["Service"]),
+);
 const environmentAuth = {
   authenticateHttpRequest: (_request: HttpServerRequest.HttpServerRequest) =>
     Effect.succeed({
@@ -112,6 +125,7 @@ describe.skipIf(skipped)(suiteName("the kept monore checkout"), () => {
           yield* Layer.build(
             PluginLoader.layer(bundledPlugins).pipe(
               Layer.provideMerge(ExtensionUi.layer),
+              Layer.provideMerge(layerNoStoredEvents),
               Layer.provide(Layer.succeedContext(context)),
             ),
           ),

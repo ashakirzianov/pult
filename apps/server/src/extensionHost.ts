@@ -8,6 +8,8 @@ export * as DateTime from "effect/DateTime";
 export * as Effect from "effect/Effect";
 export * as FileSystem from "effect/FileSystem";
 export * as Path from "effect/Path";
+export * as Rpc from "effect/rpc/Rpc";
+export * as RpcGroup from "effect/rpc/RpcGroup";
 export * as Schema from "effect/Schema";
 export * as Semaphore from "effect/Semaphore";
 export * as Stream from "effect/Stream";

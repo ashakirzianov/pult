@@ -18,6 +18,7 @@ import {
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
 import { bundledPlugins } from "./bundled.ts";
+import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as PluginLoader from "./PluginLoader.ts";
 
 const authenticate = Effect.fn("plugins.authenticate")(function* (scope: AuthEnvironmentScope) {
@@ -85,5 +86,10 @@ export const layerRoutes = (loader: PluginLoader.PluginLoader["Service"]) =>
   Layer.mergeAll(layerList(loader), layerPluginRoutes(loader));
 
 export const layer = Layer.unwrap(Effect.map(PluginLoader.PluginLoader, layerRoutes)).pipe(
-  Layer.provide(PluginLoader.layer(bundledPlugins)),
+  Layer.provide(
+    PluginLoader.layer(bundledPlugins).pipe(
+      // The server's own sink, memoized by reference, whose stored events `threadEventsAfter` reads.
+      Layer.provide(RuntimeLayer.layerEventSink),
+    ),
+  ),
 );
