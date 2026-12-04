@@ -270,9 +270,9 @@ export const make = Effect.fn("Schedules.make")(function* (
     }).pipe(Effect.catchCauseIf(notInterrupted, failed("", "it could not be read")));
   });
 
-  /** Every Star's schedule files; a Star whose folder fails to list has none, logged. */
+  /** Every Star's schedule files, the old form's alone (a bundle's events are its watchers'); a Star whose folder fails to list has none, logged. */
   const read = Effect.gen(function* () {
-    const found = yield* stars.list;
+    const found = (yield* stars.list).filter((star) => star.form === "folder");
     known = yield* Effect.forEach(found, (star) =>
       Effect.gen(function* () {
         const folder = path.join(star.root, SCHEDULES_DIRECTORY);

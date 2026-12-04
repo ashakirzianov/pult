@@ -8,8 +8,13 @@ import { isChannel } from "./channels.ts";
 import type { PageWakeModel } from "./deliver.ts";
 import type { Stars, StarsError } from "./stars.ts";
 
+/** A Star to create: the old form unless `form` names the bundle (`record.ts`), which no page sends yet. */
 const decodeCreate = Schema.decodeUnknownEffect(
-  Schema.Struct({ ifNone: Schema.optional(Schema.Boolean), name: Schema.optional(Schema.String) }),
+  Schema.Struct({
+    ifNone: Schema.optional(Schema.Boolean),
+    name: Schema.optional(Schema.String),
+    form: Schema.optional(Schema.Literals(["folder", "bundle"])),
+  }),
 );
 const decodeFields = Schema.decodeUnknownEffect(
   Schema.Struct({
@@ -77,9 +82,13 @@ export const starsRoute = (
       Effect.gen(function* () {
         const body = yield* bodyOf(request, decodeCreate);
         if (body._tag === "None")
-          return json({ error: "The body must be JSON: { ifNone?, name? }." }, 400);
+          return json({ error: "The body must be JSON: { ifNone?, name?, form? }." }, 400);
         return json(
-          yield* stars.create({ ifNone: body.value.ifNone === true, name: body.value.name }),
+          yield* stars.create({
+            ifNone: body.value.ifNone === true,
+            name: body.value.name,
+            form: body.value.form,
+          }),
         );
       }),
     );

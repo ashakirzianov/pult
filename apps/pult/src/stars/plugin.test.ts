@@ -7,6 +7,7 @@ import {
   channelTranscriptStars,
   createStarOn,
   defaultTranscriptStars,
+  watchesDirectory,
   decodeAbout,
   decodeChannelTranscripts,
   decodeStars,
@@ -112,6 +113,21 @@ NodeTest.describe("the Stars directory's watch", () => {
       [],
     );
     NodeAssert.deepEqual(channelSettingsStars(batch([], true), answer), ["one", "two"]);
+  });
+
+  NodeTest.test("is watched while a Star is a folder of it, not for bundles beside it", () => {
+    NodeAssert.equal(watchesDirectory(answer), true);
+    const bundle = { id: "b", root: "/Users/a/.pult/lyra.star", defaultChannel: "main" };
+    NodeAssert.equal(watchesDirectory({ ...answer, stars: [bundle] }), false);
+    NodeAssert.equal(watchesDirectory({ ...answer, stars: [bundle, answer.stars[0]!] }), true);
+    NodeAssert.equal(
+      watchesDirectory({
+        directory: "C:\\Users\\a\\.pult\\stars",
+        stars: [{ id: "w", root: "C:\\Users\\a\\.pult\\stars\\star\\", defaultChannel: "main" }],
+      }),
+      true,
+    );
+    NodeAssert.equal(watchesDirectory({ ...answer, stars: [] }), false);
   });
 });
 

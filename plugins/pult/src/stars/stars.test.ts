@@ -17,7 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { RETIRED_ASKS_NOTICE, tellRetiredAsks } from "./retiredAsks.ts";
 import { Effect, FileSystem, Layer, Path } from "../host.ts";
 import { AGENTS_TEXT, AGENTS_VERSION } from "./agents.ts";
-import { recordText } from "./record.ts";
+import { headText, recordText } from "./record.ts";
 import { type Channel, channelTag } from "./channels.ts";
 import type { Delivery } from "./deliver.ts";
 import * as Stars from "./stars.ts";
@@ -43,15 +43,18 @@ const harness = Effect.gen(function* () {
 const servedChannel = (view: Stars.StarsView["stars"][number] | undefined, slug: Channel) =>
   view?.channels.find((each) => each.slug === slug);
 
-const record = (id: string, name = "") =>
-  recordText({
+const fields = (id: string, name: string) =>
+  ({
     id,
     name,
     description: "",
     tint: "amber",
     created: "2026-11-10T12:00:00.000Z",
     defaultChannel: "main",
-  });
+  }) as const;
+const record = (id: string, name = "") => recordText(fields(id, name));
+/** A bundle's head as the plugin writes it, with `body` after its front matter. */
+const head = (id: string, name = "", body = "") => headText(fields(id, name)) + body;
 
 describe("starsDirectory", () => {
   it.effect(
@@ -116,6 +119,31 @@ describe("finding", () => {
         title: "x",
         workspaceRoot: plain,
       });
+      // The new form beside it: a bundle `<name>.star` of `.pult` itself, its head's front matter the record,
+      // whose default channel is `main` whatever the head says.
+      const bundle = h.path.join(h.stars.bundleDirectory, "lyra.star");
+      yield* h.write(
+        h.path.join(bundle, "bundle.md"),
+        head("lyra-id", "Lyra").replace("---\n", '---\ndefault-channel: "work"\n') + "# Lyra\n",
+      );
+      yield* h.projects.service.create({
+        projectId: ProjectId.make("p-lyra"),
+        title: "Lyra",
+        workspaceRoot: bundle,
+      });
+      // No bundle without the suffix, nor a bundle of the old directory, nor a head with no front matter.
+      for (const [folder, text] of [
+        [h.path.join(h.stars.bundleDirectory, "asks"), head("asks-id")],
+        [h.path.join(h.directory, "old.star"), head("old-id")],
+        [h.path.join(h.stars.bundleDirectory, "bare.star"), 'id: "bare-id"\n'],
+      ] as const) {
+        yield* h.write(h.path.join(folder, "bundle.md"), text);
+        yield* h.projects.service.create({
+          projectId: ProjectId.make(`p-${h.path.basename(folder)}`),
+          title: "x",
+          workspaceRoot: folder,
+        });
+      }
 
       const stars = yield* h.stars.list;
       assert.deepStrictEqual(stars, [
@@ -128,10 +156,27 @@ describe("finding", () => {
           defaultChannel: "main",
           root,
           projectId: ProjectId.make("p-vega"),
+          form: "folder",
+        },
+        {
+          id: "lyra-id",
+          name: "Lyra",
+          description: "",
+          tint: "amber",
+          created: "2026-11-10T12:00:00.000Z",
+          defaultChannel: "main",
+          root: bundle,
+          projectId: ProjectId.make("p-lyra"),
+          form: "bundle",
         },
       ]);
       assert.strictEqual((yield* h.stars.get("vega-id"))?.root, root);
       assert.strictEqual(yield* h.stars.get("Vega"), undefined);
+      // Both forms' projects are hidden from a page, as is the asks folder's, and nothing elsewhere.
+      assert.sameMembers(
+        [...(yield* h.stars.view).hidden],
+        ["p-vega", "p-plain", "p-lyra", "p-asks", "p-old.star", "p-bare.star"],
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -222,6 +267,34 @@ describe("creation", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "makes a bundle with its head alone, named after the Star with the suffix, beside the old form",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        const old = yield* h.stars.create({ ifNone: false, name: "Vega" });
+        const vega = yield* h.stars.create({ ifNone: false, name: "Vega", form: "bundle" });
+        assert.strictEqual(vega.root, h.path.join(h.stars.bundleDirectory, "vega.star"));
+        assert.strictEqual(vega.form, "bundle");
+        assert.deepStrictEqual(yield* h.fs.readDirectory(vega.root), ["bundle.md"]);
+        assert.strictEqual(yield* h.read(h.path.join(vega.root, "bundle.md")), headText(vega));
+        const unnamed = yield* h.stars.create({ ifNone: false, form: "bundle" });
+        assert.strictEqual(unnamed.root, h.path.join(h.stars.bundleDirectory, "star.star"));
+        const again = yield* h.stars.create({ ifNone: false, name: "vega", form: "bundle" });
+        assert.strictEqual(again.root, h.path.join(h.stars.bundleDirectory, "vega-2.star"));
+        assert.deepStrictEqual(
+          h.projects.shells.find((shell) => shell.workspaceRoot === vega.root)?.projectIcon,
+          { kind: "emoji", emoji: "🌟" },
+        );
+        assert.sameMembers(
+          (yield* h.stars.list).map((star) => `${star.form} ${star.id}`),
+          [`folder ${old.id}`, `bundle ${vega.id}`, `bundle ${unnamed.id}`, `bundle ${again.id}`],
+        );
+        // A bundle is a Star like the old form's to `ifNone`, the oldest answered.
+        assert.strictEqual((yield* h.stars.create({ ifNone: true, form: "bundle" })).id, old.id);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("never creates over anything at a folder's path", () =>
     Effect.gen(function* () {
       const h = yield* harness;
@@ -261,9 +334,26 @@ describe("upkeep", () => {
           title: "Sirius",
           workspaceRoot: newer,
         });
+        // A bundle that arrived (a clone, a hand-made one): adopted the same, with no `AGENTS.md` written.
+        const bundle = h.path.join(h.stars.bundleDirectory, "lyra.star");
+        yield* h.write(h.path.join(bundle, "bundle.md"), head("lyra-id", "Lyra"));
+        // Nothing else `.pult` holds: a folder without the suffix, a dotted one, a head with no front matter, a file.
+        for (const folder of ["asks", ".hidden.star", "bare.star"])
+          yield* h.write(
+            h.path.join(h.stars.bundleDirectory, folder, "bundle.md"),
+            folder === "bare.star" ? 'id: "bare-id"\n' : head(`${folder}-id`),
+          );
+        yield* h.write(h.path.join(h.stars.bundleDirectory, "file.star"), head("file-id"));
 
         yield* h.stars.upkeep;
         yield* h.stars.upkeep;
+
+        const lyra = h.projects.shells.filter((shell) => shell.workspaceRoot === bundle);
+        assert.deepStrictEqual(
+          lyra.map((shell) => [shell.title, shell.projectIcon]),
+          [["Lyra", { kind: "emoji", emoji: "🌟" }]],
+        );
+        assert.deepStrictEqual(yield* h.fs.readDirectory(bundle), ["bundle.md"]);
 
         const adopted = h.projects.shells.filter((shell) => shell.workspaceRoot === arrived);
         assert.strictEqual(adopted.length, 1);
@@ -276,7 +366,7 @@ describe("upkeep", () => {
           h.projects.shells.find((shell) => shell.id === "p-older")?.title,
           "Star",
         );
-        assert.strictEqual(h.projects.shells.length, 3);
+        assert.strictEqual(h.projects.shells.length, 4);
       }).pipe(Effect.scoped),
   );
 
@@ -309,6 +399,21 @@ describe("upkeep", () => {
       const refused = yield* Effect.flip(h.stars.setRecord(star, { name: "Lyra" }));
       assert.deepStrictEqual([refused._tag, refused.operation], ["StarsError", "write-record"]);
       assert.strictEqual(yield* h.read(file), other);
+
+      // A bundle's record is its head's front matter, rewritten the same, its body kept.
+      const bundle = yield* h.stars.create({ ifNone: false, form: "bundle" });
+      const headFile = h.path.join(bundle.root, "bundle.md");
+      yield* h.write(headFile, `${yield* h.read(headFile)}# Notes\n\nThe Star's own text.\n`);
+      const lyra = yield* h.stars.setRecord(bundle, { name: "Lyra", tint: "rose" });
+      assert.deepStrictEqual(lyra, { ...bundle, name: "Lyra", tint: "rose" });
+      assert.match(
+        yield* h.read(headFile),
+        /^---\nid: ".*"\nname: "Lyra"\ndescription: ""\ntint: "rose"\ncreated: ".*"\n---\n# Notes\n\nThe Star's own text\.\n$/u,
+      );
+      assert.strictEqual(
+        h.projects.shells.find((shell) => shell.id === bundle.projectId)?.title,
+        "Lyra",
+      );
     }).pipe(Effect.scoped),
   );
 });

@@ -32,6 +32,7 @@ import {
   sleepChannelOn,
   STARS_FEATURE,
   type StarsAnswer,
+  watchesDirectory,
 } from "./plugin.ts";
 import { starEnabled, starSettingKnown } from "./settings.ts";
 import { originOf } from "./sync.ts";
@@ -356,7 +357,7 @@ class StarsModel {
     return credential;
   }
 
-  /** An answer, the fresh state: its hidden projects published, its new transcripts told, its directory watched while it holds a Star. */
+  /** An answer, the fresh state: its hidden projects published, its new transcripts told, its directory watched while a Star is a folder of it (`watchesDirectory`). */
   private take(
     environmentId: string,
     reading: Reading,
@@ -372,7 +373,7 @@ class StarsModel {
     reading.trigger = undefined;
     setHiddenProjects(environmentId, new Set(answer.hidden));
     reading.trigger = this.triggerOf(environmentId);
-    if (answer.stars.length > 0) this.watch(environmentId, reading, answer.directory);
+    if (watchesDirectory(answer)) this.watch(environmentId, reading, answer.directory);
     this.update();
     for (const { starId, names } of found)
       for (const listener of this.transcriptListeners) listener({ environmentId, starId, names });

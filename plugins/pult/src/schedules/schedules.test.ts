@@ -28,6 +28,7 @@ Time for the standup.
  */
 const harnessWith = (
   fileSystem: (fs: FileSystem.FileSystem) => FileSystem.FileSystem = (fs) => fs,
+  form: Star["form"] = "folder",
 ) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-10T08:00:00Z"));
@@ -44,6 +45,7 @@ const harnessWith = (
       created: "2026-11-01T00:00:00.000Z",
       defaultChannel: "main",
       root,
+      form,
       projectId: ProjectId.make("project-1"),
     };
     const deliveries: Delivery[] = [];
@@ -199,6 +201,17 @@ describe("the pass", () => {
         ["Ship it.", "release-42"],
         ["Time for the standup.", undefined],
       ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads no schedule of a bundle Star: its events are its watchers'", () =>
+    Effect.gen(function* () {
+      const h = yield* harnessWith(undefined, "bundle");
+      yield* h.write("standup", STANDUP, "2026-11-10T08:00:00Z");
+      yield* h.clock("2026-11-10T09:00:04Z");
+      yield* h.pass;
+      assert.deepStrictEqual(h.deliveries, []);
+      assert.deepStrictEqual(yield* h.view, []);
     }).pipe(Effect.scoped),
   );
 

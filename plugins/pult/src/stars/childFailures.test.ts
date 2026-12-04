@@ -38,6 +38,7 @@ const harness = Effect.gen(function* () {
     created: "2026-11-01T00:00:00.000Z",
     defaultChannel: "main",
     root: "/stars/beta",
+    form: "folder",
     projectId: ProjectId.make("project-star"),
   };
   const deliveries: Delivery[] = [];

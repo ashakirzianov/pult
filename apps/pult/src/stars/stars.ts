@@ -11,7 +11,7 @@ import type { RouteChannel, RouteModel, RouteSchedule, StarsAnswer } from "./plu
 /** A Star's home: its folder and project on one environment, as that environment's plugin serves it. */
 export interface StarHome {
   readonly environmentId: string;
-  /** The environment's Stars directory, which holds the folder. */
+  /** The environment's Stars directory, which holds the folder of a Star of the old form; a bundle, the new form, lies beside it in `.pult`. */
   readonly directory: string;
   /** The folder's host path, the root of the Star's repository on this environment (`syncing.ts`). */
   readonly root: string;

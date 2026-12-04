@@ -37,18 +37,24 @@ import { asksFolderOf } from "./forAsks.ts";
 import { type Channel, isChannel, taggedChannel } from "./channels.ts";
 import {
   AGENTS_FILE,
+  HEAD_FILE,
+  headText,
   starFolder,
   INSTRUCTIONS_FILE,
   isStarRoot,
   newRecord,
+  parseHead,
   parseRecord,
   RECORD_FILE,
   type RecordFields,
   recordText,
+  STAR_BUNDLE_SUFFIX,
   STAR_PROJECT_ICON,
+  type StarForm,
   type StarRecord,
   STARS_DIRECTORY,
   starName,
+  withHeadFields,
   withRecordFields,
 } from "./record.ts";
 import {
@@ -118,6 +124,8 @@ export interface Star {
   readonly misnamedDefaultChannel?: string | undefined;
   readonly root: string;
   readonly projectId: ProjectId;
+  /** Its form: a folder of the Stars directory, or a bundle of `.pult` itself (`record.ts`). */
+  readonly form: StarForm;
 }
 
 /**
@@ -170,14 +178,27 @@ export interface ChannelSettingsView {
 }
 
 export class StarsError extends Schema.TaggedError<StarsError>()("StarsError", {
-  operation: Schema.Literals(["find", "create", "write-record", "write-settings", "look", "read"]),
+  operation: Schema.Literals([
+    "find",
+    "create",
+    "write-record",
+    "write-settings",
+    "look",
+    "read",
+    "converse",
+  ]),
   starId: Schema.optional(Schema.String),
   cause: Schema.Defect(),
 }) {
   override get message(): string {
+    if (this.operation === "converse") return NO_CHANNELS(this.starId ?? "");
     return `Pult could not ${this.operation} the Stars${this.starId === undefined ? "" : ` (${this.starId})`}.`;
   }
 }
+
+/** Why a Star of the new form takes no conversation: channels leave the Star (design §10), and are not built yet. */
+const NO_CHANNELS = (starId: string) =>
+  `The Star ${starId} is of the new form, a bundle, which holds no conversation per channel: its channels are not built yet.`;
 
 /** A Star's own request to sleep at the end of `runId`, made at `calledAt`. */
 export interface StarSleepRequest {
@@ -202,7 +223,10 @@ export type SleepByHand =
   | { readonly slept: false; readonly asleep: true };
 
 export interface Stars {
+  /** The old form's Stars directory, `.pult/stars`, which the page watches and the schedules read. */
   readonly directory: string;
+  /** The new form's, `.pult` itself, where a Star is a bundle `<name>.star` beside `monore/` and `asks/`. */
+  readonly bundleDirectory: string;
   readonly list: Effect.Effect<ReadonlyArray<Star>, StarsError>;
   readonly get: (id: string) => Effect.Effect<Star | undefined, StarsError>;
   /** The Star whose conversation the thread is, a root thread of its project no fenced link started, and its channel. */
@@ -246,10 +270,11 @@ export interface Stars {
     star: Star,
     threadId: string,
   ) => Effect.Effect<(Transcript & { readonly name: string }) | undefined, StarsError>;
-  /** A Star in a fresh folder named after `name` (`starFolder`), fixed from then on; with `ifNone`, the one there while the server has any, whatever the name. */
+  /** A Star in a fresh folder named after `name` (`starFolder`), fixed from then on, in the old form unless `form` names the bundle; with `ifNone`, the one there while the server has any, whatever the name and form. */
   readonly create: (options: {
     readonly ifNone: boolean;
     readonly name?: string | undefined;
+    readonly form?: StarForm | undefined;
   }) => Effect.Effect<Star, StarsError>;
   readonly upkeep: Effect.Effect<void>;
   readonly setRecord: (star: Star, fields: RecordFields) => Effect.Effect<Star, StarsError>;
@@ -344,6 +369,17 @@ export const make = Effect.gen(function* () {
   >();
 
   const directory = yield* starsDirectory(config, yield* HostProcess.HomeDirectory, path);
+  const bundleDirectory = path.dirname(directory);
+  /** The form of the Star a project rooted at `root` would be, by where the root is; undefined for a root of neither directory. */
+  const formOf = (root: string): StarForm | undefined => {
+    const resolved = path.resolve(root);
+    const parent = path.dirname(resolved);
+    if (parent === directory) return "folder";
+    const name = path.basename(resolved);
+    return parent === bundleDirectory && name.endsWith(STAR_BUNDLE_SUFFIX) && !name.startsWith(".")
+      ? "bundle"
+      : undefined;
+  };
   const environmentId = yield* environment.getEnvironmentId;
   const serverLock = yield* Semaphore.make(1);
   /** The lock of `locks` for the Star, made at its first use. */
@@ -365,25 +401,26 @@ export const make = Effect.gen(function* () {
     Effect.flatMap(fs.exists(file), (there) =>
       there ? fs.readFileString(file) : Effect.undefined,
     );
-  const readRecordAt = (root: string) =>
-    Effect.map(readOptional(path.join(root, RECORD_FILE)), (text) =>
-      text === undefined ? undefined : parseRecord(text),
+  const recordFileOf = (form: StarForm) => (form === "folder" ? RECORD_FILE : HEAD_FILE);
+  const parseOf = (form: StarForm) => (form === "folder" ? parseRecord : parseHead);
+  const readRecordAt = (root: string, form: StarForm) =>
+    Effect.map(readOptional(path.join(root, recordFileOf(form))), (text) =>
+      text === undefined ? undefined : parseOf(form)(text),
     );
 
   /** The Stars with their projects: two folders carrying one id are no Star, and logged. */
   const find = Effect.fn("Stars.find")(
     function* () {
       const shells = yield* projects.listShells();
-      const candidates = shells.filter(
-        (project) =>
-          project.archivedAt == null &&
-          path.dirname(path.resolve(project.workspaceRoot)) === directory,
-      );
+      const candidates = shells.flatMap((project) => {
+        const form = project.archivedAt == null ? formOf(project.workspaceRoot) : undefined;
+        return form === undefined ? [] : [{ project, form }];
+      });
       const read = yield* Effect.forEach(
         candidates,
-        (project) =>
-          Effect.map(readRecordAt(project.workspaceRoot), (record) =>
-            record === undefined ? [] : [{ record, project }],
+        ({ project, form }) =>
+          Effect.map(readRecordAt(project.workspaceRoot, form), (record) =>
+            record === undefined ? [] : [{ record, project, form }],
           ),
         { concurrency: 8 },
       );
@@ -398,15 +435,20 @@ export const make = Effect.gen(function* () {
       }
       return found
         .filter((each) => byId.get(each.record.id)?.length === 1)
-        .map(({ record, project }) => ({
-          star: starOf(record, project.workspaceRoot, project.id),
+        .map(({ record, project, form }) => ({
+          star: starOf(record, project.workspaceRoot, project.id, form),
           title: project.title,
         }));
     },
     Effect.mapError((cause) => new StarsError({ operation: "find", cause })),
   );
 
-  const starOf = (record: StarRecord, root: string, projectId: ProjectId): Star => ({
+  const starOf = (
+    record: StarRecord,
+    root: string,
+    projectId: ProjectId,
+    form: StarForm,
+  ): Star => ({
     id: record.id,
     name: record.name,
     description: record.description,
@@ -418,6 +460,7 @@ export const make = Effect.gen(function* () {
       : { misnamedDefaultChannel: record.misnamedDefaultChannel }),
     root,
     projectId,
+    form,
   });
 
   const list = Effect.map(find(), (found) => found.map((each) => each.star));
@@ -431,18 +474,29 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  /** Makes each folder with a record and no project a project, then keeps `AGENTS.md` and titles up; each step logged and left to the next pass where it fails. */
+  /** The folders of either directory that may hold a Star, with the form each would be. */
+  const starFolders = Effect.gen(function* () {
+    const found: Array<{ readonly root: string; readonly form: StarForm }> = [];
+    for (const parent of [directory, bundleDirectory]) {
+      if (!(yield* fs.exists(parent))) continue;
+      for (const entry of yield* fs.readDirectoryEntries(parent)) {
+        const root = path.join(parent, entry.name);
+        const form = entry.type === "Directory" ? formOf(root) : undefined;
+        if (form !== undefined && !entry.name.startsWith(".")) found.push({ root, form });
+      }
+    }
+    return found;
+  });
+
+  /** Makes each folder with a record and no project a project, then keeps `AGENTS.md` (the old form's alone) and titles up; each step logged and left to the next pass where it fails. */
   const keepUp = Effect.gen(function* () {
-    if (!(yield* fs.exists(directory))) return;
-    const entries = yield* fs.readDirectoryEntries(directory);
     const owned = new Set(
       (yield* projects.listShells()).map((project) => path.resolve(project.workspaceRoot)),
     );
-    for (const entry of entries) {
-      const root = path.join(directory, entry.name);
-      if (entry.type !== "Directory" || entry.name.startsWith(".") || owned.has(root)) continue;
+    for (const { root, form } of yield* starFolders) {
+      if (owned.has(root)) continue;
       yield* Effect.gen(function* () {
-        const record = yield* readRecordAt(root);
+        const record = yield* readRecordAt(root, form);
         if (record === undefined) return;
         const project = yield* projects.create({
           commandId: CommandId.make(yield* newId),
@@ -460,7 +514,8 @@ export const make = Effect.gen(function* () {
     for (const { star, title } of yield* find()) {
       yield* Effect.gen(function* () {
         const agents = path.join(star.root, AGENTS_FILE);
-        if (agentsOutdated(yield* readOptional(agents)))
+        // Pult writes no instructions into a bundle (design §10).
+        if (star.form === "folder" && agentsOutdated(yield* readOptional(agents)))
           yield* fs.writeFileString(agents, AGENTS_TEXT);
         if (title !== starName(star))
           yield* projects.update({
@@ -718,16 +773,31 @@ export const make = Effect.gen(function* () {
     } satisfies Conversations;
   });
 
+  /** The old form's channels, conversations per channel, refused to a bundle, so nothing of theirs is written into it. */
+  const channelsOf = (star: Star) =>
+    star.form === "bundle"
+      ? Effect.fail(
+          new StarsError({ operation: "converse", starId: star.id, cause: NO_CHANNELS(star.id) }),
+        )
+      : Effect.void;
+
   const withConversation: Stars["withConversation"] = (star, channel, use) =>
-    look(
-      star,
-      Effect.gen(function* () {
-        const conversations = yield* sleepDue(star).pipe(
-          Effect.andThen(conversationsOf(star, channel)),
-          Effect.mapError((cause) => new StarsError({ operation: "look", starId: star.id, cause })),
-        );
-        return yield* use(conversations).pipe(Effect.provideService(HeldStarLock, star.projectId));
-      }),
+    Effect.andThen(
+      channelsOf(star),
+      look(
+        star,
+        Effect.gen(function* () {
+          const conversations = yield* sleepDue(star).pipe(
+            Effect.andThen(conversationsOf(star, channel)),
+            Effect.mapError(
+              (cause) => new StarsError({ operation: "look", starId: star.id, cause }),
+            ),
+          );
+          return yield* use(conversations).pipe(
+            Effect.provideService(HeldStarLock, star.projectId),
+          );
+        }),
+      ),
     );
 
   /** A launch the guard could not decide on fails, as a delivery that cannot look does. */
@@ -746,22 +816,21 @@ export const make = Effect.gen(function* () {
       )
         return yield* launch;
       if ((yield* HeldStarLock) === input.projectId) return yield* launch;
-      // A Star's project is a folder of the Stars directory; a worker's launch elsewhere reads no record.
+      // A Star's project is a folder of a Stars directory; a worker's launch elsewhere reads no record.
       const star = yield* Effect.gen(function* () {
         const project = yield* projects.getShell(input.projectId);
-        if (
-          project._tag === "None" ||
-          path.dirname(path.resolve(project.value.workspaceRoot)) !== directory
-        )
+        if (project._tag === "None" || formOf(project.value.workspaceRoot) === undefined)
           return null;
         return (yield* list).find((each) => each.projectId === input.projectId);
       }).pipe(Effect.mapError(undecided));
       if (star === null) return yield* launch;
-      // A folder of the Stars directory with no Star read: its record mid-write, broken, or one id in two folders.
+      // A folder of a Stars directory with no Star read: its record mid-write, broken, or one id in two folders.
       if (star === undefined)
         return yield* undecided({
           message: "its folder in the Stars directory has no record Pult can read as a Star's",
         });
+      if (star.form === "bundle")
+        return yield* new ThreadLaunchGuard.ThreadLaunchRefusal({ message: NO_CHANNELS(star.id) });
       return yield* lockOf(star).withPermits(1)(
         Effect.gen(function* () {
           // A conversation due to sleep sleeps first, as a delivery's look puts it.
@@ -948,6 +1017,7 @@ export const make = Effect.gen(function* () {
     channel: Channel,
     changes: ChannelSettingsChanges,
   ) {
+    yield* channelsOf(star);
     yield* writeChannelSettings(star.root, channel, changes).pipe(
       settingsLock.withPermits(1),
       Effect.provide(resolving),
@@ -1001,16 +1071,26 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  /** The first folder of the directory with nothing at it: `base`, then `base-2` and on. */
-  const freshRoot = Effect.fn("Stars.freshRoot")(function* (base: string) {
+  /** The first folder of the form's directory with nothing at it: `base`, then `base-2` and on, a bundle's with its suffix. */
+  const freshRoot = Effect.fn("Stars.freshRoot")(function* (base: string, form: StarForm) {
+    const [parent, suffix] =
+      form === "folder" ? [directory, ""] : [bundleDirectory, STAR_BUNDLE_SUFFIX];
     for (let index = 1; ; index += 1) {
-      const root = path.join(directory, index === 1 ? base : `${base}-${index}`);
+      const root = path.join(parent, `${index === 1 ? base : `${base}-${index}`}${suffix}`);
       if (!(yield* fs.exists(root))) return root;
     }
   });
 
   const create = Effect.fn("Stars.create")(
-    function* ({ ifNone, name }: { readonly ifNone: boolean; readonly name?: string | undefined }) {
+    function* ({
+      ifNone,
+      name,
+      form = "folder",
+    }: {
+      readonly ifNone: boolean;
+      readonly name?: string | undefined;
+      readonly form?: StarForm | undefined;
+    }) {
       yield* keepUp;
       if (ifNone) {
         const there = (yield* list).toSorted((left, right) =>
@@ -1018,7 +1098,7 @@ export const make = Effect.gen(function* () {
         )[0];
         if (there !== undefined) return there;
       }
-      const root = yield* freshRoot(starFolder(name));
+      const root = yield* freshRoot(starFolder(name), form);
       const record = newRecord(yield* newId, DateTime.formatIso(yield* DateTime.now), name);
       const project = yield* projects.create({
         commandId: CommandId.make(yield* newId),
@@ -1027,6 +1107,12 @@ export const make = Effect.gen(function* () {
         workspaceRoot: root,
         createWorkspaceRootIfMissing: true,
       });
+      if (form === "bundle") {
+        // The head alone: the bundle holds no instructions, settings or `AGENTS.md` of Pult's (design §7, §10).
+        yield* fs.writeFileString(path.join(root, HEAD_FILE), headText(record));
+        yield* setIcon(project.id);
+        return starOf(record, project.workspaceRoot, project.id, form);
+      }
       // The default channel is the one the user talks in: it never ends for its size.
       const settings = path.join(root, settingsFile(record.defaultChannel));
       yield* fs.makeDirectory(path.dirname(settings), { recursive: true });
@@ -1036,7 +1122,7 @@ export const make = Effect.gen(function* () {
       // Written last: the record is what makes the folder a Star.
       yield* fs.writeFileString(path.join(root, RECORD_FILE), recordText(record));
       yield* setIcon(project.id);
-      return starOf(record, project.workspaceRoot, project.id);
+      return starOf(record, project.workspaceRoot, project.id, form);
     },
     Effect.mapError((cause) =>
       isStarsError(cause) ? cause : new StarsError({ operation: "create", cause }),
@@ -1046,17 +1132,18 @@ export const make = Effect.gen(function* () {
 
   const setRecord = Effect.fn("Stars.setRecord")(
     function* (star: Star, fields: RecordFields) {
-      const file = path.join(star.root, RECORD_FILE);
+      const file = path.join(star.root, recordFileOf(star.form));
       const text = yield* fs.readFileString(file);
-      const written = withRecordFields(text, fields);
-      const record = parseRecord(written);
+      const written =
+        star.form === "folder" ? withRecordFields(text, fields) : withHeadFields(text, fields);
+      const record = written === undefined ? undefined : parseOf(star.form)(written);
       if (record?.id !== star.id)
         return yield* new StarsError({
           operation: "write-record",
           starId: star.id,
           cause: "The record no longer names this Star.",
         });
-      if (written !== text) yield* fs.writeFileString(file, written);
+      if (written !== undefined && written !== text) yield* fs.writeFileString(file, written);
       const project = yield* projects.getShell(star.projectId);
       if (project._tag === "Some" && project.value.title !== starName(record))
         yield* projects.update({
@@ -1064,7 +1151,7 @@ export const make = Effect.gen(function* () {
           projectId: star.projectId,
           title: starName(record),
         });
-      return starOf(record, star.root, star.projectId);
+      return starOf(record, star.root, star.projectId, star.form);
     },
     (effect, star) =>
       Effect.mapError(effect, (cause) =>
@@ -1092,6 +1179,7 @@ export const make = Effect.gen(function* () {
 
   return {
     directory,
+    bundleDirectory,
     list,
     get,
     ofThread,

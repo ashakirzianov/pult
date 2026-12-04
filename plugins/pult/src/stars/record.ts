@@ -1,9 +1,23 @@
-// A Star's folder and its record in `.pult/star.yaml`: the layout, the parse, the text, and the
-// rewrite that keeps the Star's other lines. The plugin is the format's only reader and writer.
+// A Star's folder and its record, in either form the plugin serves until the old one's code is removed
+// (monore `pult/decisions/star-bundle.md`): a folder of `.pult/stars` with its record in `.pult/star.yaml`,
+// or the bundle `.pult/<name>.star` whose head's front matter is its record. The layout, the parse, the
+// text, and the rewrite that keeps the Star's other lines. The plugin is the formats' only reader and writer.
 import { type Channel, isChannel } from "./channels.ts";
 
-/** Where a server's Stars live, beside its home (`directory.ts`). */
+/** Where a server's Stars of the old form live, beside its home (`starsDirectory`). */
 export const STARS_DIRECTORY = ".pult/stars";
+
+/**
+ * A Star's form: `folder`, a folder of `.pult/stars` with `.pult/star.yaml` and the `AGENTS.md` Pult
+ * writes; `bundle`, a folder `<name>.star` of `.pult` itself, its record its head's front matter.
+ */
+export type StarForm = "folder" | "bundle";
+
+/** The suffix of a Star's bundle, which tells it from what else `.pult` holds (`monore/`, `asks/`). */
+export const STAR_BUNDLE_SUFFIX = ".star";
+
+/** A bundle's head, which holds its record in its front matter. */
+export const HEAD_FILE = "bundle.md";
 
 /** The folder a Star with no name is created in, then `star-2`, `star-3` and on. */
 const DEFAULT_STAR_FOLDER = "star";
@@ -67,9 +81,12 @@ export interface RecordFields {
 /** How a Star is named where it has no name: its project's title, the page's card. */
 export const starName = (record: Pick<StarRecord, "name">) => record.name.trim() || "Star";
 
-/** Whether a project's root is a folder of a `.pult/stars` directory, ours or another home's. */
+/** Whether a project's root is a folder of a `.pult/stars` directory or a `.star` bundle of a `.pult`, ours or another home's. */
 export function isStarRoot(root: string): boolean {
-  return /(^|[/\\])\.pult[/\\]stars[/\\][^/\\]+[/\\]?$/.test(root);
+  return (
+    /(^|[/\\])\.pult[/\\]stars[/\\][^/\\]+[/\\]?$/.test(root) ||
+    /(^|[/\\])\.pult[/\\][^/\\.][^/\\]*\.star[/\\]?$/.test(root)
+  );
 }
 
 /** A text's front matter as its lines, and where its body starts; undefined for a text without one. */
@@ -168,6 +185,29 @@ export function withRecordFields(text: string, changes: RecordFields): string {
   return lines.map((line) => line + newline).join("");
 }
 
+/**
+ * The record in a bundle's head, its front matter, which is one wherever it holds an `id`; undefined for a
+ * head without. The head names no default channel: channels leave the Star in the new form (design §10), so
+ * a bundle's is `main` until the old form's code is removed.
+ */
+export function parseHead(text: string): StarRecord | undefined {
+  const matter = frontMatter(text);
+  if (matter === undefined) return undefined;
+  const record = parseRecord(matter.lines.join("\n"));
+  if (record === undefined) return undefined;
+  const { misnamedDefaultChannel: _, ...rest } = record;
+  return { ...rest, defaultChannel: MAIN_CHANNEL };
+}
+
+/** A head's `text` with `changes` written into its front matter as `withRecordFields` writes a record, its body kept; undefined for a head without front matter. */
+export function withHeadFields(text: string, changes: RecordFields): string | undefined {
+  const matter = frontMatter(text);
+  if (matter === undefined) return undefined;
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  const block = matter.lines.map((line) => line + newline).join("");
+  return `---${newline}${withRecordFields(block, changes)}---${newline}${text.slice(matter.bodyStart)}`;
+}
+
 export function newRecord(id: string, created: string, name = ""): StarRecord {
   return { id, name, description: "", tint: DEFAULT_TINT, created, defaultChannel: MAIN_CHANNEL };
 }
@@ -179,5 +219,17 @@ description: ${quoted(record.description)}
 tint: ${quoted(record.tint)}
 created: ${quoted(record.created)}
 default-channel: ${quoted(record.defaultChannel)}
+`;
+}
+
+/** A new bundle's head: its record as the front matter, the fields `parseHead` reads, and no body. */
+export function headText(record: StarRecord): string {
+  return `---
+id: ${quoted(record.id)}
+name: ${quoted(record.name)}
+description: ${quoted(record.description)}
+tint: ${quoted(record.tint)}
+created: ${quoted(record.created)}
+---
 `;
 }

@@ -140,6 +140,21 @@ function starsTouched(
 }
 
 /**
+ * Whether the page watches `answer`'s Stars directory: while a Star of its
+ * is a folder there. A bundle (`.pult/<name>.star`, the Star's new form)
+ * lies beside it, and a server whose Stars are all bundles may have no
+ * such directory to watch.
+ */
+export function watchesDirectory(answer: WatchedStars): boolean {
+  const slashed = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
+  const directory = slashed(answer.directory);
+  return answer.stars.some((star) => {
+    const root = slashed(star.root);
+    return root.slice(0, root.lastIndexOf("/")) === directory;
+  });
+}
+
+/**
  * The Stars of `answer` a batch of changes may have rewritten a transcript
  * of their default channel for, which the fold shows, as a conversation
  * un-settled and settled again does: a change to the Star's

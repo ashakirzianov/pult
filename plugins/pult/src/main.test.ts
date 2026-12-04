@@ -636,6 +636,11 @@ it.effect("the server activates the plugin, which lists stars in about and serve
       (yield* send("POST", `/stars/${star.id}/channels/work/settings`, "reader", {})).status,
     ).toBe(403);
     expect((yield* send("POST", "/stars/upkeep", "writer")).body.stars).toHaveLength(1);
+
+    // The new form only where the body names it.
+    const bundle = yield* send("POST", "/stars", "writer", { name: "Lyra", form: "bundle" });
+    expect(bundle.body).toMatchObject({ name: "Lyra", form: "bundle" });
+    expect((yield* send("POST", "/stars", "writer", { form: "star" })).status).toBe(400);
   }).pipe(Effect.scoped, Effect.provide(services)),
 );
 

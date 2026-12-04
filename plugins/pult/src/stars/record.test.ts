@@ -102,6 +102,16 @@ describe("isStarRoot", () => {
     assert.strictEqual(isStarRoot("/Users/anton/.pult/stars/star/.pult"), false);
     assert.strictEqual(isStarRoot("/Users/anton/repos/stars/star"), false);
   });
+
+  it("is also a bundle `<name>.star` of a .pult directory, and nothing deeper or dotted", () => {
+    assert.strictEqual(isStarRoot("/Users/anton/.pult/vega.star"), true);
+    assert.strictEqual(isStarRoot("/Users/anton/.pult/vega.star/"), true);
+    assert.strictEqual(isStarRoot("C:\\Users\\anton\\.pult\\vega.star"), true);
+    assert.strictEqual(isStarRoot("/Users/anton/.pult/vega.star/notes"), false);
+    assert.strictEqual(isStarRoot("/Users/anton/.pult/.vega.star"), false);
+    assert.strictEqual(isStarRoot("/Users/anton/.pult/asks"), false);
+    assert.strictEqual(isStarRoot("/Users/anton/x.pult/vega.star"), false);
+  });
 });
 
 describe("starFolder", () => {

@@ -620,6 +620,30 @@ describe("deliver", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "refuses a bundle Star a conversation: a message, a channel's launch, a channel's settings",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        const lyra = yield* h.stars.create({ ifNone: false, name: "Lyra", form: "bundle" });
+        const message = yield* h
+          .deliver({ star: lyra, text: "Hello", from: standup, key: "k1", sender: "plugin" })
+          .pipe(Effect.flip);
+        assert.include(message.message, "is of the new form, a bundle");
+        const launch = yield* h
+          .pageLaunch("p1", "main", { projectId: lyra.projectId })
+          .pipe(Effect.flip);
+        assert.include(launch.message, "is of the new form, a bundle");
+        const settings = yield* h.stars
+          .setChannelSettings(lyra, "main", { rotateOnContext: "never" })
+          .pipe(Effect.flip);
+        assert.strictEqual(settings.operation, "converse");
+        // Nothing launched, and nothing of the old form's written into the bundle.
+        assert.strictEqual(h.launches.launches.length, 0);
+        assert.deepStrictEqual(yield* h.fs.readDirectory(lyra.root), ["bundle.md"]);
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("makes one thread of a launch racing a message into a sleeping channel", () =>
     Effect.gen(function* () {
       const h = yield* harness;
