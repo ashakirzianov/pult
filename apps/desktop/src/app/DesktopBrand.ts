@@ -102,6 +102,17 @@ export interface DesktopBrand {
    * relative to the repository's root, exports. Without it the text is upstream's.
    */
   readonly upstreamText?: { readonly connectName: string; readonly kept: string };
+  /**
+   * The web client's line about data and the page it links, in place of upstream's notices about
+   * usage data and T3's privacy policy (`apps/web/src/branding.logic.ts`). Without it they are upstream's.
+   */
+  readonly dataNotice?: {
+    readonly welcome: string;
+    readonly title: string;
+    readonly description: string;
+    readonly action: string;
+    readonly url: string;
+  };
 }
 
 export type DesktopBrandOverride = Partial<DesktopBrand>;

@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import { decodeMsg } from "gt-react";
 
 import { webBrand } from "~/branding";
+import type { DataNotice } from "~/branding.logic";
 
 import {
   filterAvailableSettingsSearchItems,
@@ -58,18 +59,38 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
-  it.each([
-    ["privacy policy", "privacy-policy", "hidesDataNotices"],
-    ["agent feedback", "agent-feedback", "hidesAgentFeedback"],
-  ] as const)("finds the %s unless the brand hides it", (query, id, hides) => {
-    const found = () => searchSettings(query).map((item) => item.id);
-    expect(found()).toContain(id);
-    const brand: Record<typeof hides, boolean> = webBrand;
-    brand[hides] = true;
+  it("finds the agent feedback unless the brand hides it", () => {
+    const found = () => searchSettings("agent feedback").map((item) => item.id);
+    expect(found()).toContain("agent-feedback");
+    const brand: { hidesAgentFeedback: boolean } = webBrand;
+    brand.hidesAgentFeedback = true;
     try {
-      expect(found()).not.toContain(id);
+      expect(found()).not.toContain("agent-feedback");
     } finally {
-      brand[hides] = false;
+      brand.hidesAgentFeedback = false;
+    }
+  });
+
+  it("finds the brand's row about data in the privacy policy's place", () => {
+    expect(searchSettings("privacy policy").map((item) => item.id)).toContain("privacy-policy");
+    const brand: { dataNotice: DataNotice | null } = webBrand;
+    brand.dataNotice = {
+      welcome: "A brand's line:",
+      title: "Brand and data",
+      description: "A brand's description.",
+      action: "Open",
+      url: "https://example.com/data",
+    };
+    try {
+      expect(searchSettings("privacy policy").map((item) => item.id)).not.toContain(
+        "privacy-policy",
+      );
+      expect(searchSettings("Brand and data")[0]).toMatchObject({
+        id: "privacy-policy",
+        title: "Brand and data",
+      });
+    } finally {
+      brand.dataNotice = null;
     }
   });
 

@@ -1,5 +1,11 @@
+// @effect-diagnostics nodeBuiltinImport:off -- electron-updater runs outside Effect, on Node's own modules.
+import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
+import type { AppAdapter } from "electron-updater/out/AppAdapter.js";
+import { AppUpdater } from "electron-updater/out/AppUpdater.js";
 import { GitHubProvider } from "electron-updater/out/providers/GitHubProvider.js";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -105,3 +111,69 @@ describe("GitHubProvider nightly lookup", () => {
     });
   });
 });
+
+// Pult: its electron-updater patch drops the installation ID from update checks (`data-notice`).
+describe("AppUpdater update check", () => {
+  it("sends no installation ID, and keeps none for a release without a staged rollout", async () => {
+    const userData = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "updater-id-"));
+    const sent: Array<Record<string, unknown>> = [];
+    const request = async ({ path = "", headers }: RecordedRequest) => {
+      sent.push({ ...headers });
+      if (path === `${REPO}/releases.atom`) return atomFeed(["v1.0.1"]);
+      if (path === `${REPO}/releases/latest`) return JSON.stringify({ tag_name: "v1.0.1" });
+      if (path?.endsWith(".yml")) return "version: 1.0.1\npath: T3-Code.zip\nsha512: abc\n";
+      throw new Error(`unexpected request: ${path}`);
+    };
+    const app: AppAdapter = {
+      version: "1.0.0",
+      name: "T3 Code",
+      isPackaged: true,
+      appUpdateConfigPath: NodePath.join(userData, "app-update.yml"),
+      userDataPath: userData,
+      baseCachePath: userData,
+      whenReady: async () => undefined,
+      relaunch: () => undefined,
+      quit: () => undefined,
+      onQuit: () => undefined,
+    };
+    const updater = new CheckOnlyUpdater(app, request);
+    updater.autoDownload = false;
+    updater.logger = null;
+    updater.setFeedURL({ provider: "github", owner: "pingdotgg", repo: "t3code" });
+
+    try {
+      const result = await updater.checkForUpdates();
+
+      expect(result?.isUpdateAvailable).toBe(true);
+      expect(sent.length).toBeGreaterThan(0);
+      for (const headers of sent) {
+        expect(Object.keys(headers).map((name) => name.toLowerCase())).not.toContain(
+          "x-user-staging-id",
+        );
+      }
+      expect(NodeFS.readdirSync(userData)).not.toContain(".updaterId");
+    } finally {
+      NodeFS.rmSync(userData, { recursive: true, force: true });
+    }
+  });
+});
+
+interface RecordedRequest {
+  readonly path?: string | null;
+  readonly headers?: Record<string, unknown> | null;
+}
+
+/** An updater with no Electron behind it, whose requests go to `request`; it never downloads or installs. */
+class CheckOnlyUpdater extends AppUpdater {
+  constructor(app: AppAdapter, request: (options: RecordedRequest) => Promise<string>) {
+    super(null, app);
+    // The executor the providers send through, which electron-updater's typings leave out.
+    Object.assign(this, { httpExecutor: { request } });
+  }
+  protected doDownloadUpdate(): Promise<Array<string>> {
+    throw new Error("not downloaded in this test");
+  }
+  quitAndInstall(): void {
+    throw new Error("not installed in this test");
+  }
+}

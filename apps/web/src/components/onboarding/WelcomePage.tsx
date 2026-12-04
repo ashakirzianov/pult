@@ -44,6 +44,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_URL, webBrand } from "../../branding";
+import type { DataNotice } from "../../branding.logic";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -355,8 +356,12 @@ export function WelcomePage({
                 </Button>
               </div>
             </div>
-            {/* Pult: a brand can hide it. */}
-            {webBrand.hidesDataNotices ? null : <TelemetryNotice environmentId={environmentId} />}
+            {/* Pult: a brand shows its own line in its place. */}
+            {webBrand.dataNotice === null ? (
+              <TelemetryNotice environmentId={environmentId} />
+            ) : (
+              <BrandDataNotice notice={webBrand.dataNotice} />
+            )}
           </div>
         </div>
       </div>
@@ -399,6 +404,24 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
           </T>
         </>
       )}
+    </p>
+  );
+}
+
+// Pult: the brand's line about data, in the telemetry notice's place and look.
+function BrandDataNotice({ notice }: { readonly notice: DataNotice }) {
+  return (
+    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
+      {notice.welcome}{" "}
+      <a
+        className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
+        href={notice.url}
+        target="_blank"
+        rel="noreferrer noopener"
+      >
+        {notice.title}
+      </a>
+      .
     </p>
   );
 }

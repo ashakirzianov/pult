@@ -111,6 +111,14 @@ const brand: DesktopBrandOverride = {
     t3Repository: false,
     t3Connect: false,
   },
+  // The served web client's line about data, Anton's words, linking `PRIVACY.md` (`data-notice`).
+  dataNotice: {
+    welcome: "Pult collects no usage data. What it sends, and to whom:",
+    title: "Pult and your data",
+    description: "What Pult sends from your computer, and to whom.",
+    action: "View",
+    url: `https://github.com/${UPDATE_FEED_REPOSITORY}/blob/main/PRIVACY.md`,
+  },
   // Pult offers no T3 Connect, so its name is neutral (`upstream-text-renamed-at-build`).
   upstreamText: {
     connectName: "Hosted Connect",

@@ -23,7 +23,7 @@ export const webBrand: WebBrand =
         productionStageLabel: true,
         wordmarkUrl: null,
         t3Repository: true,
-        hidesDataNotices: false,
+        dataNotice: null,
         hidesAgentFeedback: false,
         renamesUpstreamText: false,
       }

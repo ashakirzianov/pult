@@ -1738,16 +1738,22 @@ export function settingsForThisPlatform(
   items: ReadonlyArray<SettingsSearchItem>,
 ): ReadonlyArray<SettingsSearchItem> {
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
-  return items.filter(
+  const available = items.filter(
     (item) =>
-      // Pult: a brand can hide the rows.
-      (!webBrand.hidesDataNotices || item.id !== "privacy-policy") &&
+      // Pult: a brand can hide the row.
       (!webBrand.hidesAgentFeedback || item.id !== "agent-feedback") &&
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
       (!item.windowsOnly || isWindowsPlatform(platform)),
   );
+  // Pult: a brand's own row about data takes the privacy policy's place.
+  const dataNotice = webBrand.dataNotice;
+  return dataNotice === null
+    ? available
+    : available.map((item) =>
+        item.id === "privacy-policy" ? { ...item, title: dataNotice.title } : item,
+      );
 }
 
 function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray<string>): number {

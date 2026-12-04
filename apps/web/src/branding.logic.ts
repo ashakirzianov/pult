@@ -17,6 +17,19 @@ export function resolveHostedAppChannelLabel(channel: string | null | undefined)
   return normalized === "nightly" ? "Nightly" : normalized === "latest" ? "Latest" : null;
 }
 
+/** Pult: a brand's own line about data, and the page it links (`DesktopBrand.dataNotice`). */
+export interface DataNotice {
+  /** The welcome page's line, before the link. */
+  readonly welcome: string;
+  /** The link's text, and the title of its row under Settings, Legal. */
+  readonly title: string;
+  /** The row's description. */
+  readonly description: string;
+  /** The row's button. */
+  readonly action: string;
+  readonly url: string;
+}
+
 /** Pult: what the web build takes from its brand (`apps/desktop/src/app/DesktopBrand.ts`). */
 export interface WebBrand {
   readonly baseName: string;
@@ -25,8 +38,8 @@ export interface WebBrand {
   readonly wordmarkUrl: string | null;
   /** Offers what works in T3 Code's repository: `npx t3 triage`, its issue form, its star prompt. */
   readonly t3Repository: boolean;
-  /** Hides the notices about usage data and T3's privacy policy. */
-  readonly hidesDataNotices: boolean;
+  /** Shown in place of the notices about usage data and T3's privacy policy; `null` shows those. */
+  readonly dataNotice: DataNotice | null;
   /** Hides the Agent feedback setting, for a server that has nowhere to send it. */
   readonly hidesAgentFeedback: boolean;
   /**

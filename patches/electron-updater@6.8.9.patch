@@ -1,3 +1,18 @@
+diff --git a/out/AppUpdater.js b/out/AppUpdater.js
+index d6d5debc7943011135e97124b755a41268199313..cae2aa24628265b9b30d1f98c536c478a58254f8 100644
+--- a/out/AppUpdater.js
++++ b/out/AppUpdater.js
+@@ -383,8 +383,8 @@ class AppUpdater extends events_1.EventEmitter {
+             this.clientPromise = this.configOnDisk.value.then(it => (0, providerFactory_1.createClient)(it, this, this.createProviderRuntimeOptions()));
+         }
+         const client = await this.clientPromise;
+-        const stagingUserId = await this.stagingUserIdPromise.value;
+-        client.setRequestHeaders(this.computeFinalHeaders({ "x-user-staging-id": stagingUserId }));
++        // Pult: an update check sends no installation ID; only a staged rollout's check reads one.
++        client.setRequestHeaders(this.computeFinalHeaders({}));
+         return {
+             info: await client.getLatestVersion(),
+             provider: client,
 diff --git a/out/electronHttpExecutor.js b/out/electronHttpExecutor.js
 index 0ae9e1126e1dc136977914ef1bfd46709fc9db1b..e6fb0b8aafda6ae0797d3127b5aa661b0d202ca5 100644
 --- a/out/electronHttpExecutor.js

@@ -2592,8 +2592,25 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt("Legal")}>
-        {/* Pult: a brand can hide it. */}
-        {webBrand.hidesDataNotices ? null : (
+        {/* Pult: a brand shows its own row in its place. */}
+        {webBrand.dataNotice !== null ? (
+          <SettingsRow
+            {...setting("privacy-policy")}
+            title={webBrand.dataNotice.title}
+            description={webBrand.dataNotice.description}
+            control={
+              <Button
+                render={
+                  <a href={webBrand.dataNotice.url} target="_blank" rel="noreferrer noopener" />
+                }
+                size="sm"
+                variant="outline"
+              >
+                {webBrand.dataNotice.action}
+              </Button>
+            }
+          />
+        ) : (
           <SettingsRow
             {...setting("privacy-policy")}
             description={
