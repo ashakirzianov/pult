@@ -19,5 +19,7 @@ export {
 } from "./watcher.ts";
 export { type Api, NotFound, Refused } from "./api.ts";
 export { type Bindings, type Tool, type ToolRef, tool } from "./tool.ts";
+export type { CallRecord } from "./calls.ts";
 export { monore } from "./monore.ts";
 export { pult } from "./pult.ts";
+export { deliver, type Fake, fake, test } from "./testing.ts";

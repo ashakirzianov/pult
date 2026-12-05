@@ -1,6 +1,6 @@
 /**
  * What a watcher sees of an extension's calls (design §2 and §4): the API object's type, derived
- * from the extension's RPC group (`../derive/api.ts` builds the object), and the errors a call throws.
+ * from the extension's RPC group (`./calls.ts` derives the object), and the errors a call throws.
  */
 import * as Schema from "effect/Schema";
 import type { Rpc, RpcSchema } from "effect/rpc";

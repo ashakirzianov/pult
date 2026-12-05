@@ -52,21 +52,27 @@ export const find = Effect.fn("Watchers.find")(function* (root: string) {
     if (!(yield* fs.exists(path.join(folder, "main.ts")))) continue;
     const headPath = path.join(folder, "bundle.md");
     const head = (yield* fs.exists(headPath)) ? yield* fs.readFileString(headPath) : undefined;
-    const files: Array<WatcherFile> = [];
-    const folders = [""];
-    for (let relative = folders.pop(); relative !== undefined; relative = folders.pop()) {
-      for (const child of yield* fs.readDirectoryEntries(path.join(folder, relative))) {
-        if (child.name.startsWith(".") || child.name === "node_modules") continue;
-        const at = relative === "" ? child.name : `${relative}/${child.name}`;
-        if (child.type === "Directory") folders.push(at);
-        else if (child.type === "File" && child.name.endsWith(".ts"))
-          files.push({ path: at, text: yield* fs.readFileString(path.join(folder, at)) });
-      }
-    }
-    files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-    found.push({ name, folder, enabled: isEnabled(head), files });
+    found.push({ name, folder, enabled: isEnabled(head), files: yield* filesOf(folder) });
   }
   return found.sort((left, right) => (left.name < right.name ? -1 : 1));
+});
+
+/** A watcher's `.ts` files under `folder`, by path, leaving out dot files and `node_modules`. */
+export const filesOf = Effect.fn("Watchers.filesOf")(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const files: Array<WatcherFile> = [];
+  const folders = [""];
+  for (let relative = folders.pop(); relative !== undefined; relative = folders.pop()) {
+    for (const child of yield* fs.readDirectoryEntries(path.join(folder, relative))) {
+      if (child.name.startsWith(".") || child.name === "node_modules") continue;
+      const at = relative === "" ? child.name : `${relative}/${child.name}`;
+      if (child.type === "Directory") folders.push(at);
+      else if (child.type === "File" && child.name.endsWith(".ts"))
+        files.push({ path: at, text: yield* fs.readFileString(path.join(folder, at)) });
+    }
+  }
+  return files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
 });
 
 /** A version's name: the hash of its Star, its name and its files, so two watchers never share a module. */

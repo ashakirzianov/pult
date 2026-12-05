@@ -1,13 +1,20 @@
 /**
- * The server build's plugin writing `dist/watcher/`, what the watcher typecheck reads beside a
- * version (the bundle holds Effect without declarations): `package/` with `@pult/watcher`'s sources,
- * `effect/` with Effect's declarations they reach. It stops the build where the package fails its check.
+ * The server build's plugin writing `dist/watcher/`: `@pult/watcher`'s sources, the Effect declarations
+ * they reach (the bundle has none) and `pult_watcher_guide`'s files; and `pult_watcher_check`'s child
+ * as `dist/watcherCheck.mjs`. It stops the build where the package fails its check.
  */
 import { declarations } from "./typecheck.ts";
 
-/** What the pack's bundler needs of a plugin here: an asset emitted once the bundle is written. */
+/** What the pack's bundler needs of a plugin here: a chunk and assets emitted beside the bundle. */
 interface PackPlugin {
   readonly name: string;
+  readonly buildStart: (this: {
+    readonly emitFile: (file: {
+      readonly type: "chunk";
+      readonly id: string;
+      readonly fileName: string;
+    }) => string;
+  }) => void;
   readonly generateBundle: (this: {
     readonly emitFile: (file: {
       readonly type: "asset";
@@ -19,6 +26,13 @@ interface PackPlugin {
 
 export const watcherFilesPlugin = (): PackPlugin => ({
   name: "pult:watcher-files",
+  buildStart() {
+    this.emitFile({
+      type: "chunk",
+      id: new URL("./checkChild.ts", import.meta.url).pathname,
+      fileName: "watcherCheck.mjs",
+    });
+  },
   async generateBundle() {
     // Loaded only when the server is packed, not by every read of its config.
     const { default: TS } = await import("typescript");
@@ -49,5 +63,8 @@ export const watcherFilesPlugin = (): PackPlugin => ({
       else
         throw new Error(`@pult/watcher reaches ${file}, beyond its sources and Effect's declarations.`);
     }
+    const guideDir = TS.sys.resolvePath(new URL("./guide", import.meta.url).pathname);
+    for (const file of TS.sys.readDirectory(guideDir))
+      emit(`watcher/guide/${file.slice(guideDir.length + 1)}`, file);
   },
 });

@@ -109,12 +109,19 @@ const hostFor = (toolchain: Toolchain, versionDir: string | undefined): TS.Compi
   return host;
 };
 
-/** What the compiler says of a version's `main.ts` and what it imports, paths relative to the version; empty when it passes. */
-export const typecheck = (toolchain: Toolchain, versionDir: string): string => {
+/**
+ * What the compiler says of a version's `roots`, its `main.ts` where none are named, and what they
+ * import, paths relative to the version; empty when it passes. `pult_watcher_check` names the tests too.
+ */
+export const typecheck = (
+  toolchain: Toolchain,
+  versionDir: string,
+  roots: ReadonlyArray<string> = ["main.ts"],
+): string => {
   const { ts } = toolchain;
   const host = hostFor(toolchain, versionDir);
   const program = ts.createProgram({
-    rootNames: [`${versionDir}/main.ts`],
+    rootNames: roots.map((root) => `${versionDir}/${root}`),
     options: options(ts),
     host,
   });

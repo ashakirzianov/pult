@@ -241,7 +241,8 @@ interface Loaded {
 
 /** A watcher as the runtime keeps it, by `<star id>/<name>`. */
 interface Slot {
-  readonly star: Star;
+  /** Its Star as last read, its name changing with the record's. */
+  star: Star;
   readonly name: string;
   readonly files: WatcherFiles;
   /** Held by each handler's run and by a change of version: one handler at a time per state. */
@@ -255,7 +256,32 @@ interface Slot {
   switching: boolean;
   /** Its folder is gone: the switch to nothing drops its cursors, under the lock. */
   removed: boolean;
+  /** Its `<name>.watcher` folder, and whether its head leaves it on, as last read. */
+  folder: string;
+  enabled: boolean;
+  /** The version of its files as last read, when it did not load, and why; null where it loaded or was not tried. */
+  refused: { readonly version: string; readonly error: string } | null;
 }
+
+/** A watcher as `pult_watcher_list` shows it. */
+export interface Listed {
+  readonly star: Star;
+  readonly name: string;
+  readonly folder: string;
+  readonly enabled: boolean;
+  /** The version running, the hash of its files; null where none is. */
+  readonly running: string | null;
+  /** Its files' version as last read, when it did not load, and why; null where it loaded or was not tried. */
+  readonly refused: { readonly version: string; readonly error: string } | null;
+  /** Its files in the plugin's state: `state.json` and `record.jsonl`. */
+  readonly state: string;
+  readonly record: string;
+  /** Its last failure events, oldest first: a handler's, a failed load, a lost cursor. */
+  readonly failures: ReadonlyArray<Delivered>;
+}
+
+/** How many of a watcher's last failure events `list` gives. */
+export const LAST_FAILURES = 5;
 
 /** What the runtime offers the plugin and the units after it. */
 export interface Runtime {
@@ -268,6 +294,8 @@ export interface Runtime {
   readonly call: (call: ToolCall) => Effect.Effect<unknown, string>;
   /** Where the runtime keeps its files: `<stateDir>/plugins/pult/watchers`. */
   readonly directory: string;
+  /** The watchers of the Stars' folders as last read, by Star and name, and whether `watchers-off` holds them all. */
+  readonly list: Effect.Effect<{ readonly off: boolean; readonly watchers: ReadonlyArray<Listed> }>;
 }
 
 /** The calls a handler makes, kept in the order they were made, and refused once its run has ended. */
@@ -405,8 +433,8 @@ export const make = Effect.fn("Watchers.make")(function* (
   yield* writePackageShim(directory, Object.keys(Package));
 
   let compiler: Toolchain.Toolchain | undefined;
-  /** Versions refused by this server, by `<star id>/<name> <version>`. */
-  const refused = new Set<string>();
+  /** Versions refused by this server, by `<star id>/<name> <version>`, each with why. */
+  const refused = new Map<string, string>();
   const slots = new Map<string, Slot>();
   /** Bundle Stars' roots the watch covers, each with its fiber. */
   const watched = new Map<string, Fiber.Fiber<unknown>>();
@@ -639,23 +667,28 @@ export const make = Effect.fn("Watchers.make")(function* (
   /** What a found watcher should run: its files' version, else its last good one, raising a failed load once per version. */
   const resolve = Effect.fn("Watchers.resolve")(function* (star: Star, found: Found, slot: Slot) {
     const version = yield* versionOf(star.id, found);
-    if (slot.wanted?.version === version) return slot.wanted;
+    if (slot.wanted?.version === version) {
+      slot.refused = null;
+      return slot.wanted;
+    }
     const state = yield* slot.files.readLoad;
     // The last good version loads unchecked. A refused one is checked again only by a new server,
     // whose sources or package may let it load; its failed load is raised once all the same.
     const key = `${slot.star.id}/${slot.name} ${version}`;
-    const loaded = refused.has(key)
-      ? "It was refused before."
-      : state.good === version
+    const loaded =
+      refused.get(key) ??
+      (state.good === version
         ? yield* load(version, false)
         : yield* Effect.flatMap(copyVersion(versionsDir, version, found.files), () =>
             load(version, true),
-          );
+          ));
     if (typeof loaded !== "string") {
+      slot.refused = null;
       if (state.good !== version) yield* slot.files.writeLoad({ ...state, good: version });
       return loaded;
     }
-    refused.add(key);
+    refused.set(key, loaded);
+    slot.refused = { version, error: loaded };
     const good =
       state.good === null || state.good === version
         ? undefined
@@ -1096,11 +1129,14 @@ export const make = Effect.fn("Watchers.make")(function* (
     yield* Effect.forkIn(switchTo(slot), scope);
   });
 
-  const slotOf = (star: Star, name: string): Slot => {
+  const slotOf = (star: Star, name: string, folder: string): Slot => {
     const key = `${star.id}/${name}`;
     const known = slots.get(key);
     if (known !== undefined) return known;
     const slot: Slot = {
+      folder,
+      enabled: true,
+      refused: null,
       star,
       name,
       files: watcherFiles(path, path.join(directory, star.id, name)),
@@ -1133,8 +1169,13 @@ export const make = Effect.fn("Watchers.make")(function* (
         continue;
       }
       for (const watcher of found) {
-        const slot = slotOf(star, watcher.name);
+        const slot = slotOf(star, watcher.name, watcher.folder);
+        slot.star = star;
         slot.removed = false;
+        slot.folder = watcher.folder;
+        slot.enabled = watcher.enabled;
+        // Files not tried are not known to load.
+        if (off || !watcher.enabled) slot.refused = null;
         seen.add(`${star.id}/${watcher.name}`);
         const loaded =
           off || !watcher.enabled
@@ -1192,5 +1233,33 @@ export const make = Effect.fn("Watchers.make")(function* (
     }),
   );
 
-  return { pass, call, directory } satisfies Runtime;
+  const list = Effect.gen(function* () {
+    const failures = new Map<string, ReadonlyArray<Delivered>>();
+    const listed: Array<Listed> = [];
+    for (const slot of slots.values()) {
+      if (slot.removed) continue;
+      const raised =
+        failures.get(slot.star.id) ??
+        (yield* readFailures(failuresFile(slot.star)).pipe(Effect.orElseSucceed(() => [])));
+      failures.set(slot.star.id, raised);
+      listed.push({
+        star: slot.star,
+        name: slot.name,
+        folder: slot.folder,
+        enabled: slot.enabled,
+        running: slot.running?.loaded.version ?? null,
+        refused: slot.refused,
+        state: path.join(slot.files.dir, "state.json"),
+        record: slot.files.record,
+        failures: raised.filter((event) => event.subject === slot.name).slice(-LAST_FAILURES),
+      });
+    }
+    listed.sort(
+      (left, right) =>
+        left.star.id.localeCompare(right.star.id) || left.name.localeCompare(right.name),
+    );
+    return { off: yield* Effect.orElseSucceed(fs.exists(offFile), () => false), watchers: listed };
+  }).pipe(Effect.provide(services));
+
+  return { pass, call, directory, list } satisfies Runtime;
 });

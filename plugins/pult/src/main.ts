@@ -47,6 +47,7 @@ import * as MonoreKind from "./monore/kind.ts";
 import * as MonoreUsername from "./monore/username.ts";
 import * as MonoreWatcherApi from "./monore/watcherApi.ts";
 import { api } from "./watchers/derive/api.ts";
+import { reference } from "./watchers/derive/reference.ts";
 import { MonoreGroup } from "./watchers/package/monore.ts";
 import { PultGroup } from "./watchers/package/pult.ts";
 import * as PultWatcherApi from "./watchers/pultApi.ts";
@@ -56,6 +57,7 @@ import * as MonoreSource from "./watchers/sources/monore.ts";
 import * as ThreadSources from "./watchers/sources/threads.ts";
 import * as TimeSource from "./watchers/sources/time.ts";
 import * as WatcherTools from "./watchers/threadTools.ts";
+import * as WatcherAuthoring from "./watchers/tools.ts";
 
 /**
  * What this build does, one name per feature the page relies on; the page
@@ -168,6 +170,11 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
     yield* SleepTool.make(stars),
     UsageLimitsTool.make(readLimits),
     yield* DraftTools.make(drafts),
+    yield* WatcherAuthoring.make(
+      watchers,
+      [reference("pult", PultGroup), reference("monore", MonoreGroup)],
+      runner,
+    ),
   );
   yield* host.serve((request, path) => {
     if ((request.method === "GET" || request.method === "HEAD") && path === "/about")

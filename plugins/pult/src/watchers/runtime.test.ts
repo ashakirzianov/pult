@@ -275,6 +275,7 @@ const harness = Effect.gen(function* () {
     start,
     stop,
     pass: Effect.suspend(() => runtime!.pass),
+    list: Effect.suspend(() => runtime!.list),
     call: (request: Watchers.ToolCall) => Effect.suspend(() => runtime!.call(request)),
     running,
     write,
@@ -413,6 +414,15 @@ describe("the watcher runtime", () => {
             "test.ticks {}": "two",
           },
         );
+
+        // pult_watcher_list's view: the watcher's last five failures.
+        yield* Queue.offer(queue, h.tick(-1, "neg-2"));
+        yield* Queue.offer(queue, h.tick(-1, "neg-3"));
+        yield* h.after(h.wrote("failures.jsonl"), 6);
+        assert.deepStrictEqual(
+          (yield* h.list).watchers.find((each) => each.name === "failing")!.failures,
+          (yield* h.failures).slice(-5),
+        );
       }).pipe(Effect.scoped),
   );
 
@@ -543,6 +553,31 @@ describe("the watcher runtime", () => {
         const data = failed!.data as Record<string, string>;
         assert.strictEqual(data.running, good);
         assert.match(data.error!, /does not typecheck[\s\S]*node:fs/);
+        // pult_watcher_list's view: the good version runs, the newest files' refusal beside it.
+        const listed = (yield* h.list).watchers.find((each) => each.name === "count")!;
+        assert.deepStrictEqual(
+          {
+            star: listed.star.id,
+            enabled: listed.enabled,
+            running: listed.running,
+            refused: listed.refused,
+          },
+          {
+            star: "star-1",
+            enabled: true,
+            running: good,
+            refused: { version: data.version!, error: data.error! },
+          },
+        );
+        assert.deepStrictEqual(
+          [listed.folder, listed.state, listed.record],
+          [
+            h.path.join(h.bundle.root, "count.watcher"),
+            h.path.join(h.directory, h.bundle.id, "count", "state.json"),
+            h.path.join(h.directory, h.bundle.id, "count", "record.jsonl"),
+          ],
+        );
+        assert.deepStrictEqual(listed.failures, [failed!]);
         assert.strictEqual(h.subscriptions.length, 2);
         yield* Queue.offer(h.latest().queue, h.tick(1, "second"));
         yield* h.after(h.wrote("count/cursors.json"), 2);
@@ -557,6 +592,11 @@ describe("the watcher runtime", () => {
         yield* h.after("subscribed", 4);
         assert.deepStrictEqual([h.latest().cursor, h.latest("b").cursor], ["second", undefined]);
         assert.strictEqual((yield* h.failures).length, 1);
+        const restarted = (yield* h.list).watchers.find((each) => each.name === "count")!;
+        assert.deepStrictEqual(
+          [restarted.running, restarted.refused?.version],
+          [good, data.version],
+        );
 
         const cursors = h.path.join(h.directory, h.bundle.id, "count", "cursors.json");
         yield* h.write(h.bundle.root, "count.watcher/bundle.md", "---\nenabled: false\n---\n");
@@ -565,6 +605,11 @@ describe("the watcher runtime", () => {
         // Two ended at the restart.
         yield* h.after("ended", 4);
         assert.deepStrictEqual(yield* h.json(cursors), { "test.ticks {}": "second" });
+        const switchedOff = (yield* h.list).watchers.find((each) => each.name === "count")!;
+        assert.deepStrictEqual(
+          [switchedOff.enabled, switchedOff.running, switchedOff.refused],
+          [false, null, null],
+        );
 
         yield* h.fs.remove(h.path.join(h.bundle.root, "count.watcher", "bundle.md"));
         yield* h.changed(["count.watcher/bundle.md"]);
@@ -576,6 +621,7 @@ describe("the watcher runtime", () => {
         yield* h.fs.writeFileString(off, "");
         yield* h.pass;
         yield* h.after("ended", 6);
+        assert.strictEqual((yield* h.list).off, true);
         yield* h.fs.remove(off);
         yield* h.pass;
         yield* h.after("subscribed", 8);
@@ -587,6 +633,7 @@ describe("the watcher runtime", () => {
         yield* h.changed(["count.watcher"]);
         yield* h.pass;
         yield* h.after(`removed ${cursors}`, 1);
+        assert.isFalse((yield* h.list).watchers.some((each) => each.name === "count"));
         assert.deepStrictEqual(
           yield* h.json(h.path.join(h.directory, h.bundle.id, "count", "state.json")),
           { seen: 2 },

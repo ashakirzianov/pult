@@ -4,5 +4,7 @@
     "types": ["node"],
     "lib": ["ESNext", "esnext.disposable"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  // The guide's worked example is a watcher, typechecked as the runtime typechecks one, by pult_watcher_check.
+  "exclude": ["src/**/*.watcher"]
 }

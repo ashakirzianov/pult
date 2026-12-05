@@ -1189,6 +1189,83 @@ it.effect(
 );
 
 it.effect(
+  "the watcher tools: the guide with its reference, a check only full access runs, a list fenced work may not read",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* fakeServer;
+      const context = yield* Layer.build(
+        PluginLoader.layer(bundledPlugins).pipe(
+          Layer.provideMerge(ExtensionUi.layer),
+          Layer.provideMerge(layerNoStoredEvents),
+          Layer.provideMerge(Layer.mergeAll(server.layer, McpHttpServer.layerInProcessMcpServer)),
+        ),
+      );
+      const mcp = Context.get(context, McpServer.McpServer);
+      const call = (thread: string, name: string, args: Record<string, unknown> = {}) =>
+        mcp.callTool({ name, arguments: args }).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scopeOf({ thread })),
+          Effect.provideService(McpSchema.McpServerClient, mcpClient),
+          Effect.map((result) => {
+            const text = result.content[0];
+            const body = text?.type === "text" ? JSON.parse(text.text) : undefined;
+            return result.isError === true ? { refused: body.code } : body;
+          }),
+        );
+      const repo = yield* server.projects.service.create({
+        projectId: ProjectId.make("p-repo"),
+        title: "Repo",
+        workspaceRoot: `${server.tmp}/repo`,
+        createWorkspaceRootIfMissing: true,
+      });
+      const worker = server.threads.add(repo.id, "worker", {
+        activeRunId: RunId.make("worker-run"),
+        runtimeMode: "auto-accept-edits",
+        interactionMode: "default",
+      });
+      const full = server.threads.add(repo.id, "full", {
+        activeRunId: RunId.make("full-run"),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+      });
+      const fenced = server.threads.add(repo.id, "fenced", {
+        activeRunId: RunId.make("fenced-run"),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        linkOrigin: { sessionId: "link-1", label: "Laptop", access: "read-only" },
+      });
+
+      const { guide } = yield* call(worker.shell.id, "pult_watcher_guide");
+      expect(guide).toMatch(/^# Writing a watcher\n/);
+      // The worked example's files, as they are in the tree.
+      expect(guide).toContain("## The worked example: `report-back.watcher/`");
+      expect(guide).toContain("tools: [reportBack.with({ day })]");
+      expect(guide).toContain("`report-back.watcher/main.test.ts`:");
+      // The reference, derived from both groups: a call with its description, an event source.
+      expect(guide).toContain("\n# Reference\n");
+      expect(guide).toContain("## `pult`");
+      expect(guide).toContain("## `monore`");
+      expect(guide).toContain("Launch a thread at a folder, once per key");
+      expect(guide).toContain("pult.threads.runEnded");
+
+      // Running a watcher's tests is work with the server's rights.
+      expect(yield* call(worker.shell.id, "pult_watcher_check", { path: "/nowhere" })).toEqual({
+        refused: "capability_denied",
+      });
+      expect(yield* call(full.shell.id, "pult_watcher_check", { path: "probe.watcher" })).toEqual({
+        refused: "invalid_request",
+      });
+
+      expect(yield* call(worker.shell.id, "pult_watcher_list")).toEqual({
+        watchersOff: false,
+        watchers: [],
+      });
+      expect(yield* call(fenced.shell.id, "pult_watcher_list")).toEqual({
+        refused: "capability_denied",
+      });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
+it.effect(
   "an agent prepares a draft that a page edits and sends, and the draft tools read it as threads are read",
   () =>
     Effect.gen(function* () {
