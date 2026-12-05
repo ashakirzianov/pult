@@ -1036,6 +1036,15 @@ export const BRAND_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/linux/**/*",
 ] as const;
 
+// Pult: the declarations a watcher's typecheck reads, which the server's build writes under
+// `dist/watcher/` (plugins/pult/src/watchers/build.ts). electron-builder's default patterns, appended
+// after the app's own, leave every `*.d.ts` out of the app; a file set of its own keeps these.
+export const WATCHER_DECLARATION_FILES = {
+  from: "apps/server/dist/watcher",
+  to: "apps/server/dist/watcher",
+  filter: ["**/*.d.ts"],
+} as const;
+
 // Native packages (node-pty, objc-js) ship prebuilds for both Darwin architectures; only universal
 // apps need both. macOS 27 warns that an arm64 app holding x64-only code won't open on macOS 28.
 export function resolveMacFileExclusions(arch?: typeof BuildArch.Type) {
@@ -2903,6 +2912,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         : platform === "linux"
           ? LINUX_FILE_EXCLUSIONS
           : []),
+      // Pult: after the patterns, since electron-builder adds its default exclusions only where the
+      // first entry is a pattern of the app's folder. Windows packs the server in a sidecar of its own.
+      ...(platform === "win" ? [] : [WATCHER_DECLARATION_FILES]),
     ],
     directories: {
       buildResources: "apps/desktop/resources",

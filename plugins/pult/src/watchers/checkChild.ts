@@ -3,9 +3,11 @@
 /**
  * `pult_watcher_check`'s child (`./check.ts`): typechecks a copy of a watcher with its tests as the
  * runtime does at load, then, if that passes, runs each `*.test.ts` file's tests one at a time, and
- * writes the result as JSON. Args: the copy, `@pult/watcher`'s entry, Effect's root, the result file.
+ * writes the result as JSON. Args: the copy, in a folder of its own, above which the child writes
+ * `@pult/watcher`'s shim; the package's entry, Effect's root, the libraries' folder, the result file.
  */
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import * as Package from "./package/index.ts";
@@ -31,21 +33,37 @@ const TEST_DEADLINE_MS = 60_000;
 
 /**
  * `./versions.ts`'s `PACKAGE_GLOBAL`, through which the shim above the copy hands a watcher
- * `@pult/watcher`; spelt here, since that module reaches the server's.
+ * `@pult/watcher`; spelt here, as the shim is, since that module reaches the server's.
  */
 const PACKAGE_GLOBAL = "pult/watcher";
 
-const [given, packageEntry, effectRoot, resultFile] = process.argv.slice(2);
+const [given, packageEntry, effectRoot, libDir, resultFile] = process.argv.slice(2);
 if (
   given === undefined ||
   packageEntry === undefined ||
   effectRoot === undefined ||
+  libDir === undefined ||
   resultFile === undefined
 )
-  throw new Error("Usage: <the copy> <@pult/watcher's entry> <Effect's root> <result file>");
+  throw new Error(
+    "Usage: <the copy> <@pult/watcher's entry> <Effect's root> <the libraries' folder> <result file>",
+  );
 // Node imports a module by its real path, so the stacks name that.
 const copy = await NodeFSP.realpath(given);
 const prefixes = [`${NodeURL.pathToFileURL(copy).href}/`, `${copy}/`];
+
+// `@pult/watcher`'s shim, written as the runtime writes its own (`./versions.ts`, `writePackageShim`) but
+// with no guard, since this program sets the global first; the tests import this module through it.
+const shim = NodePath.join(NodePath.dirname(copy), "node_modules", "@pult", "watcher");
+await NodeFSP.mkdir(shim, { recursive: true });
+await NodeFSP.writeFile(
+  NodePath.join(shim, "package.json"),
+  `${JSON.stringify({ name: "@pult/watcher", type: "module", exports: "./index.js" })}\n`,
+);
+await NodeFSP.writeFile(
+  NodePath.join(shim, "index.js"),
+  `export const { ${Object.keys(Package).join(", ")} } = globalThis[Symbol.for(${JSON.stringify(PACKAGE_GLOBAL)})];\n`,
+);
 
 /** An error's message and its stack's frames in the watcher's own files, by their paths in it. */
 const describe = (error: unknown): string => {
@@ -64,7 +82,10 @@ const testFiles = (await NodeFSP.readdir(copy, { recursive: true }))
   .sort();
 
 const { default: ts } = await import("typescript");
-const diagnostics = typecheck({ ts, packageEntry, effectRoot }, copy, ["main.ts", ...testFiles]);
+const diagnostics = typecheck({ ts, packageEntry, effectRoot, libDir }, copy, [
+  "main.ts",
+  ...testFiles,
+]);
 
 /** A promise a test file or a test did not await, rejected while it ran: it fails that one. */
 let stray: unknown[] = [];
@@ -82,7 +103,9 @@ const settled = async (run: () => Promise<unknown>) => {
   }
   await new Promise((resolve) => setTimeout(resolve, 0));
   if (failure === null && stray.length > 0)
-    failure = { error: new Error(`A promise it did not await was rejected: ${describe(stray[0])}`) };
+    failure = {
+      error: new Error(`A promise it did not await was rejected: ${describe(stray[0])}`),
+    };
   return failure;
 };
 
@@ -108,7 +131,12 @@ if (diagnostics === "") {
       });
       const failed = await settled(() => Promise.race([Promise.resolve().then(body), deadline]));
       clearTimeout(timer);
-      tests.push({ file, name, passed: failed === null, error: failed === null ? null : describe(failed.error) });
+      tests.push({
+        file,
+        name,
+        passed: failed === null,
+        error: failed === null ? null : describe(failed.error),
+      });
     }
   }
 }

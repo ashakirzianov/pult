@@ -12,6 +12,8 @@ export interface Toolchain {
   readonly packageEntry: string;
   /** Effect's package folder, holding its `package.json` and the declarations under `dist/`. */
   readonly effectRoot: string;
+  /** The folder of the compiler's `lib.*.d.ts` the options name, and those they reference. */
+  readonly libDir: string;
 }
 
 /** The repository's own strictness, for files Node runs by stripping their types. */
@@ -43,6 +45,9 @@ const hostFor = (toolchain: Toolchain, versionDir: string | undefined): TS.Compi
   const { ts } = toolchain;
   const compilerOptions = options(ts);
   const host = ts.createCompilerHost(compilerOptions, true);
+  host.getDefaultLibLocation = () => toolchain.libDir;
+  host.getDefaultLibFileName = (options) =>
+    `${toolchain.libDir}/${ts.getDefaultLibFileName(options)}`;
   const read = host.getSourceFile.bind(host);
   host.getSourceFile = (fileName, languageVersion, onError, fresh) => {
     if (versionDir !== undefined && inside(versionDir, fileName))
@@ -144,14 +149,23 @@ export const typecheck = (
         !program.isSourceFileDefaultLibrary(file) &&
         !allowed.some((folder) => inside(folder, file.fileName)),
     )
-    .map((file) => `It reaches ${file.fileName}, beyond its own files, @pult/watcher and Effect.\n`);
+    .map(
+      (file) => `It reaches ${file.fileName}, beyond its own files, @pult/watcher and Effect.\n`,
+    );
   return diagnostics + beyond.join("");
 };
 
-/** The files the check reads besides a version's own: the package's sources and Effect's declarations it reaches, for the build to ship. */
+/**
+ * The files the check reads besides a version's own, for the build to ship: the package's sources and
+ * Effect's declarations it reaches, and the compiler's default libraries, in `libDir`.
+ */
 export const declarations = (
   toolchain: Toolchain,
-): { readonly diagnostics: string; readonly files: ReadonlyArray<string> } => {
+): {
+  readonly diagnostics: string;
+  readonly files: ReadonlyArray<string>;
+  readonly libs: ReadonlyArray<string>;
+} => {
   const { ts } = toolchain;
   const host = hostFor(toolchain, undefined);
   const program = ts.createProgram({
@@ -164,9 +178,12 @@ export const declarations = (
     getCurrentDirectory: () => toolchain.effectRoot,
     getNewLine: () => "\n",
   });
-  const files = program
-    .getSourceFiles()
-    .map((file) => file.fileName)
-    .filter((fileName) => !program.isSourceFileDefaultLibrary(program.getSourceFile(fileName)!));
-  return { diagnostics, files };
+  const sources = program.getSourceFiles();
+  const files = sources
+    .filter((file) => !program.isSourceFileDefaultLibrary(file))
+    .map((file) => file.fileName);
+  const libs = sources
+    .filter((file) => program.isSourceFileDefaultLibrary(file))
+    .map((file) => file.fileName);
+  return { diagnostics, files, libs };
 };

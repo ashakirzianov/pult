@@ -138,6 +138,8 @@ const harness = Effect.gen(function* () {
   const server = yield* fakeServer;
   const bundle = star(path.join(server.directory, "bundle"), "bundle", "star-1");
   const folder = star(path.join(server.directory, "folder"), "folder", "star-2");
+  /** The Stars the runtime lists; a test adds one as its creation would. */
+  const listed: Array<Star> = [bundle, folder];
   const milestones = yield* Queue.unbounded<string>();
   const reached = new Map<string, number>();
   const after = (milestone: string, count: number) =>
@@ -198,7 +200,7 @@ const harness = Effect.gen(function* () {
   const start = Effect.gen(function* () {
     scope = yield* Scope.make();
     runtime = yield* Watchers.make(
-      { list: Effect.succeed([bundle, folder]) },
+      { list: Effect.sync(() => [...listed]) },
       [ticks],
       apis,
       told,
@@ -268,6 +270,7 @@ const harness = Effect.gen(function* () {
     path,
     bundle,
     folder,
+    listed,
     subscriptions,
     callers,
     latest,
@@ -643,6 +646,26 @@ describe("the watcher runtime", () => {
         yield* h.pass;
         yield* h.after("subscribed", 10);
         assert.strictEqual(h.latest().cursor, undefined);
+
+        // A bundle Star created since the last read is read once it has been quiet, with no change told.
+        const created = star(
+          h.path.join(h.path.dirname(h.bundle.root), "created"),
+          "bundle",
+          "star-3",
+        );
+        yield* h.write(created.root, "count.watcher/ticks.ts", TICKS);
+        yield* h.write(created.root, "count.watcher/main.ts", COUNTER);
+        h.listed.push(created);
+        yield* h.pass;
+        assert.isFalse((yield* h.list).watchers.some((each) => each.star.id === "star-3"));
+        yield* TestClock.adjust("2 seconds");
+        yield* h.pass;
+        yield* h.after("subscribed", 12);
+        assert.isTrue(
+          (yield* h.list).watchers.some(
+            (each) => each.star.id === "star-3" && each.running !== null,
+          ),
+        );
       }).pipe(Effect.scoped),
   );
 
@@ -793,17 +816,26 @@ describe("the typecheck", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("ships the package, which typechecks, and Effect's declarations it reaches", () =>
-    Effect.gen(function* () {
-      const toolchain = yield* Toolchain.load();
-      const { diagnostics, files } = declarations(toolchain);
-      assert.strictEqual(diagnostics, "");
-      const packageDir = toolchain.packageEntry.slice(0, -"/index.ts".length);
-      const outside = files.filter(
-        (file) => !file.startsWith(`${packageDir}/`) && !file.includes("/node_modules/effect/"),
-      );
-      assert.deepStrictEqual(outside, []);
-      assert.isTrue(files.includes(toolchain.packageEntry));
-    }).pipe(Effect.provide(NodeServices.layer)),
+  it.effect(
+    "ships the package, which typechecks, Effect's declarations it reaches and the libraries",
+    () =>
+      Effect.gen(function* () {
+        const toolchain = yield* Toolchain.load();
+        const { diagnostics, files, libs } = declarations(toolchain);
+        assert.include(libs, `${toolchain.libDir}/lib.es2024.d.ts`);
+        assert.deepStrictEqual(
+          libs.filter(
+            (lib) => !/^lib\.[\w.]+\.d\.ts$/.test(lib.slice(toolchain.libDir.length + 1)),
+          ),
+          [],
+        );
+        assert.strictEqual(diagnostics, "");
+        const packageDir = toolchain.packageEntry.slice(0, -"/index.ts".length);
+        const outside = files.filter(
+          (file) => !file.startsWith(`${packageDir}/`) && !file.includes("/node_modules/effect/"),
+        );
+        assert.deepStrictEqual(outside, []);
+        assert.isTrue(files.includes(toolchain.packageEntry));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

@@ -34,7 +34,7 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
   "@fastify/busboy",
 ] as const;
 
-// Pult: the watcher runtime's typecheck, whose compiler reads its lib declarations beside it.
+// Pult: the watcher runtime's typecheck; it reads its lib declarations from `dist/watcher/lib`, not from here.
 const PULT_RUNTIME_DEPENDENCIES = ["typescript"] as const;
 
 export function isRuntimeExternalCliDependency(id: string): boolean {

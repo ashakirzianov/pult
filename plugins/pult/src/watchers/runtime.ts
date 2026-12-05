@@ -285,7 +285,7 @@ export const LAST_FAILURES = 5;
 
 /** What the runtime offers the plugin and the units after it. */
 export interface Runtime {
-  /** One look: the watchers read again where the watch, a quiet spell or the backstop says so, each running what it should. */
+  /** One look: the watchers read again after a quiet spell since the watch told of a change or a new bundle Star, on the backstop or on `watchers-off`'s switch, each running what it should. */
   readonly pass: Effect.Effect<void>;
   /**
    * An inline tool's call, answered by the running version's handler under the watcher's lock and
@@ -1212,6 +1212,13 @@ export const make = Effect.fn("Watchers.make")(function* (
     const switched = wasOff !== undefined && wasOff !== off;
     wasOff = off;
     const backstop = readAt === undefined || at - readAt >= BACKSTOP_MS;
+    // A bundle Star created since the last read is watched now and read after the same quiet as a change.
+    for (const star of yield* stars.list)
+      if (star.form === "bundle" && !watched.has(star.root)) {
+        watched.set(star.root, yield* watch(star.root));
+        stale = true;
+        changedAt = at;
+      }
     if (!switched && !backstop && !(stale && at - changedAt >= QUIET_MS)) return;
     // Cleared before the read, so a change the watch tells of meanwhile reads again.
     stale = false;

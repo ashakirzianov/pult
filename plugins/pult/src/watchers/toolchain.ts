@@ -19,6 +19,8 @@ export interface Located {
   readonly packageEntry: string;
   /** Effect's package folder, holding its `package.json` and the declarations under `dist/`. */
   readonly effectRoot: string;
+  /** The compiler's default libraries the typecheck reads. */
+  readonly libDir: string;
   /** The guide's folder: `authoring.md` and the worked example (`./guide/`). */
   readonly guide: string;
   /** `pult_watcher_check`'s child, a module Node runs (`./checkChild.ts`). */
@@ -36,6 +38,7 @@ export const locate = Effect.fn("Watchers.locateToolchain")(function* () {
     {
       packageEntry: path.join(here, "watcher", "package", "index.ts"),
       effectRoot: path.join(here, "watcher", "effect"),
+      libDir: path.join(here, "watcher", "lib"),
       guide: path.join(here, "watcher", "guide"),
       child: path.join(here, "watcherCheck.mjs"),
       fromSource: false,
@@ -44,6 +47,7 @@ export const locate = Effect.fn("Watchers.locateToolchain")(function* () {
     {
       packageEntry: path.join(here, "package", "index.ts"),
       effectRoot: path.join(here, "..", "..", "node_modules", "effect"),
+      libDir: path.join(here, "..", "..", "node_modules", "typescript", "lib"),
       guide: path.join(here, "guide"),
       child: path.join(here, "checkChild.ts"),
       fromSource: true,
@@ -61,12 +65,12 @@ export const locate = Effect.fn("Watchers.locateToolchain")(function* () {
 });
 
 export const load = Effect.fn("Watchers.loadToolchain")(function* () {
-  const { packageEntry, effectRoot } = yield* locate();
+  const { packageEntry, effectRoot, libDir } = yield* locate();
   // A CommonJS package, whose exports Node hands an import as its default.
   const { default: ts } = yield* Effect.tryPromise({
     try: () => import("typescript"),
     catch: (cause) =>
       new ToolchainMissing({ message: `The TypeScript compiler did not load: ${String(cause)}` }),
   });
-  return { ts, packageEntry, effectRoot } satisfies Toolchain;
+  return { ts, packageEntry, effectRoot, libDir } satisfies Toolchain;
 });

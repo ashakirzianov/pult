@@ -1,6 +1,7 @@
 /**
  * The server build's plugin writing `dist/watcher/`: `@pult/watcher`'s sources, the Effect declarations
- * they reach (the bundle has none) and `pult_watcher_guide`'s files; and `pult_watcher_check`'s child
+ * they reach (the bundle has none), the compiler's default libraries the typecheck reads (the packed
+ * app's `typescript` has none) and `pult_watcher_guide`'s files; and `pult_watcher_check`'s child
  * as `dist/watcherCheck.mjs`. It stops the build where the package fails its check.
  */
 import { declarations } from "./typecheck.ts";
@@ -40,10 +41,12 @@ export const watcherFilesPlugin = (): PackPlugin => ({
     const effectRoot = TS.sys.realpath!(
       TS.sys.resolvePath(new URL("../../node_modules/effect", import.meta.url).pathname),
     );
-    const { diagnostics, files } = declarations({
+    const libDir = TS.sys.resolvePath(TS.getDefaultLibFilePath({}).replace(/\/[^/]+$/, ""));
+    const { diagnostics, files, libs } = declarations({
       ts: TS,
       packageEntry: `${packageDir}/index.ts`,
       effectRoot,
+      libDir,
     });
     if (diagnostics !== "") throw new Error(`@pult/watcher does not typecheck:\n${diagnostics}`);
     const emit = (fileName: string, from: string) => {
@@ -52,7 +55,11 @@ export const watcherFilesPlugin = (): PackPlugin => ({
       this.emitFile({ type: "asset", fileName, source });
     };
     // The package's sources are modules, as the plugin's own `package.json` says of them.
-    this.emitFile({ type: "asset", fileName: "watcher/package.json", source: '{ "type": "module" }\n' });
+    this.emitFile({
+      type: "asset",
+      fileName: "watcher/package.json",
+      source: '{ "type": "module" }\n',
+    });
     emit("watcher/effect/package.json", `${effectRoot}/package.json`);
     for (const file of files) {
       const real = TS.sys.realpath!(file);
@@ -61,7 +68,14 @@ export const watcherFilesPlugin = (): PackPlugin => ({
       else if (real.startsWith(`${effectRoot}/`))
         emit(`watcher/effect/${real.slice(effectRoot.length + 1)}`, real);
       else
-        throw new Error(`@pult/watcher reaches ${file}, beyond its sources and Effect's declarations.`);
+        throw new Error(
+          `@pult/watcher reaches ${file}, beyond its sources and Effect's declarations.`,
+        );
+    }
+    for (const lib of libs) {
+      if (!lib.startsWith(`${libDir}/`))
+        throw new Error(`The typecheck reads ${lib}, outside the compiler's libraries.`);
+      emit(`watcher/lib/${lib.slice(libDir.length + 1)}`, lib);
     }
     const guideDir = TS.sys.resolvePath(new URL("./guide", import.meta.url).pathname);
     for (const file of TS.sys.readDirectory(guideDir))

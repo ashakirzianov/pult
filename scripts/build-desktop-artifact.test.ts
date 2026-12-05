@@ -30,6 +30,7 @@ import {
   parseWslRuntimeArchiveMembers,
   readWorkspaceConfig,
   BRAND_FILE_EXCLUSIONS,
+  WATCHER_DECLARATION_FILES,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
@@ -774,11 +775,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       const pult = yield* importUnderPultsBrand;
       const files = (create: typeof createBuildConfig, platform: "mac" | "linux") =>
         create(platform, "dir", "0.1.0", false, false, undefined, undefined).pipe(
-          Effect.map((config) => config.files as ReadonlyArray<string>),
+          Effect.map((config) => config.files as ReadonlyArray<unknown>),
         );
       const upstreams = yield* files(createBuildConfig, "mac");
       const ours = yield* files(pult.createBuildConfig, "mac");
-      assert.deepEqual(ours, [...upstreams, ...BRAND_FILE_EXCLUSIONS]);
+      assert.deepEqual(ours, [
+        ...upstreams.slice(0, -1),
+        ...BRAND_FILE_EXCLUSIONS,
+        WATCHER_DECLARATION_FILES,
+      ]);
       assert.deepEqual(
         yield* files(pult.createBuildConfig, "linux"),
         yield* files(createBuildConfig, "linux"),

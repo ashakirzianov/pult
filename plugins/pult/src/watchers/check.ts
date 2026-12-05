@@ -1,13 +1,12 @@
 /**
- * `pult_watcher_check` (design §5): the watcher's files in a folder, copied with `@pult/watcher`'s
- * shim into a temporary folder and checked there by a child process (`./checkChild.ts`): the typecheck
+ * `pult_watcher_check` (design §5): the watcher's files in a folder, copied into a temporary folder
+ * and checked there by a child process (`./checkChild.ts`), which writes `@pult/watcher`'s shim above them: the typecheck
  * the runtime applies at load, then the watcher's own tests. It loads no version and reads or writes
  * nothing of a running watcher; it gates nothing.
  */
 import { Effect, FileSystem, HostProcess, Path, ProcessRunner, Schema } from "../host.ts";
-import * as Package from "./package/index.ts";
 import * as Toolchain from "./toolchain.ts";
-import { copyVersion, filesOf, writePackageShim } from "./versions.ts";
+import { copyVersion, filesOf } from "./versions.ts";
 
 /** How long the child may run, every test included. */
 const CHILD_DEADLINE_MS = 5 * 60_000;
@@ -75,7 +74,6 @@ export const check = Effect.fn("Watchers.check")(function* (folder: string) {
   const files = yield* filesOf(folder);
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "pult-watcher-check-" });
   const copy = yield* copyVersion(scratch, "watcher", files);
-  yield* writePackageShim(scratch, Object.keys(Package));
   const resultFile = path.join(scratch, "result.json");
   const executable = yield* HostProcess.ExecutablePath;
   const ran = yield* runner.run({
@@ -86,6 +84,7 @@ export const check = Effect.fn("Watchers.check")(function* (folder: string) {
       copy,
       located.packageEntry,
       located.effectRoot,
+      located.libDir,
       resultFile,
     ],
     cwd: scratch,

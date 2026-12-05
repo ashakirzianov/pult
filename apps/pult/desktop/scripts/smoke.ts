@@ -7,8 +7,10 @@
  * Playwright's `_electron.launch` needs), and passes once the page is connected to the
  * app's own server (`html[data-pult-local="connected"]`), the fixture's
  * thread is in the panel, and the server lists its bundled `pult` plugin as
- * loaded, its `about` listing `stars`. A build whose server, plugin or page cannot start fails here,
- * before it is published.
+ * loaded, its `about` listing `stars`. First, the shipped example watcher passes the watcher check:
+ * the check's child (`dist/watcherCheck.mjs`), run as `pult_watcher_check` runs it, under the app's
+ * Electron as Node, typechecks it against the declarations the app ships and runs its tests. A build
+ * whose server, plugin, page or watcher typecheck cannot start fails here, before it is published.
  *
  *   node apps/pult/desktop/scripts/smoke.ts --dmg <Pult-x.y.z-arm64.dmg> [--artifacts-dir <dir>]
  *
@@ -50,6 +52,8 @@ const THREAD_TITLE = "Release launch check";
 // Only the app's window is on it: its others, such as "could not start", are `data:` pages.
 const APP_URL = `${APP_SCHEME}://app/`;
 const STEP_TIMEOUT_MS = 90_000;
+/** `pult_watcher_check`'s own deadline (`plugins/pult/src/watchers/check.ts`). */
+const WATCHER_CHECK_TIMEOUT_MS = 5 * 60_000;
 
 /** The part of upstream's `window.desktopBridge` the plugin check reads. */
 interface LocalServerBridge {
@@ -113,6 +117,9 @@ async function check(dmg: string): Promise<void> {
     ["-c", "Print :CFBundleExecutable", plist],
     { encoding: "utf8" },
   ).trim();
+
+  step = "checking the shipped example watcher";
+  checkExampleWatcher(NodePath.join(mount, bundle, "Contents/MacOS", executable));
 
   step = "launching the app";
   app = NodeChildProcess.spawn(
@@ -179,7 +186,7 @@ async function check(dmg: string): Promise<void> {
 try {
   await Promise.race([check(values.dmg), interrupted]);
   console.log(
-    "Pult smoke test passed: the server started with its plugin keeping the Stars, the page connected, the thread shows.",
+    "Pult smoke test passed: the shipped example watcher passed its check, the server started with its plugin keeping the Stars, the page connected, the thread shows.",
   );
 } catch (error) {
   console.error(`Pult smoke test failed while ${step}.`);
@@ -297,6 +304,64 @@ async function appWindow(connected: Browser): Promise<Page> {
     }
     await NodeTimersPromises.setTimeout(250);
   }
+}
+
+/**
+ * The watcher check of the example the app ships, as `pult_watcher_check` runs it
+ * (`plugins/pult/src/watchers/check.ts`), the paths of the packed server's
+ * (`plugins/pult/src/watchers/toolchain.ts`): a copy of the example, made by the app's Electron as
+ * Node, which reads its `app.asar`, checked by the child it ships.
+ */
+function checkExampleWatcher(executable: string): void {
+  const dist = NodePath.join(executable, "../../Resources/app.asar/apps/server/dist");
+  const scratch = NodePath.join(temp, "watcher-check");
+  const copy = NodePath.join(scratch, "watcher");
+  const result = NodePath.join(scratch, "result.json");
+  NodeFS.mkdirSync(scratch);
+  const asNode = (args: string[]) =>
+    NodeChildProcess.execFileSync(executable, args, {
+      env: { ...inheritedEnv(), ELECTRON_RUN_AS_NODE: "1" },
+      encoding: "utf8",
+      timeout: WATCHER_CHECK_TIMEOUT_MS,
+    });
+  // A watcher's files are read as modules, as the check's copy says.
+  asNode([
+    "--input-type=module",
+    "--eval",
+    [
+      'import * as fs from "node:fs";',
+      "const [from, to] = process.argv.slice(1);",
+      "fs.mkdirSync(to);",
+      `fs.writeFileSync(to + "/package.json", '{ "type": "module" }\\n');`,
+      'for (const name of fs.readdirSync(from)) fs.writeFileSync(to + "/" + name, fs.readFileSync(from + "/" + name));',
+    ].join("\n"),
+    NodePath.join(dist, "watcher/guide/report-back.watcher"),
+    copy,
+  ]);
+  const output = asNode([
+    NodePath.join(dist, "watcherCheck.mjs"),
+    copy,
+    NodePath.join(dist, "watcher/package/index.ts"),
+    NodePath.join(dist, "watcher/effect"),
+    NodePath.join(dist, "watcher/lib"),
+    result,
+  ]);
+  const { diagnostics, tests } = JSON.parse(NodeFS.readFileSync(result, "utf8")) as {
+    diagnostics: string;
+    tests: ReadonlyArray<{
+      file: string;
+      name: string | null;
+      passed: boolean;
+      error: string | null;
+    }> | null;
+  };
+  if (diagnostics !== "")
+    throw new Error(`The shipped example does not typecheck:\n${diagnostics}`);
+  const failed = (tests ?? []).filter((test) => !test.passed);
+  if (tests === null || tests.length === 0 || failed.length > 0)
+    throw new Error(
+      `The shipped example's tests did not pass: ${JSON.stringify(failed.length > 0 ? failed : tests)}\n${output}`,
+    );
 }
 
 /** The runner's environment without the settings of a Pult or T3 Code it may run under, or Node's options. */
