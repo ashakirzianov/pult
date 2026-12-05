@@ -259,6 +259,20 @@ const send = Effect.fn("ExtensionContract.send")(function* (
 const blank = (text: string) => text.trim() === "";
 const oneLine = (text: string) => !blank(text) && !/[\r\n]/.test(text);
 
+/**
+ * The thread a launch by extension `name` under `key` makes or replays, known before it runs: upstream's
+ * launch tool's ids for a `clientRequestId`, the caller's namespace the extension.
+ */
+export const launchedThreadId = Effect.fn("ExtensionContract.launchedThreadId")(function* (
+  name: string,
+  key: string,
+) {
+  // @effect-diagnostics-next-line globalJsonInEffect:off - a JSON pair keeps the name apart from the key.
+  const bytes = new TextEncoder().encode(JSON.stringify([name, key]));
+  const digest = yield* (yield* Digest.Digest).digest(Digest.sha256, bytes);
+  return ThreadId.make(`${name}:launch:${Hex.encode(digest)}`);
+});
+
 const launch = Effect.fn("ExtensionContract.launch")(function* (
   name: string,
   {
@@ -286,12 +300,8 @@ const launch = Effect.fn("ExtensionContract.launch")(function* (
       : yield* decodeHeader({ extension: name, ...input.header }).pipe(
           Effect.mapError((error) => failed(`the header does not decode: ${error.message}`)),
         );
-  // Upstream's launch tool's ids for a `clientRequestId`, the caller's namespace the extension.
-  // @effect-diagnostics-next-line globalJsonInEffect:off - a JSON pair keeps the name apart from the key.
-  const bytes = new TextEncoder().encode(JSON.stringify([name, input.key]));
-  const digest = yield* (yield* Digest.Digest).digest(Digest.sha256, bytes);
-  const commandId = CommandId.make(`${name}:launch:${Hex.encode(digest)}`);
-  const threadId = ThreadId.make(commandId);
+  const threadId = yield* launchedThreadId(name, input.key);
+  const commandId = CommandId.make(threadId);
 
   // A key launched before replays its launch, at the model it started with, in its own folder.
   const launched = yield* threads.getThreadShell(threadId);

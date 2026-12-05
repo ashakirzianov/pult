@@ -100,6 +100,9 @@ export * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 // The Pult plugin's Stars: one open conversation per channel, a launch into one that has it refused.
 export * as ThreadLaunchGuard from "./orchestration-v2/ThreadLaunchGuard.ts";
 export * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+// The Pult plugin's watchers: a launch's own list of tools, recorded under its thread before it runs.
+export * as ThreadTools from "./mcp/ThreadTools.ts";
+export { launchedThreadId } from "./plugins/ExtensionContract.ts";
 // The Pult plugin's usage limits: pult_usage_limits reads this server's providers and hub sources.
 export * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 // The Pult plugin's kept monore checkout: the interval it moves at.

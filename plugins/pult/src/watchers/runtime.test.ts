@@ -88,6 +88,32 @@ export default watcher([
 ]);
 `;
 
+/** Three inline tools: one stores the report under the task the launch bound and answers, one throws, one answers what its input says. */
+const REPORTER = `import { on, Schema, tool, watcher } from "@pult/watcher";
+
+const reportBack = tool("report_back", {
+  description: "Reports a build's outcome.",
+  input: Schema.Struct({ outcome: Schema.String }),
+  bound: Schema.Struct({ task: Schema.String }),
+});
+const broken = tool("broken", { description: "Always fails.", input: Schema.Struct({}) });
+const quiet = tool("quiet", {
+  description: "Answers nothing, or the JSON it is given.",
+  input: Schema.Struct({ json: Schema.optional(Schema.String) }),
+});
+
+export default watcher([
+  on(reportBack, async (event, { state }) => {
+    await state.set(event.data.task, event.data.outcome);
+    return { stored: event.data.task, by: event.subject };
+  }),
+  on(broken, () => {
+    throw new Error("broken on purpose");
+  }),
+  on(quiet, (event) => (event.data.json === undefined ? undefined : JSON.parse(event.data.json))),
+]);
+`;
+
 const star = (root: string, form: Star["form"], id: string): Star => ({
   id,
   name: "",
@@ -160,11 +186,23 @@ const harness = Effect.gen(function* () {
       monore: fake("monore", MonoreGroup, {}, recorder),
     };
   };
+  /** Each version's inline tools as it started to run, by its watcher. */
+  const running: Array<readonly [string, ReadonlyArray<string>]> = [];
+  const told = (_star: Star, watcher: string, tools: ReadonlyArray<Watchers.InlineTool>) =>
+    Effect.andThen(
+      Effect.sync(() => running.push([watcher, tools.map((each) => each.name)])),
+      Queue.offer(milestones, "running"),
+    );
   let scope: Scope.Closeable | undefined;
   let runtime: Watchers.Runtime | undefined;
   const start = Effect.gen(function* () {
     scope = yield* Scope.make();
-    runtime = yield* Watchers.make({ list: Effect.succeed([bundle, folder]) }, [ticks], apis).pipe(
+    runtime = yield* Watchers.make(
+      { list: Effect.succeed([bundle, folder]) },
+      [ticks],
+      apis,
+      told,
+    ).pipe(
       Effect.provide(server.layer),
       Scope.provide(scope),
       Effect.provideService(FileSystem.FileSystem, watchedFs),
@@ -237,6 +275,8 @@ const harness = Effect.gen(function* () {
     start,
     stop,
     pass: Effect.suspend(() => runtime!.pass),
+    call: (request: Watchers.ToolCall) => Effect.suspend(() => runtime!.call(request)),
+    running,
     write,
     records,
     failures,
@@ -372,6 +412,106 @@ describe("the watcher runtime", () => {
           {
             "test.ticks {}": "two",
           },
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "answers an inline tool's call while the thread waits, recording it, and never redelivers it",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        yield* h.write(h.bundle.root, "reporter.watcher/main.ts", REPORTER);
+        yield* h.pass;
+        yield* h.after("running", 1);
+        assert.deepStrictEqual(h.running, [["reporter", ["report_back", "broken", "quiet"]]]);
+        const call = (tool: string, input: unknown, bound: unknown = {}) =>
+          h.call({ star: "star-1", watcher: "reporter", tool, threadId: "thread-1", input, bound });
+        /** Why a call has no answer. */
+        const refusal = (tool: string, input: unknown) =>
+          Effect.flip(Effect.asVoid(call(tool, input)));
+
+        // The handler's return is the answer; the event carries the input and what the launch bound.
+        assert.deepStrictEqual(yield* call("report_back", { outcome: "green" }, { task: "t-1" }), {
+          stored: "t-1",
+          by: "thread-1",
+        });
+        const files = h.path.join(h.directory, h.bundle.id, "reporter");
+        assert.deepStrictEqual(yield* h.json(h.path.join(files, "state.json")), { "t-1": "green" });
+        const [answered] = yield* h.records("reporter");
+        assert.deepStrictEqual(
+          {
+            subscription: answered!.subscription,
+            type: answered!.event.type,
+            subject: answered!.event.subject,
+            data: answered!.event.data,
+            outcome: answered!.outcome,
+            result: answered!.result,
+            calls: answered!.calls.map((each) => each.call),
+          },
+          {
+            subscription: "tool report_back",
+            type: "pult.tool.report_back",
+            subject: "thread-1",
+            data: { outcome: "green", task: "t-1" },
+            outcome: "returned",
+            result: { stored: "t-1", by: "thread-1" },
+            calls: ["state.set"],
+          },
+        );
+        // A call has no cursor.
+        assert.isFalse(yield* h.fs.exists(h.path.join(files, "cursors.json")));
+
+        // A throw is the thread's error at once, and its failure event is raised still.
+        assert.strictEqual(yield* refusal("broken", {}), "Error: broken on purpose");
+        const [failed] = yield* h.failures;
+        assert.deepStrictEqual(
+          [failed!.type, (failed!.data as { readonly kind: string }).kind],
+          ["pult.watchers.failed", "threw"],
+        );
+        // Never redelivered: the thread calls again.
+        const caller = h.callers.findLast((each) => each.watcher === "reporter")!;
+        assert.deepStrictEqual(caller.tools.has("report_back"), true);
+        const redelivery = yield* Effect.flip(caller.redeliver(failed!.id));
+        assert.strictEqual(redelivery.message, "An inline tool's call is never redelivered.");
+
+        // A result is a JSON object: nothing returned answers `{}`, anything else is the handler's failure.
+        assert.deepStrictEqual(yield* call("quiet", {}), {});
+        assert.strictEqual(
+          yield* refusal("quiet", { json: '"words"' }),
+          "Its return is no JSON object, which a tool's result must be.",
+        );
+
+        // A tool the running version no longer declares answers so, and raises its failure too.
+        assert.strictEqual(
+          yield* refusal("gone", {}),
+          "The watcher reporter's running version no longer declares the tool gone.",
+        );
+        assert.strictEqual((yield* h.failures).length, 3);
+        assert.deepStrictEqual(
+          (yield* h.records("reporter")).map((entry) => [entry.subscription, entry.outcome]),
+          [
+            ["tool report_back", "returned"],
+            ["tool broken", "threw"],
+            ["tool quiet", "returned"],
+            ["tool quiet", "threw"],
+            ["tool gone", "threw"],
+          ],
+        );
+        assert.match(
+          yield* Effect.flip(
+            Effect.asVoid(
+              h.call({
+                star: "star-1",
+                watcher: "nobody",
+                tool: "x",
+                threadId: "t",
+                input: {},
+                bound: {},
+              }),
+            ),
+          ),
+          /^The watcher nobody is not running/,
         );
       }).pipe(Effect.scoped),
   );

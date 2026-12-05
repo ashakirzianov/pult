@@ -12,10 +12,12 @@ export {
   type On,
   type Options,
   type State,
+  type ToolHandler,
   type Watcher,
   on,
   watcher,
 } from "./watcher.ts";
 export { type Api, NotFound, Refused } from "./api.ts";
+export { type Bindings, type Tool, type ToolRef, tool } from "./tool.ts";
 export { monore } from "./monore.ts";
 export { pult } from "./pult.ts";

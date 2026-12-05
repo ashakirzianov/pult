@@ -30,16 +30,18 @@ import type { CallRecord, Recorder } from "./derive/api.ts";
 import { CallError, NotFound, Refused } from "./package/api.ts";
 import * as Package from "./package/index.ts";
 import { HandlerFailed, LoadFailed, Missed, PultGroup } from "./package/pult.ts";
+import { isTool } from "./package/tool.ts";
 import {
   type Event,
-  type Handler,
   isEventSource,
   isOn,
   isWatcher,
+  type On,
   type Watcher,
 } from "./package/watcher.ts";
 import {
   appendFailure,
+  asJson,
   type Delivered,
   type Outcome,
   readFailures,
@@ -96,6 +98,12 @@ export const passed = (id: string): Passed => ({ _tag: "Passed", id });
 
 /** What a subscription's stream tells: an event to handle, or a position passed. */
 export type Told = Delivered | Passed;
+/** An inline tool's call is an event of this type, `pult.tool.<name>`, about the calling thread. */
+const TOOL_CALL = "pult.tool.";
+/** An inline tool's key in the record, before its name, where a subscription's is its source's. */
+const TOOL_KEY = "tool ";
+/** An inline tool's name, as a provider takes a tool's. */
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * An event source a watcher can name in `on`: one stream RPC of an extension's group, whose payload
@@ -155,10 +163,30 @@ export const source = <Rpcs extends Rpc.Any, Filter = unknown>(
   };
 };
 
+/** An inline tool a running version declares: the shapes a launch and a call are checked by. */
+export interface InlineTool {
+  readonly name: string;
+  readonly description: string;
+  readonly input: Schema.Struct<Schema.Struct.Fields>;
+  readonly boundShape: Schema.Struct<Schema.Struct.Fields> | undefined;
+}
+
+/** A call of an inline tool, as the thread's binding names it; `input` and `bound` as JSON. */
+export interface ToolCall {
+  readonly star: string;
+  readonly watcher: string;
+  readonly tool: string;
+  readonly threadId: string;
+  readonly input: unknown;
+  readonly bound: unknown;
+}
+
 /** The watcher a handler's calls are made by. */
 export interface Caller {
   readonly star: Star;
   readonly watcher: string;
+  /** The inline tools of the version the handler runs on, by name. */
+  readonly tools: ReadonlyMap<string, InlineTool>;
   /** `watchers/<star id>/<name>` in the plugin's state, where the runtime keeps the watcher's files. */
   readonly directory: string;
   /**
@@ -177,13 +205,38 @@ interface Subscription {
   readonly key: string;
   readonly source: Source;
   readonly filter: unknown;
-  readonly handler: Handler<unknown, unknown>;
+  readonly handler: On["handler"];
 }
+
+/** An inline tool of a loaded version with its handler; `key` names it in the record, as a subscription's would. */
+interface LoadedTool extends InlineTool {
+  readonly key: string;
+  /** A call's data, the input and what the launch bound, as the two shapes decode it. */
+  readonly decodeData: Decoder;
+  readonly handler: On["handler"];
+  readonly answers: true;
+}
+
+/** What takes an event: a subscription, or an inline tool, whose return answers the thread. */
+interface Taker {
+  readonly key: string;
+  readonly decodeData: Decoder;
+  readonly handler: On["handler"];
+  readonly answers: boolean;
+}
+
+const takerOf = (subscription: Subscription): Taker => ({
+  key: subscription.key,
+  decodeData: subscription.source.decodeData,
+  handler: subscription.handler,
+  answers: false,
+});
 
 interface Loaded {
   readonly version: string;
   readonly deadline: Duration.Duration;
   readonly subscriptions: ReadonlyArray<Subscription>;
+  readonly tools: ReadonlyMap<string, LoadedTool>;
 }
 
 /** A watcher as the runtime keeps it, by `<star id>/<name>`. */
@@ -208,6 +261,11 @@ interface Slot {
 export interface Runtime {
   /** One look: the watchers read again where the watch, a quiet spell or the backstop says so, each running what it should. */
   readonly pass: Effect.Effect<void>;
+  /**
+   * An inline tool's call, answered by the running version's handler under the watcher's lock and
+   * deadline: its return as JSON, or why there is none. It has no cursor and is never redelivered.
+   */
+  readonly call: (call: ToolCall) => Effect.Effect<unknown, string>;
   /** Where the runtime keeps its files: `<stateDir>/plugins/pult/watchers`. */
   readonly directory: string;
 }
@@ -323,6 +381,8 @@ export const make = Effect.fn("Watchers.make")(function* (
   stars: Pick<Stars, "list">,
   sources: ReadonlyArray<Source>,
   apis: Apis,
+  /** Told the inline tools of each version as it starts to run. */
+  running: (star: Star, watcher: string, tools: ReadonlyArray<InlineTool>) => Effect.Effect<void>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -471,6 +531,29 @@ export const make = Effect.fn("Watchers.make")(function* (
     ].map((each) => [each.type, each]),
   );
 
+  /** Why an inline tool cannot be declared beside `tools`, the version's others; undefined where it can. */
+  const toolRefusal = (
+    tool: InlineTool,
+    tools: ReadonlyMap<string, LoadedTool>,
+  ): string | undefined => {
+    if (typeof tool.name !== "string" || !TOOL_NAME.test(tool.name))
+      return `${String(tool.name)} is no tool name: 1 to 64 letters, digits, _ or -.`;
+    if (tools.has(tool.name)) return `${tool.name} has a handler already.`;
+    if (typeof tool.description !== "string" || tool.description.trim() === "")
+      return `${tool.name} has no description.`;
+    if (!Schema.isSchema(tool.input) || !("fields" in tool.input))
+      return `${tool.name}'s input is no Schema.Struct.`;
+    if (tool.boundShape === undefined) return undefined;
+    if (!Schema.isSchema(tool.boundShape) || !("fields" in tool.boundShape))
+      return `${tool.name}'s bound is no Schema.Struct.`;
+    const both = Object.keys(tool.boundShape.fields).filter((key) =>
+      Object.hasOwn(tool.input.fields, key),
+    );
+    return both.length === 0
+      ? undefined
+      : `${tool.name} names ${both.join(", ")} in both its input and its bound.`;
+  };
+
   /** Checks a version's module and makes its subscriptions; a string says why it is no watcher. */
   const admit = (version: string, exported: unknown): Loaded | string => {
     if (!isWatcher(exported))
@@ -483,8 +566,30 @@ export const make = Effect.fn("Watchers.make")(function* (
     if (Option.isNone(deadline))
       return `Its deadline, ${String(watcher.options.deadline)}, is no duration.`;
     const subscriptions: Array<Subscription> = [];
+    const tools = new Map<string, LoadedTool>();
     const keys = new Map<string, number>();
     for (const [index, on] of watcher.handlers.entries()) {
+      if (isOn(on) && isTool(on.source)) {
+        const tool = on.source;
+        const refusal = toolRefusal(tool, tools);
+        if (refusal !== undefined) return `Its handler ${index + 1}'s tool ${refusal}`;
+        const shaped = decoder(
+          Schema.toCodecJson(Schema.Struct({ ...tool.input.fields, ...tool.boundShape?.fields })),
+        );
+        tools.set(tool.name, {
+          name: tool.name,
+          description: tool.description,
+          input: tool.input,
+          boundShape: tool.boundShape,
+          key: `${TOOL_KEY}${tool.name}`,
+          // What a launch bound to a tool with no shape passes as it came, beside the decoded input.
+          decodeData: (data) =>
+            Exit.map(shaped(data), (decoded) => ({ ...(data as object), ...(decoded as object) })),
+          handler: on.handler,
+          answers: true,
+        });
+        continue;
+      }
       if (!isOn(on) || !isEventSource(on.source))
         return `Its handler ${index + 1} is not made by on(source, handler).`;
       const found = byType.get(on.source.type);
@@ -503,7 +608,7 @@ export const make = Effect.fn("Watchers.make")(function* (
         handler: on.handler,
       });
     }
-    return { version, deadline: deadline.value, subscriptions };
+    return { version, deadline: deadline.value, subscriptions, tools };
   };
 
   /** Imports a version from its folder; `check` typechecks it first. */
@@ -576,26 +681,31 @@ export const make = Effect.fn("Watchers.make")(function* (
   /** The subscription's cursor at `id`, under its slot's lock as its handlers' are. */
   const moveCursor = Effect.fn("Watchers.moveCursor")(function* (
     slot: Slot,
-    subscription: Subscription,
+    subscription: { readonly key: string },
     id: string,
   ) {
     const cursors = yield* Effect.orElseSucceed(slot.files.readCursors, () => ({}));
     yield* slot.files.writeCursors({ ...cursors, [subscription.key]: id });
   });
 
-  /** One event through its handler, under the watcher's lock: the record, the failure event, then the cursor, which a redelivery leaves. */
+  /**
+   * One event through its taker's handler, under the watcher's lock: the record, the failure event,
+   * then the cursor, which a redelivery and a tool's call leave. Answers how it ended, and a tool's
+   * result, the handler's return as JSON.
+   */
   const handle = Effect.fn("Watchers.handle")(function* (
     slot: Slot,
     loaded: Loaded,
-    subscription: Subscription,
+    taker: Taker,
     delivered: Delivered,
-    redelivered = false,
+    cursor = true,
   ) {
     const started = yield* now;
     const session = new Session();
-    const decoded = subscription.source.decodeData(delivered.data);
+    const decoded = taker.decodeData(delivered.data);
     let outcome: Outcome;
     let error: string | undefined;
+    let result: unknown;
     if (decoded._tag === "Failure") {
       outcome = "refused";
       error = `Its data does not match ${delivered.type}: ${messageOf(Cause.squash(decoded.cause))}`;
@@ -604,6 +714,7 @@ export const make = Effect.fn("Watchers.make")(function* (
       const caller: Caller = {
         star: slot.star,
         watcher: slot.name,
+        tools: loaded.tools,
         directory: slot.files.dir,
         redeliver: redeliver(slot.star),
       };
@@ -612,7 +723,7 @@ export const make = Effect.fn("Watchers.make")(function* (
         state: stateOf(slot.files, session, run),
       };
       const ran = yield* Effect.tryPromise({
-        try: async () => subscription.handler(event, context),
+        try: async () => taker.handler(event, context),
         catch: messageOf,
       }).pipe(Effect.timeoutOption(loaded.deadline), Effect.result);
       session.close();
@@ -622,6 +733,23 @@ export const make = Effect.fn("Watchers.make")(function* (
       } else if (Option.isNone(ran.success)) {
         outcome = "timedOut";
         error = `It ran past its deadline, ${Duration.format(loaded.deadline)}.`;
+      } else if (taker.answers) {
+        // MCP takes a tool's structured result as an object only: nothing returned answers `{}`.
+        const json = yield* Effect.exit(asJson(ran.success.value ?? {}));
+        if (Exit.isFailure(json)) {
+          outcome = "threw";
+          error = `Its return is no JSON: ${messageOf(Cause.squash(json.cause))}`;
+        } else if (
+          typeof json.value !== "object" ||
+          json.value === null ||
+          Array.isArray(json.value)
+        ) {
+          outcome = "threw";
+          error = "Its return is no JSON object, which a tool's result must be.";
+        } else {
+          outcome = "returned";
+          result = json.value;
+        }
       } else outcome = "returned";
     }
     const ended = yield* now;
@@ -634,17 +762,18 @@ export const make = Effect.fn("Watchers.make")(function* (
       outcome === "threw" || outcome === "timedOut"
         ? (yield* Effect.orElseSucceed(slot.files.readRecord, () => [])).filter(
             (entry) =>
-              entry.subscription === subscription.key &&
+              entry.subscription === taker.key &&
               entry.event.source === delivered.source &&
               entry.event.id === delivered.id,
           ).length + 1
         : 0;
     const entry: RecordEntry = {
       event: delivered,
-      subscription: subscription.key,
+      subscription: taker.key,
       version: loaded.version,
       outcome,
       ...(error === undefined ? {} : { error }),
+      ...(taker.answers && outcome === "returned" ? { result } : {}),
       calls: session.entries,
       started: isoOf(started),
       ended: isoOf(ended),
@@ -670,8 +799,8 @@ export const make = Effect.fn("Watchers.make")(function* (
           attempt,
         }),
       ).pipe(logged("Could not raise a watcher's failure."));
-    if (redelivered) return;
-    yield* moveCursor(slot, subscription, delivered.id);
+    if (cursor) yield* moveCursor(slot, taker, delivered.id);
+    return { outcome, error, result };
   });
 
   /** `Caller.redeliver` for the watchers of `star`: the failed event to its watcher's subscription that took it, by the record. */
@@ -713,6 +842,11 @@ export const make = Effect.fn("Watchers.make")(function* (
             .map((entry) => entry.subscription),
         );
         const [key] = takers;
+        if (key !== undefined && key.startsWith(TOOL_KEY))
+          return yield* new Refused({
+            call,
+            message: "An inline tool's call is never redelivered.",
+          });
         if (key === undefined || takers.size > 1)
           return yield* new Refused({
             call,
@@ -738,7 +872,7 @@ export const make = Effect.fn("Watchers.make")(function* (
                   "A redelivered event's watcher stopped before it ran; it is dropped.",
                   { starId: star.id, watcher, failure },
                 );
-              yield* handle(slot, running.loaded, subscription, event, true);
+              yield* handle(slot, running.loaded, takerOf(subscription), event, false);
             }),
           )
           .pipe(
@@ -759,6 +893,89 @@ export const make = Effect.fn("Watchers.make")(function* (
         ),
         Effect.provide(services),
       );
+
+  /** `Runtime.call`: the call as an event to the running version's tool, under the watcher's lock. */
+  const call = (request: ToolCall): Effect.Effect<unknown, string> =>
+    Effect.gen(function* () {
+      const slot = slots.get(`${request.star}/${request.watcher}`);
+      const stopped = `The watcher ${request.watcher} is not running: its tool ${request.tool} has no answer now.`;
+      if (slot?.running === undefined) return yield* Effect.fail(stopped);
+      const delivered: Delivered = {
+        id: yield* newId,
+        source: origin,
+        type: `${TOOL_CALL}${request.tool}`,
+        subject: request.threadId,
+        time: isoOf(yield* now),
+        data: { ...(request.input as object), ...(request.bound as object) },
+      };
+      // In the runtime's scope, not the caller's: a thread that stops waiting leaves no handler running
+      // outside the lock, and its call is recorded all the same.
+      const ended = yield* Effect.flatMap(
+        Effect.forkIn(
+          slot.lock.withPermits(1)(
+            Effect.gen(function* () {
+              // The version is read under the lock, as a redelivery's is.
+              const running = slot.running;
+              if (running === undefined)
+                return { outcome: "refused" as const, error: stopped, result: undefined };
+              const tool = running.loaded.tools.get(request.tool);
+              if (tool !== undefined)
+                return yield* handle(slot, running.loaded, tool, delivered, false);
+              const error = `The watcher ${request.watcher}'s running version no longer declares the tool ${request.tool}.`;
+              const at = isoOf(yield* now);
+              yield* slot.files
+                .append({
+                  event: delivered,
+                  subscription: `${TOOL_KEY}${request.tool}`,
+                  version: running.loaded.version,
+                  outcome: "threw",
+                  error,
+                  calls: [],
+                  started: at,
+                  ended: at,
+                })
+                .pipe(
+                  Effect.andThen(
+                    raise(
+                      slot.star,
+                      HANDLER_FAILED,
+                      slot.name,
+                      encodeHandlerFailed({
+                        star: slot.star.id,
+                        watcher: slot.name,
+                        version: running.loaded.version,
+                        kind: "threw",
+                        event: delivered,
+                        error,
+                        attempt: 1,
+                      }),
+                    ),
+                  ),
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Could not record a call of a tool no longer declared.", {
+                      starId: slot.star.id,
+                      watcher: slot.name,
+                      cause,
+                    }),
+                  ),
+                );
+              return { outcome: "threw" as const, error, result: undefined };
+            }),
+          ),
+          scope,
+        ),
+        Fiber.join,
+      );
+      return ended.outcome === "returned"
+        ? ended.result
+        : yield* Effect.fail(
+            ended.error ?? `The tool ${request.tool}'s handler ended with no answer.`,
+          );
+    }).pipe(
+      Effect.mapError((error) => (typeof error === "string" ? error : messageOf(error))),
+      Effect.withSpan("Watchers.call"),
+      Effect.provide(services),
+    );
 
   /** A cursor its source could not resume from: raised as missed, dropped under the lock, so the next subscription starts from now. */
   const missed = (slot: Slot, subscription: Subscription, lost: CursorLost) =>
@@ -799,7 +1016,7 @@ export const make = Effect.fn("Watchers.make")(function* (
             slot.lock.withPermits(1)(
               "_tag" in told
                 ? moveCursor(slot, subscription, told.id)
-                : handle(slot, loaded, subscription, told),
+                : handle(slot, loaded, takerOf(subscription), told),
             ),
           ),
           Effect.as(undefined),
@@ -852,6 +1069,7 @@ export const make = Effect.fn("Watchers.make")(function* (
             Effect.forkIn(subscribe(slot, loaded, subscription), scope),
           );
           slot.running = { loaded, fibers };
+          yield* running(slot.star, slot.name, [...loaded.tools.values()]);
         }),
       )
       .pipe(
@@ -974,5 +1192,5 @@ export const make = Effect.fn("Watchers.make")(function* (
     }),
   );
 
-  return { pass, directory } satisfies Runtime;
+  return { pass, call, directory } satisfies Runtime;
 });

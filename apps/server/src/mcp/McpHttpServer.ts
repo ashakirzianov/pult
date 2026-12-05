@@ -92,6 +92,7 @@ import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
 import * as ThreadHandlers from "./toolkits/thread/handlers.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import * as ThreadTools from "./ThreadTools.ts"; // Pult: a thread's own list of tools.
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
@@ -1660,13 +1661,16 @@ const layerToolExposure = Layer.effect(
   McpToolExposure.McpToolExposure,
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
+    const threadTools = yield* ThreadTools.ThreadTools; // Pult: a tool kept to threads' lists.
     return McpToolExposure.make(
       () =>
         server.tools.map(({ tool, annotations }) => ({
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
-          isEnabled: () => isToolRegistrationEnabled(annotations),
+          isEnabled: () =>
+            isToolRegistrationEnabled(annotations) &&
+            ThreadTools.searchable(threadTools, tool.name), // Pult
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
@@ -1811,10 +1815,14 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
 const layerDeferredListing = McpServer.visibility(
   Effect.gen(function* () {
     const exposure = yield* McpToolExposure.McpToolExposure;
+    const threadTools = yield* ThreadTools.ThreadTools; // Pult
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+      // Pult: a thread with a list of its own lists all of it, deferring none.
+      if (ThreadTools.listed(threadTools, Option.getOrUndefined(scope)?.thread?.threadId))
+        return true;
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       const mode = parseMcpToolExposureMode(headers[MCP_TOOL_EXPOSURE_HEADER]);
       if (mode === undefined || providerSessionId === undefined) {
@@ -1895,7 +1903,11 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-    Layer.provide(ToolFailures.layer),
-  ),
-);
+  Layer.mergeAll(
+    layerTools,
+    layerToolSearch,
+    layerMilestoneEvents,
+    ThreadTools.layerVisibility, // Pult: a thread's own list of tools.
+  ).pipe(Layer.provide(ToolFailures.layer)),
+  // Pult: merged out so a plugin registers the scope the visibility reads.
+).pipe(Layer.provideMerge(ThreadTools.layer));

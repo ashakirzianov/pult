@@ -125,6 +125,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         handlers({
           star: of,
           watcher,
+          tools: new Map(),
           directory: NodePath.join(harness.scratch, "watcher"),
           redeliver: () => Effect.void,
         }),

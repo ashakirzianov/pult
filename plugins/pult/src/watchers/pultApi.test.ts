@@ -1,16 +1,19 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 
 import { type ExtensionHost, HostCallError, type Thread } from "../extension.ts";
-import { Effect, FileSystem, Path } from "../host.ts";
+import { Effect, FileSystem, Layer, launchedThreadId, Path, Schema } from "../host.ts";
 import type { ReadLimits } from "../limits/usageLimitsTool.ts";
 import type { Star } from "../stars/stars.ts";
 import { api, type CallRecord } from "./derive/api.ts";
 import { NotFound, Refused } from "./package/api.ts";
 import { PultGroup } from "./package/pult.ts";
+import { tool } from "./package/tool.ts";
 import * as PultApi from "./pultApi.ts";
 import type { Caller } from "./runtime.ts";
+import type { ThreadToolsApi } from "./threadTools.ts";
 
 const THREAD: Thread = {
   id: "thread-1",
@@ -37,6 +40,7 @@ const fakeHost = (calls: Array<readonly [string, unknown]>) => {
         return result;
       });
   return {
+    name: "pult",
     threads: {
       get: (id: string) => Effect.succeed(id === THREAD.id ? THREAD : null),
       launch: (input: { readonly path: string }) =>
@@ -89,10 +93,21 @@ const setup = Effect.gen(function* () {
   const redelivered: Array<string> = [];
   const readLimits = (() =>
     Effect.succeed({ now: "2026-12-04T08:00:00.000Z", accounts: [], notices: [] })) as ReadLimits;
-  const handlers = yield* PultApi.make(fakeHost(calls), readLimits);
+  /** Each launch's list as the thread tools were given it, then its thread confirmed; a list naming `nope` is refused. */
+  const bound: Array<readonly [string, string, unknown]> = [];
+  const threadTools: ThreadToolsApi = {
+    bind: (caller, threadId, tools) =>
+      tools !== "all" && tools.includes("nope")
+        ? Effect.fail("The server has no tool nope.")
+        : Effect.sync(() => void bound.push([caller.watcher, threadId, tools])),
+    launched: (threadId) => Effect.sync(() => void bound.push(["launched", threadId, null])),
+    running: () => Effect.void,
+  };
+  const handlers = yield* PultApi.make(fakeHost(calls), readLimits, threadTools);
   const caller = (watcher: string): Caller => ({
     star,
     watcher,
+    tools: new Map(),
     directory: path.join(directory, star.id, watcher),
     redeliver: (failure) =>
       failure === "f-1"
@@ -106,15 +121,22 @@ const setup = Effect.gen(function* () {
     },
   };
   const pultOf = (watcher: string) => api("pult", PultGroup, handlers(caller(watcher)), recorder);
-  return { calls, redelivered, records, pultOf };
-}).pipe(Effect.provide(NodeServices.layer));
+  return { calls, bound, redelivered, records, pultOf };
+}).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
 
 const MODEL = { instanceId: "codex", model: "gpt-5" };
+
+const reportBack = tool("report_back", {
+  description: "Reports back.",
+  input: Schema.Struct({ outcome: Schema.String }),
+  bound: Schema.Struct({ task: Schema.String }),
+});
+const note = tool("note", { description: "Notes.", input: Schema.Struct({ line: Schema.String }) });
 
 describe("the pult group's calls", () => {
   it.effect("launch and send under the watcher's own keys, tagged and headed by its Star", () =>
     Effect.gen(function* () {
-      const { calls, pultOf } = yield* setup;
+      const { calls, bound, pultOf } = yield* setup;
       const pult = pultOf("builder");
       const launched = yield* Effect.promise(() =>
         pult.threads.launch({
@@ -125,9 +147,22 @@ describe("the pult group's calls", () => {
           modelSelection: MODEL,
           runtimeMode: "full-access",
           tags: ["builds", "builds"],
+          tools: ["schedule_task", reportBack.with({ task: "a" }), note],
         }),
       );
       assert.deepStrictEqual(launched, { threadId: "thread-2", resumed: false });
+      // Its list is kept under the thread the launch makes, before it runs, and confirmed after.
+      const threadId = yield* launchedThreadId("pult", "watcher:star-1/builder:build:a").pipe(
+        Effect.provide(NodeCrypto.layer),
+      );
+      assert.deepStrictEqual(bound, [
+        [
+          "builder",
+          threadId,
+          ["schedule_task", { name: "report_back", bound: { task: "a" } }, { name: "note" }],
+        ],
+        ["launched", threadId, null],
+      ]);
       yield* Effect.promise(() =>
         pult.threads.send({ key: "nudge", threadId: "thread-1", message: "Done?" }),
       );
@@ -165,6 +200,7 @@ describe("the pult group's calls", () => {
             title: "t",
             modelSelection: MODEL,
             runtimeMode: "full-access",
+            tools: "all",
           })
           .catch((error: unknown) => error),
       );
@@ -178,10 +214,40 @@ describe("the pult group's calls", () => {
             title: "t",
             modelSelection: { instanceId: "Not A Slug!", model: "m" },
             runtimeMode: "full-access",
+            tools: "all",
           })
           .catch((error: unknown) => error),
       );
       assert.instanceOf(badModel, Refused);
+      // A list the thread tools refuse launches nothing; a launch must name its tools.
+      const launches = calls.length;
+      const badList = yield* Effect.promise(() =>
+        pult.threads
+          .launch({
+            key: "k",
+            path: "/work/one",
+            title: "t",
+            modelSelection: MODEL,
+            runtimeMode: "full-access",
+            tools: ["nope"],
+          })
+          .catch((error: unknown) => error),
+      );
+      assert.instanceOf(badList, Refused);
+      assert.strictEqual((badList as Refused).message, "The server has no tool nope.");
+      const unnamed = yield* Effect.promise(() =>
+        pult.threads
+          .launch({
+            key: "k",
+            path: "/work/one",
+            title: "t",
+            modelSelection: MODEL,
+            runtimeMode: "full-access",
+          } as never)
+          .catch((error: unknown) => error),
+      );
+      assert.match(String(unnamed), /Missing key[\s\S]*"tools"/);
+      assert.strictEqual(calls.length, launches);
       const reserved = yield* Effect.promise(() =>
         pult.threads
           .launch({
@@ -191,6 +257,7 @@ describe("the pult group's calls", () => {
             modelSelection: MODEL,
             runtimeMode: "full-access",
             tags: ["pult:channel:main"],
+            tools: "all",
           })
           .catch((error: unknown) => error),
       );

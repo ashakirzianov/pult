@@ -161,6 +161,21 @@ export const Limits = Schema.Struct({
   notices: Schema.Array(Schema.String),
 });
 
+/** An inline tool of the watcher's on a launch: `tool`, or `tool.with(bound)`. */
+const ToolRef = Schema.Struct({
+  name: Schema.String,
+  bound: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+});
+
+/** The tools a launched thread gets: every tool of the server's, or only those named, none where empty. */
+const Tools = Schema.Union([
+  Schema.Literal("all"),
+  Schema.Array(Schema.Union([Schema.String, ToolRef])),
+]).annotate({
+  description:
+    "`all`, every tool of the server's; or a list, which may be empty: a server tool by its name, an inline tool of the watcher's by its `tool` or `tool.with(bound)`. A harness's own tools (shell, edits) are not trimmed.",
+});
+
 const OnThread = { threadId: ThreadId };
 const ThreadErrors = Schema.Union([NotFound, Refused]);
 
@@ -229,6 +244,7 @@ export const PultGroup = RpcGroup.make(
             "Beside the Star's own, which every thread a watcher launches carries; a tag of Pult's, `pult:…`, is refused.",
         }),
       ),
+      tools: Tools,
     },
     success: Schema.Struct({
       threadId: Schema.String,

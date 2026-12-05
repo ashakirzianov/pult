@@ -31,6 +31,8 @@ export interface RecordEntry {
   readonly version: string;
   readonly outcome: Outcome;
   readonly error?: string;
+  /** An inline tool's answer to the thread, its handler's return as JSON. */
+  readonly result?: unknown;
   readonly calls: ReadonlyArray<CallRecord>;
   readonly started: string;
   readonly ended: string;
@@ -53,6 +55,8 @@ const Json = Schema.fromJsonString(Schema.Unknown);
 const JsonPretty = Schema.fromJsonString(Schema.Unknown, { space: 2 });
 const parseJson = Schema.decodeEffect(Json);
 export const toJson = Schema.encodeEffect(Json);
+/** A value as JSON would carry it: what a JSON round trip leaves. */
+export const asJson = (value: unknown) => Effect.flatMap(toJson(value), parseJson);
 const toPrettyJson = Schema.encodeEffect(JsonPretty);
 
 /** Files written aside in this process, each under its own name; one server owns its state folder. */
@@ -70,12 +74,15 @@ const writeAtomically = Effect.fn("Watchers.writeAtomically")(function* (
   yield* fs.rename(aside, target);
 });
 
-const writeJson = Effect.fn("Watchers.writeJson")(function* (target: string, value: unknown) {
+export const writeJson = Effect.fn("Watchers.writeJson")(function* (
+  target: string,
+  value: unknown,
+) {
   yield* writeAtomically(target, `${yield* toPrettyJson(value)}\n`);
 });
 
 /** A JSON file as its writer wrote it, `empty` where there is none. */
-const readJson = Effect.fn("Watchers.readJson")(function* <A>(file: string, empty: A) {
+export const readJson = Effect.fn("Watchers.readJson")(function* <A>(file: string, empty: A) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(file))) return empty;
   return (yield* parseJson(yield* fs.readFileString(file))) as A;

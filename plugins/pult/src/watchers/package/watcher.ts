@@ -7,6 +7,7 @@ import { RpcSchema } from "effect/rpc";
 import type { Api } from "./api.ts";
 import type { MonoreRpcs } from "./monore.ts";
 import type { PultRpcs } from "./pult.ts";
+import type { Bindings, Tool } from "./tool.ts";
 
 const WATCHER = Symbol.for("pult/watcher/Watcher");
 const ON = Symbol.for("pult/watcher/On");
@@ -60,12 +61,18 @@ export type Handler<Data, Value = unknown> = (
   context: Context<Value>,
 ) => Promise<void> | void;
 
-/** One handler on one event. */
+/** A handler on an inline tool's call: the JSON object it returns is the tool's result, `{}` where it returns none. */
+export type ToolHandler<Data, Value = unknown> = (
+  event: Event<Data>,
+  context: Context<Value>,
+) => Promise<Bindings | void> | Bindings | void;
+
+/** One handler on one event, or on one inline tool's calls. */
 export interface On {
   readonly [ON]: true;
-  readonly source: EventSource<unknown>;
+  readonly source: EventSource<unknown> | Tool<unknown, never>;
   /** Called with the event's data as its source decoded it and the watcher's state, as `on` typed them. */
-  readonly handler: Handler<unknown, unknown>;
+  readonly handler: (event: Event<unknown>, context: Context<unknown>) => unknown;
 }
 
 export interface Options {
@@ -80,10 +87,20 @@ export interface Watcher {
   readonly handlers: ReadonlyArray<On>;
 }
 
-export const on = <Data, Value = unknown>(
+export function on<Data, Value = unknown>(
+  source: Tool<Data, never>,
+  handler: ToolHandler<Data, Value>,
+): On;
+export function on<Data, Value = unknown>(
   source: EventSource<Data>,
   handler: Handler<Data, Value>,
-): On => ({ [ON]: true, source, handler: handler as unknown as Handler<unknown, unknown> });
+): On;
+export function on(
+  source: EventSource<unknown> | Tool<unknown, never>,
+  handler: ToolHandler<never, unknown> | Handler<never, unknown>,
+): On {
+  return { [ON]: true, source, handler: handler as unknown as On["handler"] };
+}
 
 export function watcher(handlers: ReadonlyArray<On>): Watcher;
 export function watcher(options: Options, handlers: ReadonlyArray<On>): Watcher;

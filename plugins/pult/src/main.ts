@@ -47,6 +47,7 @@ import * as Watchers from "./watchers/runtime.ts";
 import * as MonoreSource from "./watchers/sources/monore.ts";
 import * as ThreadSources from "./watchers/sources/threads.ts";
 import * as TimeSource from "./watchers/sources/time.ts";
+import * as WatcherTools from "./watchers/threadTools.ts";
 
 /**
  * What this build does, one name per feature the page relies on; the page
@@ -98,9 +99,18 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, this server's threads
   // and monore's changes; the runtime adds its own failures.
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
-  const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits);
+  // A launch's list of tools, its inline tools answered by the runtime made after it.
+  let watchers: Watchers.Runtime | undefined;
+  const threadTools = yield* WatcherTools.make(
+    (yield* Path.Path).join(host.extension.dataDir, "watchers", "thread-tools.json"),
+    (request) =>
+      watchers === undefined
+        ? Effect.fail("The watchers have not started.")
+        : watchers.call(request),
+  );
+  const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits, threadTools);
   const monoreCalls = yield* MonoreWatcherApi.make();
-  const watchers = yield* Watchers.make(
+  watchers = yield* Watchers.make(
     stars,
     [
       yield* TimeSource.make(`pult@${environmentId}`),
@@ -111,6 +121,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
       pult: api("pult", PultGroup, pultCalls(caller), recorder),
       monore: api("monore", MonoreGroup, monoreCalls(caller), recorder),
     }),
+    threadTools.running,
   );
   yield* (yield* Scheduler.Scheduler).register("pult-watchers", watchers.pass);
   // Only where the desktop app opts its server in; elsewhere it builds to nothing.

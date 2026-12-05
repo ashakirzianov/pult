@@ -6,7 +6,16 @@
 import { ModelSelection } from "@t3tools/contracts";
 
 import type { ExtensionHost, HostCallError } from "../extension.ts";
-import { Effect, FileSystem, Path, type Rpc, Schema, Semaphore } from "../host.ts";
+import {
+  Digest,
+  Effect,
+  FileSystem,
+  launchedThreadId,
+  Path,
+  type Rpc,
+  Schema,
+  Semaphore,
+} from "../host.ts";
 import type { ReadLimits } from "../limits/usageLimitsTool.ts";
 import { childTag } from "../stars/channels.ts";
 import { caption, headerTitle } from "../stars/deliver.ts";
@@ -15,6 +24,7 @@ import type { Handlers } from "./derive/api.ts";
 import { NotFound, Refused } from "./package/api.ts";
 import type { PultRpcs } from "./package/pult.ts";
 import type { Caller } from "./runtime.ts";
+import type { ThreadToolsApi } from "./threadTools.ts";
 
 type Input<Tag extends PultRpcs["_tag"]> = Rpc.Payload<Rpc.ExtractTag<PultRpcs, Tag>>;
 
@@ -37,9 +47,11 @@ const refused =
 export const make = Effect.fn("Watchers.pultApi")(function* (
   host: ExtensionHost,
   readLimits: ReadLimits,
+  threadTools: ThreadToolsApi,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const digest = yield* Effect.context<Digest.Digest>();
   /** Held by a project's creation, so two at once never lose each other's key. */
   const creating = yield* Semaphore.make(1);
 
@@ -92,7 +104,16 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
               message: `The tag ${reserved} is Pult's own.`,
             });
           const modelSelection = yield* decodeModel(input.modelSelection);
-          return yield* host.threads.launch({
+          // The thread's list is kept before its launch, so its first turn lists only it.
+          const threadId = yield* launchedThreadId(host.name, scoped(input.key)).pipe(
+            Effect.provide(digest),
+          );
+          yield* threadTools
+            .bind(caller, threadId, input.tools)
+            .pipe(
+              Effect.mapError((message) => new Refused({ call: "pult.threads.launch", message })),
+            );
+          const launched = yield* host.threads.launch({
             key: scoped(input.key),
             path: input.path,
             title: input.title,
@@ -103,6 +124,13 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
             tags: [...new Set([childTag(caller.star.id), ...(input.tags ?? [])])],
             header,
           });
+          // A launch that failed leaves its list pending, for the next launch of the key to replace.
+          yield* threadTools
+            .launched(threadId)
+            .pipe(
+              Effect.mapError((message) => new Refused({ call: "pult.threads.launch", message })),
+            );
+          return launched;
         },
         Effect.mapError(refused("threads.launch")),
       ),
