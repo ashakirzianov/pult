@@ -634,8 +634,20 @@ export const fakeServer = Effect.gen(function* () {
     }),
     ServerSettings.layerTest(),
     Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
-    // The monore kind's CLI, which no test here runs: a process dies.
-    Layer.mock(VcsProcess.VcsProcess)({}),
+    // The monore CLI: `key self` names the login's author, as the channels read their username;
+    // any other process dies.
+    Layer.mock(VcsProcess.VcsProcess)({
+      run: (input) =>
+        input.args[0] === "key" && input.args[1] === "self"
+          ? Effect.succeed({
+              exitCode: 0 as VcsProcess.VcsProcessOutput["exitCode"],
+              stdout: "author: Anton </anton/.monore/keys/laptop>\n",
+              stderr: "",
+              stdoutTruncated: false,
+              stderrTruncated: false,
+            })
+          : Effect.die(new Error(`no process in a test: ${input.command} ${input.args.join(" ")}`)),
+    }),
     // Activation registers the monore kind here; a test that detects provides the real registry over it.
     Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({ register: () => Effect.void }),
     // Read only to claim a text upload, which no test sends.

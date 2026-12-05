@@ -6,6 +6,7 @@ export const PANEL_SHELVES = [
   "stars",
   "explorer",
   "inbox",
+  "channels",
   "working",
   "snoozed",
   "limits",
@@ -150,16 +151,19 @@ export const environmentKey = (environmentId: string) => `environment:${environm
 /** A Star's square's key, beside the threads' in the selection's snapshot. */
 export const starKey = (starId: string) => `star:${starId}`;
 
-/** An extension's row on a thread shelf, as the panel's order reads it (`src/extensions/ui.ts`). */
+/** An extension's row on a shelf, as the panel's order reads it (`src/extensions/ui.ts`). */
 export interface ExtensionRowRef {
   readonly environmentId: string;
   readonly extension: string;
   readonly key: string;
-  readonly shelf: "inbox" | "working" | "snoozed" | "settled";
+  readonly shelf: "inbox" | "channels" | "working" | "snoozed" | "settled";
+  /** Drawn in Inbox too, beside its own shelf (a channel's with a message newer than the user's look). */
+  readonly inbox: boolean;
 }
 
-export const extensionRowKey = (row: Omit<ExtensionRowRef, "shelf">) =>
-  `extension:${JSON.stringify([row.environmentId, row.extension, row.key])}`;
+export const extensionRowKey = (
+  row: Pick<ExtensionRowRef, "environmentId" | "extension" | "key">,
+) => `extension:${JSON.stringify([row.environmentId, row.extension, row.key])}`;
 
 /** A secret's row: its thread, in its environment, and its card's turn item (`src/secrets/secrets.ts`). */
 export interface SecretRef {
@@ -331,6 +335,8 @@ export function jumpTargets<File extends FileRef, Thread extends ThreadRef>(
         );
       case "inbox":
         return inboxRows(panel);
+      case "channels":
+        return extensionsOn("channels");
       case "working":
       case "snoozed":
         return [...extensionsOn(shelf), ...on(shelf).map(threadTarget)];
@@ -343,13 +349,19 @@ export function jumpTargets<File extends FileRef, Thread extends ThreadRef>(
         return [];
     }
   };
-  return panel.open.flatMap(rows);
+  // A row drawn on two shelves (a channel's in Inbox) is reached where it comes first.
+  const reached = new Set<string>();
+  return panel.open.flatMap(rows).filter((target) => {
+    if (reached.has(target.key)) return false;
+    reached.add(target.key);
+    return true;
+  });
 }
 
 /**
  * Inbox's rows, top to bottom, which the panel draws, counts and jumps to:
  * the draft cards, then the secrets' rows, then the extensions' rows on
- * Inbox (the posted asks'), then the pinned and active threads' cards, none while no environment is held.
+ * Inbox (the posted asks', and the channels' with a message the user has not looked at), then the pinned and active threads' cards, none while no environment is held.
  */
 export function inboxRows<File extends FileRef, Thread extends ThreadRef>(
   panel: Pick<
@@ -369,6 +381,13 @@ export function inboxRows<File extends FileRef, Thread extends ThreadRef>(
       secret,
     })),
     ...extensionRowsOn<File, Thread>(panel.extensions, "inbox"),
+    ...panel.extensions
+      .filter((row) => row.inbox && row.shelf !== "inbox")
+      .map((row): JumpTarget<File, Thread> => ({
+        kind: "extension",
+        key: extensionRowKey(row),
+        row,
+      })),
     ...(panel.environmentIds.length === 0
       ? []
       : panel.threads.filter((thread) => thread.shelf === "pinned" || thread.shelf === "active")

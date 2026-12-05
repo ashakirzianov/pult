@@ -1,4 +1,4 @@
-// The asks as rows on the page's thread shelves (`host.ui`, `shelf-row`), a click opening an ask's
+// The asks as rows on the page's thread shelves (`host.ui`, `shelf-row`, the asks' part of it), a click opening an ask's
 // page of turns with its reply box, each action and the reply declaring the row it leaves (`then`).
 // Built whole at activation, the next snooze end and a thread poster's event; a write rebuilds its
 // row alone.
@@ -191,6 +191,8 @@ export const make = Effect.fn("AskRows.make")(function* (
   host: ExtensionHost,
   stars: AskStars,
   asks: Asks,
+  /** The asks' part of the plugin's rows (`../shelf/shelf.ts`). */
+  ui: ExtensionHost["ui"],
 ) {
   const publishing = yield* Semaphore.make(1);
   /** The threads that posted asks, whose settles and removals move their rows. */
@@ -221,7 +223,7 @@ export const make = Effect.fn("AskRows.make")(function* (
     );
     reading = false;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    yield* host.ui.publish(
+    yield* ui.publish(
       "shelf-row",
       all.map((ask) => {
         const key = posterKey(ask.poster);
@@ -304,7 +306,7 @@ export const make = Effect.fn("AskRows.make")(function* (
 
   yield* Effect.addFinalizer(() => Effect.sync(() => timer?.interruptUnsafe()));
 
-  yield* host.ui.onAction(({ key, action, value }) =>
+  yield* ui.onAction(({ key, action, value }) =>
     Effect.gen(function* () {
       const asked = actionOf(action, value);
       if (asked === undefined)
@@ -319,7 +321,7 @@ export const make = Effect.fn("AskRows.make")(function* (
     }),
   );
 
-  yield* host.ui.onSend(({ key, last, message }) =>
+  yield* ui.onSend(({ key, last, message }) =>
     Effect.gen(function* () {
       const sent = yield* asks.reply(key, last, message).pipe(
         // A publish during the delivery may have shown the turn a failure took back.

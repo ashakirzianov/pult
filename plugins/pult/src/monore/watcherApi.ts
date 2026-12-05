@@ -19,6 +19,7 @@ import type { MonoreRpcs } from "../watchers/package/monore.ts";
 import type { Caller } from "../watchers/runtime.ts";
 import type { Star } from "../stars/stars.ts";
 import * as MonoreCli from "./cli.ts";
+import { usernameOf } from "./username.ts";
 
 type Input<Tag extends MonoreRpcs["_tag"]> = Rpc.Payload<Rpc.ExtractTag<MonoreRpcs, Tag>>;
 
@@ -31,8 +32,6 @@ const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
 const TITLE = "monore-title";
 const COMMENT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{6}Z)-(.+)\.md$/;
 const HEAD_LINE = /^([a-z][a-z0-9-]*): (.*)$/;
-/** `key self`'s author line: `author: <name> </<username>[+<agent>]/…>`. */
-const KEY_AUTHOR = /^author: [^\n]*<\/([^/>]+)/m;
 const COMMENT_AUTHOR = /^[^/:\p{Cc}]+$/u;
 
 const isCallError = Schema.is(CallError);
@@ -158,8 +157,8 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
     const self = yield* cliCall(call)(
       cli.run({ operation: `${call}.key`, cwd: dir, args: ["key", "self", ...serverArgs] }),
     );
-    const username = KEY_AUTHOR.exec(self.stdout)?.[1]?.split("+")[0];
-    if (username === undefined || username === "")
+    const username = usernameOf(self.stdout);
+    if (username === undefined)
       return yield* new Refused({
         call,
         message: "The monore login does not say whom it acts as.",

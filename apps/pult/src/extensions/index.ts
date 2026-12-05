@@ -26,10 +26,18 @@ import * as Stream from "effect/Stream";
 import type { MountOptions, ViewTarget } from "../../view/main.tsx";
 import { connection } from "../connection/index.ts";
 import { followServerConfig } from "../connection/serverConfig.ts";
+import type { PanelPoster } from "../panel/poster.ts";
 import type { RoutePoster } from "../stars/plugin.ts";
 import { starById } from "../stars/model.ts";
 import { StarInput, StarThreadInput } from "../threads/pane.tsx";
-import { selectStar, selectThread, selectedStar, selectionTarget } from "../threads/selection.ts";
+import {
+  explorerSelected,
+  selectExplorer,
+  selectStar,
+  selectThread,
+  selectedStar,
+  selectionTarget,
+} from "../threads/selection.ts";
 import { TurnsInput } from "../turns/input.ts";
 import { items } from "./items.ts";
 import { type PageRow, posterLanding, rowId, type RowName, type Transport } from "./ui.ts";
@@ -63,16 +71,18 @@ export async function actOnRow(page: PageRow, action: string, value?: string): P
 }
 
 /** A poster as the page's names read it: a `star-mark` as its Star and channel. */
-export const routePoster = (poster: ExtensionPoster): RoutePoster =>
-  "thread" in poster
-    ? { thread: poster.thread }
-    : {
-        star: poster.star,
-        channel: poster.channel ?? starById(poster.star)?.defaultChannel ?? "main",
-      };
+export const routePoster = (poster: ExtensionPoster): PanelPoster =>
+  "label" in poster
+    ? { label: poster.label, icon: poster.icon }
+    : "thread" in poster
+      ? { thread: poster.thread }
+      : {
+          star: poster.star,
+          channel: poster.channel ?? starById(poster.star)?.defaultChannel ?? "main",
+        };
 
 /** A row's poster (`routePoster`). */
-export const rowPoster = (page: PageRow): RoutePoster => routePoster(page.row.poster);
+export const rowPoster = (page: PageRow): PanelPoster => routePoster(page.row.poster);
 
 /** Starts following, after the connection and the thread model. */
 export function startExtensionUi(): void {
@@ -168,10 +178,31 @@ function chipTexts(read: () => ReadonlyArray<ExtensionChip> | undefined) {
 /** The last turn each row's page showed with none before it unread, by `rowId`, which a send from its reply box names (`turns/shown.ts`). */
 const lastShown = new Map<string, string>();
 
+/** Pages drawn while the window was hidden or unfocused, by `rowId`: seen once the user is back. */
+const unlooked = new Map<string, { readonly name: RowName; readonly last: string }>();
+const looking = () => document.visibilityState === "visible" && document.hasFocus();
+
+/** The user has looked at the page: one with `seen` tells its extension (a channel's read mark). */
+const seen = (name: RowName, last: string) =>
+  void items.seen(transport, name, last).then((refused) => {
+    if (refused !== null)
+      console.warn(`[pult-shell] the page of "${name.key}" could not be marked seen: ${refused}`);
+  });
+
+const lookedBack = () => {
+  if (!looking()) return;
+  for (const { name, last } of unlooked.values()) seen(name, last);
+  unlooked.clear();
+};
+window.addEventListener("focus", lookedBack);
+document.addEventListener("visibilitychange", lookedBack);
+
 /** A row's page showed its turns up to `last`, none before it unread; or, its first unread, none to send against (`src/turns/pane.ts`). */
 export const turnsShown = (name: RowName, last: string | undefined) => {
-  if (last === undefined) lastShown.delete(rowId(name));
-  else lastShown.set(rowId(name), last);
+  if (last === undefined) return void lastShown.delete(rowId(name));
+  lastShown.set(rowId(name), last);
+  if (looking()) return void seen(name, last);
+  unlooked.set(rowId(name), { name, last });
 };
 
 /** Each page's reply box, kept for its tab, so every mount sees the same options. */
@@ -259,7 +290,8 @@ export function rowComposer(
 
 /**
  * Opens the row as its click does (`pult-shell.openExtensionRow <environmentId> <extension> <key>`):
- * its poster selected, the thread or the Star, and among the poster's tabs its page of turns.
+ * its poster selected, the thread or the Star, and among the poster's tabs its page of turns; a
+ * bare name's row (a channel's) selects the Explorer workspace and opens its page there.
  */
 async function openRow(environmentId: unknown, extension: unknown, key: unknown): Promise<void> {
   const notifications = await getService(INotificationService);
@@ -270,7 +302,11 @@ async function openRow(environmentId: unknown, extension: unknown, key: unknown)
   if (page === undefined) return void notifications.info("That row is no longer there.");
   const commands = await getService(ICommandService);
   const poster = rowPoster(page);
-  if ("thread" in poster) {
+  if ("label" in poster) {
+    await selectExplorer();
+    // A switch cancelled over a modified file leaves the selection as it was.
+    if (!explorerSelected()) return;
+  } else if ("thread" in poster) {
     await commands.executeCommand("pult-shell.selectThread", page.environmentId, poster.thread);
     const selection = selectionTarget();
     // A switch cancelled over a modified file leaves the selection as it was.

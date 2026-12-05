@@ -416,6 +416,48 @@ NodeTest.describe("ExtensionItems", () => {
       NodeAssert.equal(model.pendingOf(page), undefined);
     },
   );
+  NodeTest.test(
+    "sends a page's seen with the last turn shown, once per turn, again after a refusal; a page without one sends nothing",
+    async () => {
+      const { model } = items();
+      const channel = row("channel:planning", "channels", {
+        inbox: true,
+        poster: { label: "Vega", icon: "comment-discussion" },
+        actions: [],
+        open: { page: { ...row("x").open.page, seen: "seen" } },
+      });
+      model.apply("env", { extension: "a", slot: "shelf-row", items: [channel, row("ask")] });
+      NodeAssert.deepEqual(model.row("env", "a", "channel:planning")?.row.poster, {
+        label: "Vega",
+        icon: "comment-discussion",
+      });
+      const name = { environmentId: "env", extension: "a", key: "channel:planning" };
+      const call = held();
+      const first = model.seen(call.transport, name, "/q.md");
+      call.answer();
+      NodeAssert.equal(await first, null);
+      NodeAssert.equal(await model.seen(call.transport, name, "/q.md"), null);
+      NodeAssert.deepEqual(call.sent, [
+        {
+          environmentId: "env",
+          extension: "a",
+          slot: "shelf-row",
+          key: "channel:planning",
+          action: "seen",
+          value: "/q.md",
+        },
+      ]);
+      const refused = model.seen(call.transport, name, "/r.md");
+      call.refuse(new Error("The page is seen up to one of its turns' files."));
+      NodeAssert.equal(await refused, "The page is seen up to one of its turns' files.");
+      const again = model.seen(call.transport, name, "/r.md");
+      call.answer();
+      await again;
+      NodeAssert.equal(call.sent.length, 3);
+      await model.seen(call.transport, { ...name, key: "ask" }, "/q.md");
+      NodeAssert.equal(call.sent.length, 3);
+    },
+  );
 });
 
 NodeTest.describe("posterLanding", () => {

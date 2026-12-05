@@ -34,6 +34,7 @@ import {
 } from "../host.ts";
 import { AGENTS_TEXT, agentsOutdated } from "./agents.ts";
 import { asksFolderOf } from "./forAsks.ts";
+import { channelsFolderOf } from "../channels/channels.ts";
 import { type Channel, isChannel, taggedChannel } from "./channels.ts";
 import {
   AGENTS_FILE,
@@ -913,12 +914,14 @@ export const make = Effect.gen(function* () {
   });
 
   const view = Effect.gen(function* () {
-    // The asks folder's project is hidden as a Star's is (`../asks/asks.ts`).
-    const asksFolder = asksFolderOf(directory, path);
+    // The asks folder's project and the channels folder's are hidden as a Star's is (`../asks/asks.ts`,
+    // `../channels/rows.ts`).
+    const folders = [asksFolderOf(directory, path), channelsFolderOf(directory, path)];
     const hidden = (yield* projects.listShells())
       .filter(
         (project) =>
-          isStarRoot(project.workspaceRoot) || path.resolve(project.workspaceRoot) === asksFolder,
+          isStarRoot(project.workspaceRoot) ||
+          folders.includes(path.resolve(project.workspaceRoot)),
       )
       .map((project) => project.id);
     const stars = yield* Effect.forEach(yield* list, ({ misnamedDefaultChannel: _, ...star }) =>

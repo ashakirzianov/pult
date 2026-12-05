@@ -39,6 +39,7 @@ export const SHELF_ICONS: Record<PanelShelf, { readonly label: string; readonly 
   stars: { label: "Stars", icon: STAR_MARK },
   explorer: { label: "Explorer", icon: "files" },
   inbox: { label: "Inbox", icon: "inbox" },
+  channels: { label: "Channels", icon: "comment-discussion" },
   working: { label: "Working", icon: "pulse" },
   snoozed: { label: "Snoozed", icon: "bell-slash" },
   settled: { label: "Settled", icon: "check" },

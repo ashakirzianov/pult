@@ -5,6 +5,8 @@ import { ProjectId } from "@t3tools/contracts";
 
 import { type ExtensionHost, HostCallError, type Thread } from "../extension.ts";
 import { Effect, FileSystem, Layer, launchedThreadId, Path, Schema } from "../host.ts";
+import * as Channels from "../channels/channels.ts";
+import * as Conversations from "../conversation/conversation.ts";
 import type { ReadLimits } from "../limits/usageLimitsTool.ts";
 import type { Star } from "../stars/stars.ts";
 import { api, type CallRecord } from "./derive/api.ts";
@@ -103,7 +105,14 @@ const setup = Effect.gen(function* () {
     launched: (threadId) => Effect.sync(() => void bound.push(["launched", threadId, null])),
     running: () => Effect.void,
   };
-  const handlers = yield* PultApi.make(fakeHost(calls), readLimits, threadTools);
+  const channels = yield* Channels.make(
+    path.join(directory, "channels"),
+    yield* Conversations.make(),
+  );
+  const handlers = yield* PultApi.make(fakeHost(calls), readLimits, threadTools, {
+    post: channels.post,
+    username: Effect.succeed("anton"),
+  });
   const caller = (watcher: string): Caller => ({
     star,
     watcher,
@@ -121,7 +130,7 @@ const setup = Effect.gen(function* () {
     },
   };
   const pultOf = (watcher: string) => api("pult", PultGroup, handlers(caller(watcher)), recorder);
-  return { calls, bound, redelivered, records, pultOf };
+  return { calls, bound, channels, redelivered, records, pultOf };
 }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
 
 const MODEL = { instanceId: "codex", model: "gpt-5" };
@@ -322,6 +331,41 @@ describe("the pult group's calls", () => {
           ["pult.events.redeliver", "failure"],
         ],
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("posts to a channel as the Star, once per key, creating the channel", () =>
+    Effect.gen(function* () {
+      const { channels, pultOf } = yield* setup;
+      const pult = pultOf("builder");
+      const first = yield* Effect.promise(() =>
+        pult.channels.post({ key: "built:a", channel: "builds", text: "a: built" }),
+      );
+      const again = yield* Effect.promise(() =>
+        pult.channels.post({ key: "built:a", channel: "builds", text: "a: built, again" }),
+      );
+      assert.strictEqual(again.file, first.file);
+      const channel = yield* channels.get("builds");
+      assert.deepStrictEqual(
+        channel?.messages.map(({ author, key, thread }) => ({ author, key, thread })),
+        [{ author: "anton+omega", key: "watcher:star-1/builder:built:a", thread: null }],
+      );
+      const refusal = (input: { key: string; channel: string; text: string }) =>
+        Effect.promise(() =>
+          pult.channels.post(input).then(
+            () => undefined,
+            (error: unknown) => (error as Refused).message,
+          ),
+        );
+      assert.strictEqual(
+        yield* refusal({ key: "built:a", channel: "other", text: "a: built" }),
+        'The key was posted to the channel "builds" already.',
+      );
+      assert.strictEqual(
+        yield* refusal({ key: "built:b", channel: "builds", text: " \n" }),
+        "`text` is blank.",
+      );
+      assert.strictEqual(yield* channels.get("other"), undefined);
     }).pipe(Effect.scoped),
   );
 });

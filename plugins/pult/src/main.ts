@@ -6,6 +6,10 @@
 import * as Asks from "./asks/asks.ts";
 import * as AskRows from "./asks/rows.ts";
 import * as AskTools from "./asks/tools.ts";
+import * as Channels from "./channels/channels.ts";
+import * as ChannelRows from "./channels/rows.ts";
+import * as ChannelTools from "./channels/tools.ts";
+import * as Conversations from "./conversation/conversation.ts";
 import {
   Effect,
   HttpServerResponse,
@@ -32,18 +36,22 @@ import * as MessageTool from "./stars/messageTool.ts";
 import * as SleepTool from "./stars/sleepTool.ts";
 import { starsRoute } from "./stars/routes.ts";
 import { forAsks } from "./stars/forAsks.ts";
+import { forChannels } from "./stars/forChannels.ts";
 import { tellRetiredAsks } from "./stars/retiredAsks.ts";
 import * as Stars from "./stars/stars.ts";
+import * as Shelf from "./shelf/shelf.ts";
 import * as SettledThreads from "./threads/settled.ts";
 import * as MonoreDriver from "./monore/driver.ts";
 import * as MonoreKept from "./monore/kept.ts";
 import * as MonoreKind from "./monore/kind.ts";
+import * as MonoreUsername from "./monore/username.ts";
 import * as MonoreWatcherApi from "./monore/watcherApi.ts";
 import { api } from "./watchers/derive/api.ts";
 import { MonoreGroup } from "./watchers/package/monore.ts";
 import { PultGroup } from "./watchers/package/pult.ts";
 import * as PultWatcherApi from "./watchers/pultApi.ts";
 import * as Watchers from "./watchers/runtime.ts";
+import * as ChannelSource from "./watchers/sources/channels.ts";
 import * as MonoreSource from "./watchers/sources/monore.ts";
 import * as ThreadSources from "./watchers/sources/threads.ts";
 import * as TimeSource from "./watchers/sources/time.ts";
@@ -79,9 +87,31 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   const delivering = deliverTo(stars);
   // One open conversation per channel: a launch into a channel that has one is refused.
   yield* (yield* ThreadLaunchGuard.ThreadLaunchGuard).register(stars.guardLaunch);
-  const askStars = forAsks(stars, delivering, yield* Path.Path, yield* ServerConfig.ServerConfig);
+  const path = yield* Path.Path;
+  const askStars = forAsks(stars, delivering, path, yield* ServerConfig.ServerConfig);
+  // The asks and the channels share the plugin's one list of rows.
+  const shelf = yield* Shelf.make(host.extension.ui);
   const asks = yield* Asks.make(host.extension, askStars);
-  const askRows = yield* AskRows.make(host.extension, askStars, asks);
+  const askRows = yield* AskRows.make(host.extension, askStars, asks, shelf.part());
+  const conversations = yield* Conversations.make();
+  const channels = yield* Channels.make(
+    Channels.channelsFolderOf(stars.directory, path),
+    conversations,
+  );
+  const channelPeople = forChannels(
+    stars,
+    host.extension,
+    yield* MonoreUsername.make(host.extension.dataDir),
+    askStars,
+  );
+  const channelRows = yield* ChannelRows.make(
+    host.extension,
+    channels,
+    channelPeople,
+    shelf.part(),
+  );
+  const postToChannel: ChannelTools.PostToChannel = (slug, post) =>
+    channels.post(slug, post).pipe(Effect.tap(() => channelRows.publish));
   // Delivery waits for the server's commands, so the Stars with files left in `.pult/asks/` are told apart.
   yield* tellRetiredAsks(stars, delivering.deliver).pipe(
     Effect.catch((error) =>
@@ -96,8 +126,8 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   );
   yield* ChildFailures.make(stars, delivering.deliver);
   const readLimits = yield* UsageLimitsTool.makeRead();
-  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, this server's threads
-  // and monore's changes; the runtime adds its own failures.
+  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, this server's threads,
+  // monore's changes and the channels' messages; the runtime adds its own failures.
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   // A launch's list of tools, its inline tools answered by the runtime made after it.
   let watchers: Watchers.Runtime | undefined;
@@ -108,7 +138,10 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
         ? Effect.fail("The watchers have not started.")
         : watchers.call(request),
   );
-  const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits, threadTools);
+  const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits, threadTools, {
+    post: postToChannel,
+    username: channelPeople.username,
+  });
   const monoreCalls = yield* MonoreWatcherApi.make();
   watchers = yield* Watchers.make(
     stars,
@@ -116,6 +149,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
       yield* TimeSource.make(`pult@${environmentId}`),
       ...ThreadSources.make(`pult@${environmentId}`, host.extension),
       yield* MonoreSource.make(`monore@${environmentId}`, monore),
+      yield* ChannelSource.make(`pult@${environmentId}`, channels, conversations.text),
     ],
     (caller, recorder) => ({
       pult: api("pult", PultGroup, pultCalls(caller), recorder),
@@ -158,4 +192,5 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   // A tool is replaced by name on every activation and never removed, so the tools register last.
   yield* Layer.build(tools);
   yield* AskTools.register(host.extension, askStars, asks, askRows);
+  yield* ChannelTools.register(host.extension, postToChannel, channelPeople);
 });

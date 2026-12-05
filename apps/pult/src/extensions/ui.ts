@@ -32,6 +32,7 @@ export const rowRef = ({ environmentId, extension, row }: PageRow) => ({
   extension,
   key: row.key,
   shelf: row.shelf,
+  inbox: row.inbox === true,
 });
 
 /** The RPCs an action and a send go by, on the row's environment. */
@@ -97,6 +98,8 @@ export class ExtensionItems {
   private readonly ahead = new Map<string, Ahead>();
   /** The rows a reply of whose box is on its way, by `rowId`. */
   private readonly replies = new Set<string>();
+  /** The last turn each row's page was sent as seen with, by `rowId`. */
+  private readonly seenSent = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   /** The environments whose stream sent anything since they were last forgotten, each with the extensions it sent a list of: those rows are this connect's. */
   private readonly answered = new Map<string, Set<string>>();
@@ -298,6 +301,31 @@ export class ExtensionItems {
     } finally {
       this.replies.delete(id);
       this.update(true);
+    }
+  }
+
+  /**
+   * The row's page showed its turns up to `last`, none before it unread: sent as the page's `seen`
+   * action, with no click and no drawing, once per turn; a refusal's words, or null. A page with no
+   * `seen` sends nothing.
+   */
+  async seen(transport: Transport, name: RowName, last: string): Promise<string | null> {
+    const seen = this.published(name)?.row.open.page?.seen;
+    const id = rowId(name);
+    if (seen === undefined || this.seenSent.get(id) === last) return null;
+    this.seenSent.set(id, last);
+    try {
+      await transport.act(name.environmentId, {
+        extension: name.extension,
+        slot: "shelf-row",
+        key: name.key,
+        action: seen,
+        value: last,
+      });
+      return null;
+    } catch (error) {
+      if (this.seenSent.get(id) === last) this.seenSent.delete(id);
+      return error instanceof Error ? error.message : String(error);
     }
   }
 

@@ -5,6 +5,8 @@
  */
 import { ModelSelection } from "@t3tools/contracts";
 
+import type { PostToChannel } from "../channels/tools.ts";
+import { starAuthor } from "../conversation/conversation.ts";
 import type { ExtensionHost, HostCallError } from "../extension.ts";
 import {
   Digest,
@@ -48,6 +50,11 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
   host: ExtensionHost,
   readLimits: ReadLimits,
   threadTools: ThreadToolsApi,
+  /** A post to a channel, and the username its Star's author is spelt from. */
+  channels: {
+    readonly post: PostToChannel;
+    readonly username: Effect.Effect<string, { readonly message: string }>;
+  },
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -208,6 +215,25 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
       ),
       "models.list": () => host.models.list().pipe(Effect.mapError(refused("models.list"))),
       "limits.get": () => readLimits().pipe(Effect.mapError(refused("limits.get"))),
+      "channels.post": Effect.fn("pult.channels.post")(
+        function* (input: Input<"channels.post">) {
+          if (input.text.trim() === "")
+            return yield* new Refused({ call: "pult.channels.post", message: "`text` is blank." });
+          const author = starAuthor(yield* channels.username, caller.star.name);
+          if (author === undefined)
+            return yield* new Refused({
+              call: "pult.channels.post",
+              message: `The Star's name cannot be spelt in a message's author: "${caller.star.name}".`,
+            });
+          const { message } = yield* channels.post(input.channel, {
+            author,
+            text: input.text,
+            key: scoped(input.key),
+          });
+          return { file: message.file };
+        },
+        Effect.mapError(refused("channels.post")),
+      ),
       "events.redeliver": (input) => caller.redeliver(input.failure),
     };
   };

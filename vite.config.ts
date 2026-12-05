@@ -534,8 +534,18 @@ export default defineConfig({
       {
         // Pult's features moved onto the extension contract take it, and Effect, from the plugin's
         // ./extension.ts alone, as an installed extension would (monore `pult/decisions`, `pult-plugin`).
-        files: ["plugins/pult/src/asks/**"],
-        excludeFiles: ["plugins/pult/src/asks/**/*.test.ts"],
+        files: [
+          "plugins/pult/src/asks/**",
+          "plugins/pult/src/channels/**",
+          "plugins/pult/src/conversation/**",
+          "plugins/pult/src/shelf/**",
+        ],
+        excludeFiles: [
+          "plugins/pult/src/asks/**/*.test.ts",
+          "plugins/pult/src/channels/**/*.test.ts",
+          "plugins/pult/src/conversation/**/*.test.ts",
+          "plugins/pult/src/shelf/**/*.test.ts",
+        ],
         rules: {
           "eslint/no-restricted-imports": [
             "error",

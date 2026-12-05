@@ -146,6 +146,11 @@ export function TrayShelves() {
           title: label,
         };
       }
+      case "channels": {
+        // No count: an unread one is counted in Inbox.
+        const count = extensionsOn("channels");
+        return { badge: undefined, empty: count === 0, selected: false, title: label };
+      }
       case "working":
       case "snoozed": {
         const shelfDrafts = shelf === "snoozed" ? snoozed : [];

@@ -36,14 +36,24 @@ const SLOT_READERS: {
   readonly [Slot in ExtensionSlot]: {
     readonly actions: (item: ExtensionShelfRow) => ExtensionShelfRow["actions"];
     readonly sends: (item: ExtensionShelfRow) => boolean;
+    /** The action its page sends as the user looks, and the values it takes: its turns' files. */
+    readonly seen: (
+      item: ExtensionShelfRow,
+    ) => { readonly id: string; readonly values: ReadonlyArray<string> } | undefined;
     readonly undrawable: (item: ExtensionShelfRow) => string | undefined;
   };
 } = {
   "shelf-row": {
     actions: (row) => row.actions,
     sends: ({ open }) => open.page?.reply !== undefined,
+    seen: ({ open: { page } }) =>
+      page?.seen === undefined
+        ? undefined
+        : { id: page.seen, values: page.turns.map((turn) => turn.file) },
     undrawable: (row) => {
       const { page } = row.open;
+      if (page?.seen !== undefined && row.actions.some((each) => each.id === page.seen))
+        return `the page of "${row.key}" is seen as "${page.seen}", which is an action of its own`;
       if (
         page !== undefined &&
         new Set(page.turns.map((turn) => turn.file)).size < page.turns.length
@@ -191,11 +201,15 @@ const make = Effect.gen(function* () {
   const act = Effect.fn("ExtensionUi.act")(function* (input: ExtensionActInput) {
     const { slot, item } = yield* itemOf(input);
     const action = SLOT_READERS[slot].actions(item).find((each) => each.id === input.action);
-    if (action === undefined)
+    const seen = SLOT_READERS[slot].seen(item);
+    if (seen !== undefined && seen.id === input.action) {
+      if (input.value === undefined || !seen.values.includes(input.value))
+        return yield* refused(`The page of "${input.key}" is seen up to one of its turns' files.`);
+    } else if (action === undefined)
       return yield* refused(`The item "${input.key}" has no action "${input.action}".`);
-    if (action.input === undefined && input.value !== undefined)
+    else if (action.input === undefined && input.value !== undefined)
       return yield* refused(`The action "${input.action}" takes no value.`);
-    if (action.input !== undefined) {
+    else if (action.input !== undefined) {
       if (input.value === undefined)
         return yield* refused(`The action "${input.action}" needs a value.`);
       if (DateTime.make(input.value)._tag === "None")

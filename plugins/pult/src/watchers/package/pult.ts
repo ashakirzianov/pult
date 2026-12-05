@@ -223,6 +223,26 @@ const Waiting = Schema.Struct({
   kind: WaitingKind,
 });
 
+/** A channel's slug, which names its folder, `.pult/channels/<slug>.channel/`. */
+const ChannelSlug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,50}$/u)).annotate({
+  description:
+    "A channel's slug: lowercase letters, digits and hyphens, starting with a letter or a digit, up to 51 characters.",
+});
+
+/** A message posted to a channel, whoever wrote it; the event's `subject` is its channel, its `time` when it was written. */
+const Posted = Schema.Struct({
+  channel: Schema.String,
+  /** The message's file; its name, `<UTC time>-<author>.md`, orders it among the channel's. */
+  file: Schema.String,
+  author: Schema.String.annotate({
+    description: "A person by username, or a Star as `<username>+<star>`.",
+  }),
+  /** The thread that wrote it; null for one no thread wrote (the user's, from the page). */
+  thread: Schema.NullOr(Schema.String),
+  /** Its text, its front matter left out. */
+  text: Schema.String,
+});
+
 export const PultGroup = RpcGroup.make(
   Rpc.make("threads.launch", {
     payload: {
@@ -343,6 +363,25 @@ export const PultGroup = RpcGroup.make(
     OpenRpc.Description,
     "This server's usage limits, as `pult_usage_limits` tells a thread: refreshed first when any is older than five minutes.",
   ),
+  Rpc.make("channels.post", {
+    payload: {
+      key: Key,
+      channel: ChannelSlug.annotate({
+        description: "The channel's slug; a slug with no channel yet creates it.",
+      }),
+      text: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120000)).annotate({
+        description: "The message, in Markdown, up to 120000 characters and not blank.",
+      }),
+    },
+    success: Schema.Struct({
+      /** The message's file: its name orders it among the channel's. */
+      file: Schema.String,
+    }),
+    error: Refused,
+  }).annotate(
+    OpenRpc.Description,
+    "Post a message to a channel, once per key, written as the Star (`<username>+<star>`); it wakes and starts nothing, and the channel's watchers hear it as an event.",
+  ),
   Rpc.make("events.redeliver", {
     payload: {
       failure: Schema.String.annotate({
@@ -367,6 +406,11 @@ export const PultGroup = RpcGroup.make(
   Rpc.make("threads.waiting", {
     payload: { kind: Schema.optional(WaitingKind) },
     success: Waiting,
+    stream: true,
+  }),
+  Rpc.make("channels.posted", {
+    payload: { channel: Schema.optional(ChannelSlug) },
+    success: Posted,
     stream: true,
   }),
   Rpc.make("watchers.failed", { payload: Failures, success: HandlerFailed, stream: true }),

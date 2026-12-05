@@ -28,7 +28,13 @@ export const ExtensionTimeAhead = Schema.Union([
 ]);
 export type ExtensionTimeAhead = typeof ExtensionTimeAhead.Type;
 
-export const ExtensionShelf = Schema.Literals(["inbox", "working", "snoozed", "settled"]);
+export const ExtensionShelf = Schema.Literals([
+  "inbox",
+  "working",
+  "snoozed",
+  "settled",
+  "channels",
+]);
 
 /** One of Pult's built-in components by name, data only; a page lacking it draws `fallback`. */
 export const ExtensionNamed = Schema.Struct({
@@ -81,8 +87,16 @@ export type ExtensionAction = typeof ExtensionAction.Type;
 export const ExtensionChip = Schema.Struct({ label: NonEmpty, text: NonEmpty });
 export type ExtensionChip = typeof ExtensionChip.Type;
 
-/** A thread (its project's icon, its title), or a named component. */
-export const ExtensionPoster = Schema.Union([Schema.Struct({ thread: NonEmpty }), ExtensionNamed]);
+/** A name with an icon, which opens nothing: a row of one opens its page in the Explorer. */
+export const ExtensionLabel = Schema.Struct({ label: NonEmpty, icon: ExtensionIcon });
+export type ExtensionLabel = typeof ExtensionLabel.Type;
+
+/** A thread (its project's icon, its title), a named component, or a bare name. */
+export const ExtensionPoster = Schema.Union([
+  Schema.Struct({ thread: NonEmpty }),
+  ExtensionNamed,
+  ExtensionLabel,
+]);
 export type ExtensionPoster = typeof ExtensionPoster.Type;
 
 /** One turn of a row's page. */
@@ -92,7 +106,7 @@ export const ExtensionTurn = Schema.Struct({
    * written once, before it is published, and never changed: the page reads it once.
    */
   file: NonEmpty,
-  /** The user ("You"), or a poster, whose name opens its thread or its Star's channel. */
+  /** The user ("You"), or a poster, whose name opens its thread or its Star's channel; a bare name opens nothing. */
   author: Schema.Union([Schema.Struct({ user: Schema.Literal(true) }), ExtensionPoster]),
   /** When it was written, ISO 8601. */
   at: Schema.String,
@@ -118,6 +132,12 @@ export type ExtensionReplyBox = typeof ExtensionReplyBox.Type;
 export const ExtensionPage = Schema.Struct({
   turns: Schema.Array(ExtensionTurn).check(Schema.isMinLength(1)),
   reply: Schema.optional(ExtensionReplyBox),
+  /**
+   * An action the page sends, with no click, as the user looks at the page: its `value` the `file`
+   * of the last turn shown with none before it unread, again as a newer one is shown. Its row takes
+   * it as it takes its buttons' actions; the page draws nothing of it.
+   */
+  seen: Schema.optional(NonEmpty),
 });
 export type ExtensionPage = typeof ExtensionPage.Type;
 
@@ -125,6 +145,8 @@ export type ExtensionPage = typeof ExtensionPage.Type;
 export const ExtensionShelfRow = Schema.Struct({
   key: NonEmpty,
   shelf: ExtensionShelf,
+  /** Drawn in the Inbox too, beside its own shelf. */
+  inbox: Schema.optional(Schema.Literal(true)),
   title: Schema.String,
   /**
    * The row's own icon, on its card in place of its poster's and on its page's tab. A status with

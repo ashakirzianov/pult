@@ -1135,6 +1135,7 @@ const UI_ACTIVATE = `
           at: "2026-12-01T12:00:00.000Z",
         })),
         reply: { project: "project-1", chips: [], then: reply },
+        seen: "seen",
       },
     },
   });
@@ -1159,6 +1160,8 @@ const UI_ACTIVATE = `
   yield* host.ui.onAction(({ slot, key, action, value }) =>
     action === "settle"
       ? Effect.fail(new ActionRefused({ message: "not now" }))
+      : action === "seen"
+      ? Effect.sync(() => events.push(\`act \${slot} \${key} \${action} \${value}\`))
       : Effect.sync(() => events.push(\`act \${slot} \${key} \${action} \${value}\`)).pipe(
           Effect.andThen(host.ui.publish("shelf-row", [row("snoozed"), paged])),
           Effect.orDie,
@@ -1171,6 +1174,9 @@ const UI_ACTIVATE = `
           events.push(\`send \${key} \${last} \${JSON.stringify(message)}\`);
         }),
   );
+  const seenAsAction = page(replied, "/a/bundle.md");
+  seenAsAction.actions = [wake];
+  seenAsAction.open.page.seen = "wake";
   // A second handler, a repeated key, an undecodable item, an unknown slot and a \`then\` or a page the page cannot draw fail their calls.
   for (const call of [
     host.ui.onSend(() => Effect.void),
@@ -1181,6 +1187,7 @@ const UI_ACTIVATE = `
     host.ui.publish("shelf-row", [page(replied)]),
     host.ui.publish("shelf-row", [page(replied, "/a/bundle.md", "/a/bundle.md")]),
     host.ui.publish("shelf-row", [page(snoozed, "/a/bundle.md")]),
+    host.ui.publish("shelf-row", [seenAsAction]),
   ]) {
     const error = yield* Effect.flip(call);
     events.push(\`\${error instanceof HostCallError} \${error.call}: \${error.message.split(":")[1].trim()}\`);
@@ -1196,7 +1203,7 @@ it.effect(
       const ui = yield* ExtensionUi.ExtensionUi;
       const scope = yield* Scope.make();
       yield* Layer.buildWithScope(PluginLoader.layer({}), scope);
-      expect(events().slice(1, 9)).toEqual([
+      expect(events().slice(1, 10)).toEqual([
         "true ui.onSend: it has a handler already, one per activation",
         'true ui.publish: the key "a" repeats in "shelf-row"',
         'true ui.publish: an item of "shelf-row" does not decode',
@@ -1205,6 +1212,7 @@ it.effect(
         'true ui.publish: an item of "shelf-row" does not decode',
         'true ui.publish: the page of "p" repeats a turn\'s file',
         'true ui.publish: the reply box of "p" draws an input\'s time, and a send has none',
+        'true ui.publish: the page of "p" is seen as "wake", which is an action of its own',
       ]);
 
       // A subscriber gets the whole set, then each change: the action's own publish, then the list gone.
@@ -1248,6 +1256,15 @@ it.effect(
       };
       expect(yield* ui.send(boxed)).toEqual({});
       expect(events()).toContain(`send p /a/comments/1.md ${JSON.stringify(message)}`);
+      // A page seen sends its row's \`seen\` with the last turn it showed, as an action.
+      yield* ui.act({
+        extension: "alpha",
+        slot: "shelf-row",
+        key: "p",
+        action: "seen",
+        value: "/a/comments/1.md",
+      });
+      expect(events()).toContain("act shelf-row p seen /a/comments/1.md");
 
       const refusal = <A>(effect: Effect.Effect<A, { readonly message: string }>) =>
         Effect.map(Effect.flip(effect), (error) => error.message);
@@ -1271,6 +1288,8 @@ it.effect(
         yield* act({ value: "soon" }),
         yield* act({ action: "settle" }),
         yield* act({ action: "settle", value: undefined }),
+        yield* act({ key: "p", action: "seen", value: "/a/elsewhere.md" }),
+        yield* act({ key: "p", action: "seen", value: undefined }),
         yield* refusal(ui.send({ ...boxed, message: { ...message, text: "no" } })),
         yield* refusal(ui.send({ ...boxed, key: "a" })),
       ]).toEqual([
@@ -1282,6 +1301,8 @@ it.effect(
         'The action "snooze" needs an ISO 8601 time.',
         'The action "settle" takes no value.',
         "not now",
+        'The page of "p" is seen up to one of its turns\' files.',
+        'The page of "p" is seen up to one of its turns\' files.',
         "not here",
         'The item "a" has no reply box.',
       ]);
@@ -1301,6 +1322,7 @@ it.effect(
             },
             { file: "/a/comments/1.md", author: { user: true }, at: "2026-12-01T12:00:00.000Z" },
           ],
+          seen: "seen",
           reply: {
             project: "project-1",
             chips: [],

@@ -66,6 +66,7 @@ interface Author {
 function authorOf(environmentId: string, author: ExtensionTurn["author"]): Author {
   if ("user" in author) return { icon: { codicon: "account" }, name: "You", open: null };
   const poster = routePoster(author);
+  if ("label" in poster) return { icon: { codicon: poster.icon }, name: poster.label, open: null };
   const thread = "thread" in poster ? threadStore.thread(environmentId, poster.thread) : undefined;
   const star = "star" in poster ? starById(poster.star) : undefined;
   const image =

@@ -60,7 +60,7 @@ const keys = (targets: ReadonlyArray<{ readonly key: string }>) =>
 
 NodeTest.describe("jumpTargets", () => {
   NodeTest.test(
-    "reaches the Explorer's files, then the drafts and the secrets, then shelf by shelf the extensions' rows and the threads, as the panel lists them",
+    "reaches the Explorer's files, then the drafts and the secrets, then shelf by shelf the extensions' rows and the threads, as the panel lists them, a row on two shelves where it comes first",
     () => {
       const targets = jumpTargets(
         panel({
@@ -68,12 +68,17 @@ NodeTest.describe("jumpTargets", () => {
           files: [file("other", "/b.ts"), file("env", "/a.ts")],
           drafts: [draft("project")],
           secrets: [{ environmentId: "other", threadId: "asker", id: "card" }],
-          extensions: (["inbox", "working", "snoozed", "settled"] as const).map((shelf) => ({
-            environmentId: "env",
-            extension: "x",
-            key: shelf,
-            shelf,
-          })),
+          extensions: [
+            ...(["inbox", "working", "snoozed", "settled"] as const).map((shelf) => ({
+              environmentId: "env",
+              extension: "x",
+              key: shelf,
+              shelf,
+              inbox: false,
+            })),
+            { environmentId: "env", extension: "x", key: "read", shelf: "channels", inbox: false },
+            { environmentId: "env", extension: "x", key: "unread", shelf: "channels", inbox: true },
+          ],
           threads: [
             thread("settled", "settled"),
             thread("pinned", "pinned"),
@@ -90,8 +95,10 @@ NodeTest.describe("jumpTargets", () => {
         "draft:env/project",
         "secret:other/asker/card",
         'extension:["env","x","inbox"]',
+        'extension:["env","x","unread"]',
         "env/pinned",
         "env/active",
+        'extension:["env","x","read"]',
         'extension:["env","x","working"]',
         "env/working",
         'extension:["env","x","snoozed"]',
@@ -128,7 +135,9 @@ NodeTest.describe("jumpTargets", () => {
           panel({
             stars: ["one"],
             files,
-            extensions: [{ environmentId: "env", extension: "x", key: "row", shelf: "snoozed" }],
+            extensions: [
+              { environmentId: "env", extension: "x", key: "row", shelf: "snoozed", inbox: false },
+            ],
             threads,
             open: [],
             selection: "env/active",
@@ -208,10 +217,10 @@ NodeTest.describe("shelf order", () => {
   });
 
   NodeTest.test(
-    "docks Working, Snoozed and Limits at the bottom, by default and once in a saved order",
+    "docks Working, Snoozed and Limits at the bottom, by default and once in a saved order, which gains Channels after Inbox",
     () => {
       NodeAssert.deepEqual(DEFAULT_SHELF_ORDER, {
-        top: ["stars", "explorer", "inbox", "settled"],
+        top: ["stars", "explorer", "inbox", "channels", "settled"],
         bottom: ["working", "snoozed", "limits"],
         closed: [],
       });
@@ -231,7 +240,7 @@ NodeTest.describe("shelf order", () => {
       const raised = moveIn(restored, "working", "top", "inbox");
       NodeAssert.deepEqual(
         parseShelfOrder(JSON.parse(JSON.stringify(raised)), PANEL_SHELVES)?.top,
-        ["working", "inbox", "stars", "settled"],
+        ["working", "inbox", "channels", "stars", "settled"],
       );
     },
   );

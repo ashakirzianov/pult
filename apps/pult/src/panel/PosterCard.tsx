@@ -2,14 +2,13 @@ import { getService, ICommandService } from "@codingame/monaco-vscode-api";
 import { useSyncExternalStore } from "react";
 
 import { starMarks, starStillUrl } from "../stars/mark.ts";
-import type { RoutePoster } from "../stars/plugin.ts";
 import { starById, starStore } from "../stars/model.ts";
 import type { Star } from "../stars/stars.ts";
 import { projectIconUri, threadProjectIcon, useProjectIcons } from "../threads/projectIcon.ts";
 import { type ShellThread, threadStore } from "../threads/store.ts";
 import { EnvironmentChip } from "./DraftCard.tsx";
 import { JumpHint } from "./JumpHint.tsx";
-import { posterName } from "./poster.ts";
+import { type PanelPoster, posterName } from "./poster.ts";
 
 /** Runs a workbench command, as a row's click does. */
 export function run(command: string, ...args: unknown[]): void {
@@ -19,8 +18,16 @@ export function run(command: string, ...args: unknown[]): void {
 const subscribeToThreads = (listener: () => void) => threadStore.subscribe(listener);
 const threadsSnapshot = () => threadStore.get();
 
-/** The poster's icon in the project's place: a Star's mark as its tab shows it, a thread's project's icon. */
-function PosterIcon({ star, thread }: { star: Star | undefined; thread: ShellThread | undefined }) {
+/** The poster's icon in the project's place: a Star's mark as its tab shows it, a thread's project's icon, a bare name's codicon. */
+function PosterIcon({
+  star,
+  thread,
+  codicon = "comment-discussion",
+}: {
+  star: Star | undefined;
+  thread: ShellThread | undefined;
+  codicon?: string;
+}) {
   const marks = useSyncExternalStore(starMarks.subscribe, starMarks.get);
   useProjectIcons();
   if (star !== undefined)
@@ -33,7 +40,7 @@ function PosterIcon({ star, thread }: { star: Star | undefined; thread: ShellThr
         alt=""
       />
     );
-  return <i className="codicon codicon-comment-discussion pult-card-icon" aria-hidden />;
+  return <i className={`codicon codicon-${codicon} pult-card-icon`} aria-hidden />;
 }
 
 /**
@@ -56,7 +63,7 @@ export function PosterCard({
   onOpen,
 }: {
   environmentId: string;
-  poster: RoutePoster;
+  poster: PanelPoster;
   environment: string | undefined;
   rowKey: string;
   title: string;
@@ -91,7 +98,11 @@ export function PosterCard({
       >
         <span className="pult-card-top">
           {icon === undefined ? (
-            <PosterIcon star={star} thread={thread} />
+            <PosterIcon
+              star={star}
+              thread={thread}
+              {...("label" in poster ? { codicon: poster.icon } : {})}
+            />
           ) : (
             <span className="pult-card-icon pult-card-own-icon">{icon}</span>
           )}

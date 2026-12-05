@@ -165,8 +165,8 @@ export function subagentsByRoot(
  * that hold something (`drafts.ts`), newest first, and the selected draft,
  * then the secrets threads' agents wait for (`SecretCard.tsx`) and the
  * extensions' rows (`ExtensionRow.tsx`), a Star's while Show Star is on, the rows
- * Inbox's order lists (`inboxRows`);
- * then the Working, Snoozed and Settled shelves, each led by its extensions' rows. While the page holds
+ * Inbox's order lists (`inboxRows`), a channel's among them while it is unread;
+ * then the Channels shelf, every channel's row (`plugins/pult`, `src/channels/`); then the Working, Snoozed and Settled shelves, each led by its extensions' rows. While the page holds
  * several environments, each card names its own. No card expands: a
  * thread's details and its subagents are the right panel's shelves
  * (`src/details/`); a subagent has no card, so while one is selected its
@@ -341,6 +341,13 @@ export function PanelView() {
             {inbox}
           </Shelf>
         );
+      case "channels":
+        // Every channel, an unread one in Inbox too.
+        return (
+          <Shelf key={name} name={name} empty={extensionsOn("channels").length === 0}>
+            {extensionsOn("channels").map(extensionRow)}
+          </Shelf>
+        );
       case "working":
       case "snoozed": {
         const threads = name === "working" ? working : snoozed;
@@ -416,7 +423,7 @@ export function PanelView() {
 }
 
 /**
- * Stars, Inbox, Working, Snoozed or Settled under its header, Inbox's draft cards first among its
+ * Stars, Inbox, Channels, Working, Snoozed or Settled under its header, Inbox's draft cards first among its
  * cards (`children`) always all shown; closed, it leaves the panel, its icon
  * in the tray (`TrayShelves.tsx`), which is highlighted while the shelf
  * holds the selected card. Where it is persists in localStorage
@@ -428,7 +435,7 @@ function Shelf({
   actions,
   children,
 }: {
-  name: "stars" | "inbox" | "working" | "snoozed" | "settled";
+  name: "stars" | "inbox" | "channels" | "working" | "snoozed" | "settled";
   empty: boolean;
   actions?: React.ReactNode;
   children: React.ReactNode;
