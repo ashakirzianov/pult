@@ -296,10 +296,15 @@ const keptTexts: ReadonlyArray<KeptText> = [
     text: "runs an older T3 Code",
     why: "the other server may be T3 Code's (`diagnosis.ts`, `ScheduledTasksSettings.tsx`)",
   },
+  // Two entries, since the scan reads only `built`: the source's form stays in the web client
+  // a renaming build ships, which skips the compiler that splits it as the catalogs do.
   {
     text: "runs T3 Code ${{ serverVersion",
-    built: 'runs T3 Code ",',
     why: "the other server may be T3 Code's, and its version is T3 Code's line (`platform.ts`)",
+  },
+  {
+    text: 'runs T3 Code ",',
+    why: "the catalogs' form of the text above",
   },
   {
     text: "a different T3 Code install",
