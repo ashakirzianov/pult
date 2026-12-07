@@ -9,6 +9,7 @@ import {
   Effect,
   FileSystem,
   HostProcess,
+  Option,
   Path,
   type Rpc,
   Schema,
@@ -476,6 +477,9 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
           call,
           message: `The key's checkout ${target} stopped partway (${read.interrupted}): finish it there.`,
         });
+      // A checkout of nothing, which the call that made it is about to remove.
+      if ((yield* fs.readDirectory(target)).every((entry) => entry === CHECKOUT_MARKER))
+        return yield* new NotFound({ call, message: `Main holds nothing under ${prefix}.` });
       return { path: target, created: false };
     });
     const found = yield* foldersOf(folder, name);
@@ -490,6 +494,9 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
       ),
     );
     if (!claimed) return yield* existing([target]);
+    // The real path, as `checkoutAt` keys the CLI's lock, so a status waits out this checkout.
+    const real = yield* fs.realPath(target);
+    const inode = Option.getOrUndefined((yield* fs.stat(real)).ino);
     yield* Effect.gen(function* () {
       yield* cliCall(
         call,
@@ -497,17 +504,26 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
       )(
         cli.write({
           operation: `${call}.checkout`,
-          cwd: target,
-          args: ["checkout", ...serverArgs, prefix, target],
+          cwd: real,
+          args: ["checkout", ...serverArgs, prefix, real],
         }),
       );
       // The CLI checks out a prefix main does not hold as an empty folder, with a warning.
-      const entries = yield* fs.readDirectory(target);
+      const entries = yield* fs.readDirectory(real);
       if (entries.every((entry) => entry === CHECKOUT_MARKER))
         return yield* new NotFound({ call, message: `Main holds nothing under ${prefix}.` });
     }).pipe(
-      // The folder this call claimed, of a checkout that never finished or of nothing, is nobody's.
-      Effect.onError(() => Effect.ignore(fs.remove(target, { recursive: true, force: true }))),
+      // The folder this call claimed, of a checkout that never finished or of nothing, is nobody's;
+      // one a `remove` took and another call claimed again since is that call's.
+      Effect.onError(() =>
+        Effect.ignore(
+          Effect.flatMap(fs.stat(real), (now) =>
+            Option.getOrUndefined(now.ino) === inode
+              ? fs.remove(real, { recursive: true, force: true })
+              : Effect.void,
+          ),
+        ),
+      ),
     );
     return { path: target, created: true };
   });
