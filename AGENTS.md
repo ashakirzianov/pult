@@ -60,12 +60,12 @@ One builder, in a copy of its own (Rules), with no edits and nothing to land; on
      - `uptake-behind`: run `monore goto`, then take it up again.
      - `uptake-unlanded`: land and mirror first.
      - `uptake-unmirrored`: run `monore mirror` first.
-     - `uptake-foreign` (a commit pushed to GitHub's `main` by hand): run `monore uptake origin`, then commit, land and mirror it, tell Beta, and take up upstream again.
+     - `uptake-foreign` (a commit pushed to GitHub's `main` by hand): run `monore uptake origin`, then commit, land and mirror it, tell the build lead, and take up upstream again.
    - Check for files moved in or out of a left-out path: they come in without a conflict, and go without one if we hadn't changed them. The uptake names at most three left-out paths, and no deletions. In `git -C <git_clone> diff --no-renames --name-status --diff-filter=AD <previous pin> <uptake.commit>`, compare the `A` and `D` paths across `.monoreignore`'s lines:
      - a left-out document or logo that came in somewhere else: remove it and add its new path to `.monoreignore`, in the merge's commit;
      - a kept file that moved to a left-out path: decide whether we need it, and if so keep it at a path no line matches, not where upstream moved it;
      - any new image: look at it for T3's marks, and treat one that has them as a left-out logo that came in.
-   - Stop and tell Beta on any of these: `uptake-merge-bases`, `uptake-unrelated`, or a `left out, symlink` or `left out, gitlink` line (a link upstream added outside what `.monoreignore` names).
+   - Stop and tell the build lead on any of these: `uptake-merge-bases`, `uptake-unrelated`, or a `left out, symlink` or `left out, gitlink` line (a link upstream added outside what `.monoreignore` names).
    - If it stopped partway, `monore uptake` with no remote finishes it.
    - To abandon the merge, remove the copy.
 2. **Resolve the conflicts:** they sit between `<<<<<<< mine` and `>>>>>>> theirs`, in the server's and the view's hook points. You can take one side of a path whole with `monore resolve <path> --mine` or `--theirs`.
@@ -97,6 +97,6 @@ One builder, in a copy of its own (Rules), with no edits and nothing to land; on
    - Then a plain `monore land` and `monore mirror`, never `land --merge` (`merge-git-parent`).
    - A land that conflicts with concurrent landings is fixed by a new commit under the merge's own message, which carries the `Git-Parent:` by itself. If the CLI says the fix dropped the uptake's merge, take upstream up again.
    - A rebase that lands the uptake's changeset as nothing (its changes already on the tip) loses its `Git-Parent:` without a word: the check below is what catches it; then take upstream up again.
-   - Check: after `git -C <git_clone> fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main`, `git -C <git_clone> merge-base --is-ancestor <the commit> origin/main` exits 0. If not, stop and tell Beta.
+   - Check: after `git -C <git_clone> fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main`, `git -C <git_clone> merge-base --is-ancestor <the commit> origin/main` exits 0. If not, stop and tell the build lead.
 6. **Workflows:** run `gh workflow list --all -R ashakirzianov/pult`, and disable every active workflow but `pult-release.yml` (`gh workflow disable <name> -R ashakirzianov/pult`), since upstream adds workflows.
 7. **Report:** the merger's report names the route files upstream added since the previous pin, `git -C <git_clone> diff --diff-filter=A --name-only <previous pin>..<the commit> -- apps/web/src/routes`.
