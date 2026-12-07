@@ -118,14 +118,14 @@ export function useComposerScheduledSend(input: {
     const sendCtx = composerRef.current?.getSendContext();
     const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const text = (sendCtx?.prompt ?? promptRef.current).trim();
-    if (saving.current) return { refused: gt("Still scheduling the previous message") };
+    if (saving.current) return { refused: gt`Still scheduling the previous message` };
     if (thread === undefined || !threadHasStarted(thread))
-      return { refused: gt("A new thread's first message sends now") };
-    if (!offersOnce) return { refused: gt("This environment can't schedule one-time messages") };
-    if (!canSchedule) return { refused: gt("You can't schedule tasks on this environment") };
-    if (reply !== null) return { refused: gt("A reply sends now") };
+      return { refused: gt`A new thread's first message sends now` };
+    if (!offersOnce) return { refused: gt`This environment can't schedule one-time messages` };
+    if (!canSchedule) return { refused: gt`You can't schedule tasks on this environment` };
+    if (reply !== null) return { refused: gt`A reply sends now` };
     if (sendCtx === undefined || sendCtx.answeringPendingUserInput)
-      return { refused: gt("Answer the open question first") };
+      return { refused: gt`Answer the open question first` };
     if (
       sendCtx.images.length > 0 ||
       sendCtx.files.length > 0 ||
@@ -137,9 +137,9 @@ export function useComposerScheduledSend(input: {
       sendCtx.environmentContexts.length > 0 ||
       (draft?.replyTo ?? null) !== null
     )
-      return { refused: gt("Only plain text can be scheduled") };
-    if (text.length === 0) return { refused: gt("Type a message to schedule") };
-    if (text.startsWith("/")) return { refused: gt("Commands send now") };
+      return { refused: gt`Only plain text can be scheduled` };
+    if (text.length === 0) return { refused: gt`Type a message to schedule` };
+    if (text.startsWith("/")) return { refused: gt`Commands send now` };
     const tooLong = getComposerPromptLengthValidationMessage(text, messages);
     if (tooLong !== null) return { refused: tooLong };
     if (
@@ -151,11 +151,11 @@ export function useComposerScheduledSend(input: {
       // A composer send always runs in the default mode.
       thread.interactionMode !== DEFAULT_INTERACTION_MODE
     )
-      return { refused: gt("A scheduled message uses the thread's model and mode") };
+      return { refused: gt`A scheduled message uses the thread's model and mode` };
     if (
       readFreshSessionArm(scopedThreadKey(scopeThreadRef(environmentId, thread.id))) !== undefined
     )
-      return { refused: gt("A fresh session is armed; send now to start it") };
+      return { refused: gt`A fresh session is armed; send now to start it` };
     return { text, thread };
   };
 
@@ -165,7 +165,7 @@ export function useComposerScheduledSend(input: {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: gt("Message not scheduled"),
+          title: gt`Message not scheduled`,
           description: message.refused,
         }),
       );
@@ -179,7 +179,7 @@ export function useComposerScheduledSend(input: {
       .slice(0, 80)
       .replace(/[\uD800-\uDBFF]$/, "");
     const taskInput: ScheduledTaskUpsertInput = {
-      title: firstLine.length > 0 ? firstLine : gt("Scheduled message"),
+      title: firstLine.length > 0 ? firstLine : gt`Scheduled message`,
       prompt: text,
       enabled: true,
       schedule: { type: "once", runAt: runAt.toISOString() },
@@ -214,7 +214,7 @@ export function useComposerScheduledSend(input: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not schedule message"),
+            title: gt`Could not schedule message`,
             description: thrownErrorMessage(error, messages) ?? String(error),
           }),
         );
@@ -224,10 +224,10 @@ export function useComposerScheduledSend(input: {
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Message scheduled"),
-        description: gt("Sends {time}. The thread's Automations list it.", {
+        title: gt`Message scheduled`,
+        description: gt`Sends ${{
           time: formatShortTimestamp(runAt.toISOString(), timestampFormat),
-        }),
+        }}. The thread's Automations list it.`,
       }),
     );
   };
@@ -248,7 +248,7 @@ export function useComposerScheduledSend(input: {
     const presets =
       "refused" in message ? [] : resolveSnoozePresets(new Date(), presetOptions(), messages);
     const items: ContextMenuItem[] = [
-      { id: "header", label: gt("Send later"), header: true },
+      { id: "header", label: gt`Send later`, header: true },
       ...("refused" in message
         ? [{ id: "refused", label: message.refused, disabled: true }]
         : [
@@ -257,7 +257,7 @@ export function useComposerScheduledSend(input: {
               label: preset.label,
               detail: preset.whenLabel,
             })),
-            { id: "custom", label: gt("Custom time…"), separatorBefore: presets.length > 0 },
+            { id: "custom", label: gt`Custom time…`, separatorBefore: presets.length > 0 },
           ]),
     ];
     const clicked = await settlePromise(() =>
@@ -280,8 +280,8 @@ export function useComposerScheduledSend(input: {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: gt("Message not scheduled"),
-          description: gt("That time has passed. Choose another time."),
+          title: gt`Message not scheduled`,
+          description: gt`That time has passed. Choose another time.`,
         }),
       );
       return;
@@ -332,7 +332,7 @@ function ScheduledSendDialog(props: {
               toDateTimeLocalValue(runAt) !== value ||
               runAt.getTime() <= Date.now()
             ) {
-              setError(gt("Choose a valid date and time in the future."));
+              setError(gt`Choose a valid date and time in the future.`);
               return;
             }
             props.onSchedule(runAt);

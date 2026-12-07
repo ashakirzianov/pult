@@ -11,7 +11,7 @@ export function ComposerReplySuggestions(props: { readonly onPick: (text: string
   return suggestions.length === 0 ? null : (
     <div
       role="group"
-      aria-label={gt("Suggested replies")}
+      aria-label={gt`Suggested replies`}
       data-composer-reply-suggestions="true"
       className="mb-2 flex flex-wrap gap-1.5"
     >

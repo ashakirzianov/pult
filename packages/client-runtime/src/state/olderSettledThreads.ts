@@ -78,6 +78,7 @@ export function sortOlderSettledScopes(
     .sort((left, right) => left.environmentId.localeCompare(right.environmentId));
 }
 
+// Pult: exported for the shell's own older-settled reader (apps/pult/src/threads/olderSettled.ts).
 /**
  * Changes whenever the older count can: any removal (by largest sequence, so a repeat counts), an
  * older row that arrives, changes or moves project, or an old row arriving outside the set
@@ -264,6 +265,8 @@ export function createOlderSettledThreadAtoms<R, ER, E>(
         before: input.before,
         ...(input.projectIds === null ? {} : { projectIds: input.projectIds }),
         limit: OLDER_SETTLED_PAGE_SIZE,
+        compactShell: true,
+        compactIds: true,
       });
     }),
   });

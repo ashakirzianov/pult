@@ -264,7 +264,7 @@ const keptTexts: ReadonlyArray<KeptText> = [
   },
   // Another machine's server or app, which may be T3 Code's.
   {
-    text: "T3 Code on {host}",
+    text: "T3 Code on ${{ host",
     why: "the host's server may be T3 Code's (`diagnosis.ts`, `hostFreeze.ts`)",
   },
   {
@@ -273,8 +273,12 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "the environment's server may be T3 Code's (`DatabaseStorageNotice.tsx`, `UseInAnotherAppDialog.tsx`)",
   },
   {
-    text: "Update T3 Code on {environment}",
+    text: "Update T3 Code on ${{ environment",
     why: "the environment's server may be T3 Code's",
+  },
+  {
+    text: "Update T3 Code on this environment",
+    why: "the environment's server may be T3 Code's (`RenameEnvironmentDialog.tsx`)",
   },
   {
     text: "Update T3 Code on it",
@@ -293,7 +297,8 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "the other server may be T3 Code's (`diagnosis.ts`, `ScheduledTasksSettings.tsx`)",
   },
   {
-    text: "runs T3 Code {serverVersion}",
+    text: "runs T3 Code ${{ serverVersion",
+    built: 'runs T3 Code ",',
     why: "the other server may be T3 Code's, and its version is T3 Code's line (`platform.ts`)",
   },
   {

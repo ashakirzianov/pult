@@ -17,6 +17,7 @@ import {
   type VcsListRefsInput,
   type VcsListRefsResult,
   type GitManagerServiceError,
+  type VcsError,
   type GitPreparePullRequestThreadInput,
   type GitPreparePullRequestThreadResult,
   type GitPullRequestRefInput,
@@ -101,6 +102,10 @@ export class GitWorkflowService extends Context.Service<
       input: VcsCreateWorktreeInput,
       options?: GitVcsDriver.CreateWorktreeOptions,
     ) => Effect.Effect<VcsCreateWorktreeResult, GitCommandError>;
+    readonly updateWorktreeSubmodules: (input: {
+      readonly cwd: string;
+      readonly worktreePath: string;
+    }) => Effect.Effect<void, GitCommandError>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
     readonly fetchRemote: (input: {
       readonly cwd: string;
@@ -117,6 +122,10 @@ export class GitWorkflowService extends Context.Service<
       readonly refName: string;
     }) => Effect.Effect<boolean, GitCommandError>;
     readonly resolvePrimaryRemoteName: (cwd: string) => Effect.Effect<string, GitCommandError>;
+    readonly resolvePublishedBranchRef: (
+      cwd: string,
+      branch: string,
+    ) => Effect.Effect<string | null, GitCommandError>;
     readonly resolveRemoteTrackingCommit: (input: {
       readonly cwd: string;
       readonly refName: string;
@@ -229,6 +238,9 @@ function oneLineListRefs({ query, refKind }: VcsListRefsInput): VcsListRefsResul
   };
 }
 
+const detectionDetail = (cause: VcsError, fallback: string) =>
+  cause._tag === "VcsRepositoryDetectionError" ? cause.detail : fallback;
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
@@ -254,7 +266,10 @@ export const make = Effect.gen(function* () {
           new GitManagerError({
             operation,
             cwd,
-            detail: "Failed to resolve the VCS driver for this Git workflow.",
+            detail: detectionDetail(
+              cause,
+              "Failed to resolve the VCS driver for this Git workflow.",
+            ),
             cause,
           }),
       ),
@@ -298,7 +313,10 @@ export const make = Effect.gen(function* () {
             operation,
             command: "vcs-route",
             cwd,
-            detail: "Failed to resolve the VCS driver for this Git command.",
+            detail: detectionDetail(
+              cause,
+              "Failed to resolve the VCS driver for this Git command.",
+            ),
             cause,
           }),
       ),
@@ -617,6 +635,13 @@ export const make = Effect.gen(function* () {
       if (workflow !== null) return yield* workflow.createCopy(input, options?.progress);
       return yield* gitManager.createWorktree(input, options);
     }),
+    updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(
+      function (input) {
+        return ensureGitCommand("GitWorkflowService.updateWorktreeSubmodules", input.cwd).pipe(
+          Effect.andThen(gitManager.updateWorktreeSubmodules(input)),
+        );
+      },
+    ),
     listLocalBranchNames: Effect.fn("GitWorkflowService.listLocalBranchNames")(function* (cwd) {
       // Pult: a registered kind's checkout has no branches.
       if ((yield* workflowFor("GitWorkflowService.listLocalBranchNames", cwd)) !== null) return [];
@@ -641,6 +666,16 @@ export const make = Effect.gen(function* () {
       function (cwd) {
         return ensureGitCommand("GitWorkflowService.resolvePrimaryRemoteName", cwd).pipe(
           Effect.andThen(git.resolvePrimaryRemoteName(cwd)),
+        );
+      },
+    ),
+    resolvePublishedBranchRef: Effect.fn("GitWorkflowService.resolvePublishedBranchRef")(
+      function* (cwd, branch) {
+        // Pult: a registered kind's checkout publishes no git refs.
+        if ((yield* workflowFor("GitWorkflowService.resolvePublishedBranchRef", cwd)) !== null)
+          return null;
+        return yield* ensureGitCommand("GitWorkflowService.resolvePublishedBranchRef", cwd).pipe(
+          Effect.andThen(git.resolvePublishedBranchRef(cwd, branch)),
         );
       },
     ),
@@ -679,9 +714,25 @@ export const make = Effect.gen(function* () {
         );
       },
     ),
+    // Pult: a registered kind's checkout removes its copy. A bare project, which detection reads as
+    // none, has no work tree to resolve; the driver checks the worktree belongs to `cwd`.
     removeWorktree: Effect.fn("GitWorkflowService.removeWorktree")(function* (input) {
-      const workflow = yield* workflowFor("GitWorkflowService.removeWorktree", input.cwd);
-      if (workflow !== null) return yield* workflow.removeCopy(input);
+      const handle = yield* registry.detect({ cwd: input.cwd }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new GitCommandError({
+              operation: "GitWorkflowService.removeWorktree",
+              command: "vcs-route",
+              cwd: input.cwd,
+              detail: detectionDetail(
+                cause,
+                "Failed to resolve the VCS driver for this Git command.",
+              ),
+              cause,
+            }),
+        ),
+      );
+      if (handle?.workflow !== undefined) return yield* handle.workflow.removeCopy(input);
       return yield* git.removeWorktree(input);
     }),
     pruneWorktrees: Effect.fn("GitWorkflowService.pruneWorktrees")(function* (input) {

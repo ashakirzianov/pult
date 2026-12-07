@@ -9,6 +9,7 @@
 import type { EnvironmentRegistry as _EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
+import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import {
   BoundedThreadSnapshotLoader,
@@ -71,3 +72,15 @@ const layerShell = Layer.effectContext(
 export const connectionAtomRuntime: typeof Upstream.connectionAtomRuntime = Atom.runtime(
   layerApp.pipe(Layer.provideMerge(layerShell)),
 );
+
+/**
+ * What the view's server state (`apps/web`'s `state/server.ts`) subscribes to of each server's
+ * config: the page's sessions' own options (`SERVER_CONFIG_OPTIONS`, `src/connection/connection.ts`),
+ * kept equal to them, so the view replays the session's subscription rather than opening a second one.
+ */
+export const WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS = {
+  environmentThemes: true,
+  usageLimitSources: true,
+  usageLimitsCommand: true,
+  hostPressure: true,
+} satisfies ServerConfigSubscriptionOptions;

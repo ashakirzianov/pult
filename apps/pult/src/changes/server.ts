@@ -17,6 +17,7 @@ import {
   type ReviewLogResult,
   type ReviewRefsResult,
   type VcsPullResult,
+  type VcsRefreshStatusResponse,
   type VcsResolveConflictInput,
   type VcsStatusResult,
   WS_METHODS,
@@ -26,6 +27,12 @@ import * as Stream from "effect/Stream";
 
 import { connection } from "../connection/index.ts";
 import { whenReady } from "../files/server.ts";
+
+/** The page never asks the server to omit a refreshed status, so an omitted one is a broken server. */
+const refreshedStatus = (response: VcsRefreshStatusResponse): VcsStatusResult => {
+  if ("omitted" in response) throw new Error("vcsRefreshStatus omitted a status the page did not ask it to omit");
+  return response;
+};
 
 /** The client's guard reads the session's scopes through upstream's atoms, which the page does not run; the server checks them itself. */
 const serverChecks = { authorize: () => Effect.void };
@@ -84,14 +91,18 @@ export function changesServer(environmentId: string) {
     /** The checkout's status, its upstream fetched first while the server's automatic fetch is on. */
     status: async (cwd: string): Promise<VcsStatusResult> => {
       await whenReady(environmentId);
-      return connection.run(environmentId, request(WS_METHODS.vcsRefreshStatus, { cwd }));
+      return refreshedStatus(
+        await connection.run(environmentId, request(WS_METHODS.vcsRefreshStatus, { cwd })),
+      );
     },
     /** The checkout's status as the server last read it, nothing fetched. */
     localStatus: async (cwd: string): Promise<VcsStatusResult> => {
       await whenReady(environmentId);
-      return connection.run(
-        environmentId,
-        request(WS_METHODS.vcsRefreshStatus, { cwd, localOnly: true }),
+      return refreshedStatus(
+        await connection.run(
+          environmentId,
+          request(WS_METHODS.vcsRefreshStatus, { cwd, localOnly: true }),
+        ),
       );
     },
     /** A fast-forward pull of the checkout's branch from its upstream; a diverged branch fails. */

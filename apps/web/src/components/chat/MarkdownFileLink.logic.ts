@@ -57,7 +57,7 @@ export function markdownFileCopyMenuItems({
   }
   items.unshift({
     id: "copy-text",
-    label: m(msg("Copy {text}", { text })),
+    label: m(msg`Copy ${{ text }}`),
     value: text,
     title: m(msg("Text")),
   });

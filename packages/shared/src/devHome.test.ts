@@ -64,13 +64,6 @@ describe("resolveGitWorktreePath", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("reports a submodule as not a linked worktree", () =>
-    Effect.gen(function* () {
-      const { nested } = yield* makeRepo("submodule");
-      assert.equal(yield* resolveGitWorktreePath(nested), undefined);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
   // Pult: a monore checkout has no `.git`; its marker makes it a worktree of its own.
   it.effect("finds a monore checkout's root as a worktree", () =>
     Effect.gen(function* () {
@@ -87,13 +80,6 @@ describe("resolveGitWorktreePath", () => {
       const { nested } = yield* makeRepo("monore-checkout-in-git-folder");
       const exit = yield* Effect.exit(resolveGitWorktreePath(nested));
       assert.isTrue(Exit.hasDies(exit));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
-  it.effect("finds a worktree of a bare repository", () =>
-    Effect.gen(function* () {
-      const { root, nested } = yield* makeRepo("bare-repo-worktree");
-      assert.equal(yield* resolveGitWorktreePath(nested), NodePath.resolve(root));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

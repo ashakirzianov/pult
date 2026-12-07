@@ -17,6 +17,7 @@ import { formatContextWindowCompactionMessage } from "~/components/chat/compacti
 import { composerFloatingLayerProps } from "~/components/chat/composerEventScope";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { useQuietThreadProjection, useQuietThreadVisibleTurnItems } from "~/state/entities";
 import { contextLevel, formatCost, formatPercentage } from "./ContextMeter.logic.ts";
@@ -30,6 +31,7 @@ const LEVEL_COLOR = {
 } as const;
 
 function Meter({ usage }: { readonly usage: ContextWindowSnapshot }) {
+  const locale = useFormattingLocale();
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
   const level = contextLevel(usage);
@@ -52,7 +54,7 @@ function Meter({ usage }: { readonly usage: ContextWindowSnapshot }) {
             aria-label={
               usage.maxTokens !== null && usedPercentage
                 ? `Context window ${usedPercentage} used`
-                : `Context window ${formatContextWindowTokens(usage.usedTokens)} tokens used`
+                : `Context window ${formatContextWindowTokens(usage.usedTokens, locale)} tokens used`
             }
           >
             <span className="relative flex size-5 items-center justify-center">
@@ -104,12 +106,12 @@ function Meter({ usage }: { readonly usage: ContextWindowSnapshot }) {
                   <span>{usedPercentage}</span>
                   <span className="mx-1">·</span>
                   <span>
-                    {formatContextWindowTokens(usage.usedTokens)}/
-                    {formatContextWindowTokens(usage.maxTokens ?? null)}
+                    {formatContextWindowTokens(usage.usedTokens, locale)}/
+                    {formatContextWindowTokens(usage.maxTokens ?? null, locale)}
                   </span>
                 </>
               ) : (
-                formatContextWindowTokens(usage.usedTokens)
+                formatContextWindowTokens(usage.usedTokens, locale)
               )}
             </div>
           </div>
@@ -132,7 +134,7 @@ function Meter({ usage }: { readonly usage: ContextWindowSnapshot }) {
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
               <span className="text-secondary-label">Total processed</span>
               <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(totalProcessedTokens)}
+                {formatContextWindowTokens(totalProcessedTokens, locale)}
               </span>
             </div>
           ) : null}

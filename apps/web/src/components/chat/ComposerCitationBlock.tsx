@@ -533,9 +533,9 @@ function CitationBlock({
         ref={inputRef}
         data-citation-comment-input="true"
         data-citation-comment-trigger="true"
-        aria-label={gt("Comment on the quoted text")}
+        aria-label={gt`Comment on the quoted text`}
         aria-invalid={tooLong || undefined}
-        placeholder={gt("Comment…")}
+        placeholder={gt`Comment…`}
         rows={1}
         spellCheck
         className="field-sizing-content block w-full resize-none select-text bg-transparent p-0 text-inherit outline-none placeholder:text-muted-foreground/60"

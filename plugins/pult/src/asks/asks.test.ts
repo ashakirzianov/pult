@@ -345,6 +345,7 @@ it.effect(
               ],
               "type": "object",
             },
+            "title": "Ask the user",
           },
           {
             "annotations": {
@@ -394,6 +395,7 @@ it.effect(
               ],
               "type": "object",
             },
+            "title": "Settle an ask",
           },
           {
             "annotations": {
@@ -546,6 +548,7 @@ it.effect(
               ],
               "type": "object",
             },
+            "title": "List asks",
           },
         ]
       `);
@@ -596,6 +599,12 @@ it.effect(
           ),
       ).toMatchInlineSnapshot(`
         CallToolResult {
+          "_meta": {
+            "website.effect/toolError": {
+              "kind": "failure",
+              "tag": "OrchestratorMcpFailure",
+            },
+          },
           "content": [
             {
               "text": "{"_tag":"OrchestratorMcpFailure","code":"invalid_request","message":"\`text\` is empty: write what you ask."}",

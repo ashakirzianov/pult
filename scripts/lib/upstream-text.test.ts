@@ -75,7 +75,7 @@ describe("upstream's text in a Pult build", () => {
         import * as Effect from "effect/Effect";
         import * as Option from "effect/Option";
         import { msg } from "gt-i18n";
-        import { hashMessage } from "gt-i18n/internal";
+        import { hashContent } from "gt-i18n/internal";
         import de from "../../web/src/i18n/translations/de.json";
         import en from "../../web/src/i18n/translations/en.json";
         import { homeOwnedMessage } from "./backend/DesktopHomeOwner.ts";
@@ -92,15 +92,14 @@ describe("upstream's text in a Pult build", () => {
         export const text = async (locale, variables) => {
           await useLanguage(locale);
           return m(
-            msg("Version {version}. T3 Code tries again in the background. Logs: {logDir}"),
-            variables,
+            msg\`Version \${{ version: variables.version }}. T3 Code tries again in the background. Logs: \${{ logDir: variables.logDir }}\`,
           );
         };
         export const homeOwned = async (locale, owner) => {
           await useLanguage(locale);
           return homeOwnedMessage(Option.fromNullishOr(owner));
         };
-        export const jsxKey = (text) => hashMessage(text, { $format: "JSX" });
+        export const jsxKey = (text) => hashContent(text, { $format: "JSX" });
         export const web = { de, en };
       `,
       electron: "export default {};",
@@ -127,7 +126,12 @@ describe("upstream's text in a Pult build", () => {
     );
     assert.isNotEmpty(jsx);
     for (const [key] of jsx) {
-      assert.equal(desktop.jsxKey(en[key]), key, catalogText(en[key]));
+      // Under upstream's names again: GT hashes a text's sanitized parts, of which a catalog's are one form.
+      assert.equal(
+        desktop.jsxKey(en[key]),
+        desktop.jsxKey((webEnglish as Catalog)[key]),
+        catalogText(en[key]),
+      );
       assert.notDeepEqual(de[key], en[key]);
       // The translation takes the names that its English takes.
       assert.equal(
@@ -206,7 +210,7 @@ describe("a renamed text", () => {
     for (const [file, texts] of Object.entries({
       "apps/web/src/components/settings/LinkedEnvironmentsSettings.tsx": [
         'Revoke "T3 Code · …" or "Pult · …" in',
-        'Revoke \\"Pult · …\\" in',
+        'Revoke "Pult · …" in',
       ],
       "apps/web/src/components/settings/ChatGptWelcomeCoordinator.tsx": [
         "Eligible usage in T3 Code uses your ChatGPT plan",

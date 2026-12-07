@@ -69,8 +69,9 @@ export function environmentName(
 /**
  * What the page's sessions subscribe to of each server's config: the
  * environment's themes, the usage limit hubs, the /usage-limits command and
- * the host's pressure, as upstream's view does (`apps/web/src/state/server.ts`).
- * A follow of the config (`src/limits/model.ts`) passes these same options,
+ * the host's pressure. The view's server state (`apps/web/src/state/server.ts`)
+ * subscribes with the same, from its runtime's stand-in (`view/connectionRuntime.ts`),
+ * and a follow of the config (`src/limits/model.ts`) passes these same options,
  * since a session replays its own subscription only on an equal input and
  * opens a second one on the socket otherwise.
  */

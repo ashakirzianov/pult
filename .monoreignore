@@ -1,7 +1,16 @@
-# The tree monore holds is git's: these three of .gitignore's paths, named here too.
+# The tree monore holds is git's: three paths that setup makes and .gitignore names, and nine links of `apps/mobile-nitro` into `apps/mobile` that nobody makes, since Pult does not build that app.
 /.repos/
 /.claude/skills
 /apps/mobile/modules/t3-voice-transcription/ios/AppleSpeechEngine.swift
+/apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor
+/apps/mobile-nitro/Modules/T3Highlights/lexer/generated
+/apps/mobile-nitro/Modules/T3Highlights/lexer/include/t3_highlights.h
+/apps/mobile-nitro/Modules/T3Highlights/lexer/t3_highlights.c
+/apps/mobile-nitro/Modules/T3Terminal/Vendor
+/apps/mobile-nitro/Modules/T3Terminal/core/TerminalOutputBuffer.swift
+/apps/mobile-nitro/Modules/T3Terminal/core/TerminalTextSelectionViewController.swift
+/apps/mobile-nitro/Modules/T3Terminal/core/VTTerminalViewport.swift
+/apps/mobile-nitro/Modules/T3UIKit/ios/T3SocksListener.swift
 # Upstream's documents we removed, left out of every uptake. Never add a `!` line for one.
 /docs/user/
 /docs/operations/02_connect-setup.md
@@ -26,6 +35,15 @@
 /apps/mobile/assets/android-splash-icon-prod.png
 /apps/mobile/assets/widget/T3Mark.svg
 /apps/mobile/modules/t3-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml
+/apps/docs/public/apple-touch-icon.png
+/apps/docs/public/favicon.ico
+/apps/docs/public/logo.svg
+/apps/mobile-nitro/android/app/src/main/res/drawable-nodpi/ic_launcher_foreground.png
+/apps/mobile-nitro/android/app/src/main/res/drawable/agent_activity_mark.xml
+/apps/mobile-nitro/android/app/src/main/res/drawable/ic_t3_wordmark.xml
+/apps/mobile-nitro/ios/ReactNitro/AppIcon.icon/Assets/text.svg
+/apps/mobile-nitro/ios/ReactNitro/Assets.xcassets/T3Wordmark.imageset/wordmark.svg
+/apps/mobile-nitro/ios/ReactNitroWidgets/Assets.xcassets/T3Mark.imageset/T3Mark.svg
 /apps/marketing/public/95/t3-code-concepts/
 /apps/marketing/public/apple-touch-icon.png
 /apps/marketing/public/favicon-16x16.png

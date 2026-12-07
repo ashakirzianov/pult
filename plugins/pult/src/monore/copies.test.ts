@@ -249,6 +249,7 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
         yield* workflow.removeWorktree({ cwd: root, path: worktree.path });
         yield* workflow.pruneWorktrees({ cwd: root });
         assert.deepEqual(yield* workflow.listLocalBranchNames(root), []);
+        assert.isNull(yield* workflow.resolvePublishedBranchRef(root, "main"));
         const recreated = yield* workflow.createWorktree({
           cwd: root,
           refName: "refs/heads/main",

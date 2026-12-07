@@ -740,7 +740,7 @@ export const make = Effect.gen(function* () {
           return {
             relativePath: target.relativePath,
             contents,
-            byteLength: stat.size,
+            byteLength: truncated ? stat.size : offset,
             truncated,
             // Writing truncated contents back would drop the rest.
             ...(truncated ? {} : { version: fileVersion(stat) }),

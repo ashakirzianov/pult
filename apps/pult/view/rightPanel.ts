@@ -49,7 +49,8 @@ export function followsShowingIn(ref: ScopedThreadRef, from: string | null): boo
 export function routeRightPanel(): void {
   const { open, openProactive } = useRightPanelStore.getState();
   useRightPanelStore.setState({
-    openFile: (ref, path, line, endLine, showsMiss) =>
+    // The shell keeps its own tab modes (`editor-tab-modes`), so upstream's tabMode is not passed.
+    openFile: (ref, path, line, _tabMode, endLine, showsMiss) =>
       threadViewHost().openFile(
         ref.environmentId,
         ref.threadId,

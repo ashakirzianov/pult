@@ -286,9 +286,7 @@ describe("a server built under another brand", () => {
       const link = yield* CloudLink.CloudLink;
       const localOrigin = "http://127.0.0.1:3773";
       assert.isFalse(
-        yield* link.startManagedTunnelIfOriginConfirmed(localOrigin, {
-          requireConfirmedOrigin: false,
-        }),
+        yield* link.startManagedTunnelIfOriginConfirmed(localOrigin),
       );
       assert.deepEqual(yield* link.registerManagedTunnelRecovery(localOrigin), {
         status: "not_linked",
