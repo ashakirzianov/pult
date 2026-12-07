@@ -37,8 +37,15 @@ function isViewKey(event: Upstream.ShortcutEventLike): boolean {
   return code === "KeyP" && target.closest('[role="combobox"][aria-expanded="true"]') !== null;
 }
 
-export const resolveShortcutCommand: typeof Upstream.resolveShortcutCommand = (event, ...rest) =>
-  isViewKey(event) ? Upstream.resolveShortcutCommand(event, ...rest) : null;
+/**
+ * Upstream's Cmd+Enter, Send and Go to Next Thread, moves through the
+ * sidebar's thread order, which Pult does not mount: without it the view opens
+ * a new draft. Unbound here, the chord is a plain send.
+ */
+export const resolveShortcutCommand: typeof Upstream.resolveShortcutCommand = (event, ...rest) => {
+  const command = isViewKey(event) ? Upstream.resolveShortcutCommand(event, ...rest) : null;
+  return command === "composer.sendAndNextThread" ? null : command;
+};
 
 export const resolveChatShortcutCommand: typeof Upstream.resolveChatShortcutCommand = (
   event,
