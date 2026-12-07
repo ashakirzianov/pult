@@ -23,6 +23,8 @@ const keptTexts: ReadonlyArray<KeptText> = [
   },
   {
     text: 'CODEX_CLIENT_NAME = "T3 Code"',
+    // The minified server bundle names the constant anew, and declares the next one after the comma.
+    built: '= "T3 Code",',
     why: "Codex's client name and originator (`CodexProvider.ts`)",
   },
   {
@@ -101,10 +103,6 @@ const keptTexts: ReadonlyArray<KeptText> = [
   {
     text: "Outside MCP clients get app.t3.codes thread links",
     why: "where those links lead (`McpOAuth.ts`)",
-  },
-  {
-    text: "app.t3.codes serves stable",
-    why: "the hosted app, in a comment the server's bundle keeps (`publicConfig.ts`)",
   },
   {
     text: "support engineer for T3 Code (https://github.com/pingdotgg/t3code)",

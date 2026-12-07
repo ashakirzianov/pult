@@ -41,9 +41,12 @@ const translations = ["desktop", "web"]
   )
   .flatMap((catalog) => Object.values(catalog))
   .filter((text) => catalogText(text).search(NAME) !== -1)
-  // As a bundle has them: JSX's parts are objects, whose keys it does not quote.
+  // As a bundle has them: JSX's parts are objects, whose keys it does not quote, and a bundle not
+  // minified spaces the parts out, which any white space in the pattern matches, or none.
   .map((text) =>
-    anyFormOf(typeof text === "string" ? text : catalogText(text).replaceAll(/"(\w+)":/gu, "$1:")),
+    anyFormOf(
+      typeof text === "string" ? text : JSON.stringify(text, null, 1).replaceAll(/"(\w+)":/gu, "$1:"),
+    ),
   );
 const translation = new RegExp(translations.join("|"), "gu");
 const kept = upstreamText.kept.map(({ text, built = text, why }) => ({
