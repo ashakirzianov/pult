@@ -37,20 +37,47 @@ function isViewKey(event: Upstream.ShortcutEventLike): boolean {
   return code === "KeyP" && target.closest('[role="combobox"][aria-expanded="true"]') !== null;
 }
 
+type Keybindings = Parameters<typeof Upstream.resolveShortcutCommand>[1];
+
+const unboundCache = new WeakMap<Keybindings, Keybindings>();
+
 /**
- * Upstream's Cmd+Enter, Send and Go to Next Thread, moves through the
+ * The keybindings less Send and Go to Next Thread, which moves through the
  * sidebar's thread order, which Pult does not mount: without it the view opens
- * a new draft. Unbound here, the chord is a plain send.
+ * a new draft. Unbound, its chord falls to what else binds it (Cmd+Enter is a
+ * plain send, Cmd+Shift+Enter under the modifier send setting steers the
+ * queue). Cached by identity, as upstream's resolver caches its index.
  */
-export const resolveShortcutCommand: typeof Upstream.resolveShortcutCommand = (event, ...rest) => {
-  const command = isViewKey(event) ? Upstream.resolveShortcutCommand(event, ...rest) : null;
-  return command === "composer.sendAndNextThread" ? null : command;
-};
+function unbound(keybindings: Keybindings): Keybindings {
+  let filtered = unboundCache.get(keybindings);
+  if (filtered === undefined) {
+    filtered = keybindings.filter((binding) => binding.command !== "composer.sendAndNextThread");
+    unboundCache.set(keybindings, filtered);
+  }
+  return filtered;
+}
+
+export const resolveShortcutCommand: typeof Upstream.resolveShortcutCommand = (
+  event,
+  keybindings,
+  options,
+) =>
+  isViewKey(event) ? Upstream.resolveShortcutCommand(event, unbound(keybindings), options) : null;
 
 export const resolveChatShortcutCommand: typeof Upstream.resolveChatShortcutCommand = (
   event,
-  ...rest
-) => (isViewKey(event) ? Upstream.resolveChatShortcutCommand(event, ...rest) : null);
+  primaryKeybindings,
+  activeKeybindings,
+  options,
+) =>
+  isViewKey(event)
+    ? Upstream.resolveChatShortcutCommand(
+        event,
+        unbound(primaryKeybindings),
+        unbound(activeKeybindings),
+        options,
+      )
+    : null;
 
 /** Upstream's matchers of one command's shortcut, gated as the resolvers are. */
 function gated<Rest extends unknown[]>(
