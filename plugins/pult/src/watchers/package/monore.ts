@@ -1,8 +1,8 @@
 /**
- * The monore extension's part of what a watcher sees: its calls on the tracker's tasks and the tree's
- * files (design §4), answered by Pult's plugin through the machine's `monore` login
- * (`../../monore/watcherApi.ts`) until monore has an extension of its own, and its changes landed on
- * `main` under a prefix (design §3). Plain JSON once decoded.
+ * The monore extension's part of what a watcher sees: its calls on the tracker's tasks, the tree's
+ * files and its own checkouts (design §4, `watcher-checkouts.task`), answered by Pult's plugin
+ * through the machine's `monore` login (`../../monore/watcherApi.ts`) until monore has an extension
+ * of its own, and its changes landed on `main` under a prefix (design §3). Plain JSON once decoded.
  */
 import * as Schema from "effect/Schema";
 import { OpenRpc, Rpc, RpcGroup } from "effect/rpc";
@@ -39,6 +39,10 @@ export const Task = Schema.Struct({
 const TaskRow = Schema.Struct({ id: Schema.String, title: Schema.String, properties: Properties });
 
 const Errors = Schema.Union([NotFound, Refused]);
+
+const CheckoutKey = Schema.NonEmptyString.annotate({
+  description: "Once per watcher: the checkout's folder is named from it.",
+});
 
 /**
  * One changeset that touched the prefix, in monore's hook shape: `before` its first parent,
@@ -153,6 +157,39 @@ export const MonoreGroup = RpcGroup.make(
     success: Schema.Struct({ path: Schema.String, text: Schema.String }),
     error: Errors,
   }).annotate(OpenRpc.Description, "Read a text file at main's tip."),
+  Rpc.make("checkouts.create", {
+    payload: {
+      key: CheckoutKey,
+      // No empty, `.` or `..` segment: the folder's name is the prefix's last.
+      prefix: Schema.String.check(Schema.isPattern(/^\/((?!\.{1,2}(\/|$))[^/]+(\/|$))*$/)).annotate(
+        {
+          description:
+            "A folder from the tree's root to check out, `/owner/project/code`; never the whole tree.",
+        },
+      ),
+    },
+    success: Schema.Struct({
+      /** The checkout's root. */
+      path: Schema.String,
+      /** False where the key's checkout was there already. */
+      created: Schema.Boolean,
+    }),
+    error: Errors,
+  }).annotate(
+    OpenRpc.Description,
+    "Make a fresh checkout of a prefix at main's tip in the worktrees folder and answer its path, once per key: the key asked again answers the same path, `created: false`, and moves nothing in it. It runs no setup, and stays until `checkouts.remove` takes it away.",
+  ),
+  Rpc.make("checkouts.remove", {
+    payload: { key: CheckoutKey },
+    success: Schema.Struct({
+      /** False where the key has no checkout. */
+      removed: Schema.Boolean,
+    }),
+    error: Errors,
+  }).annotate(
+    OpenRpc.Description,
+    "Remove the checkout `checkouts.create` made for a key. Refused, naming why, while it holds an edit, a commit not landed, a conflict or a write that stopped partway.",
+  ),
   Rpc.make("changed", { payload: Under, success: Changed, stream: true }),
 );
 

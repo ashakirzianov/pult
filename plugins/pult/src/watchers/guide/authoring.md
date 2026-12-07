@@ -67,6 +67,8 @@ A monore read that fails in passing is tried again inside the call; no other cal
 
 **Keys.** A call that creates something takes a `key` the watcher chooses. Made again with the same key, the call creates nothing and answers as the first did, so a handler that runs twice creates once. The key states the intent: `build:<task>` is one builder per task ever, and a rebuild is `build:<task>:<attempt>`.
 
+**A checkout for a thread.** ``monore.checkouts.create({ key: `build:${task}`, prefix: "/me/project/code" })`` makes a fresh checkout of the prefix at main's tip in the worktrees folder and answers its `path`, which the watcher hands to the thread it launches, as `pult.threads.launch`'s `path`, which for now also makes a project there that stays after the checkout goes, or in its first message; the same key answers the same path with `created: false`. No call runs the codebase's setup in it: the thread does, as its first step. The checkout stays until the watcher removes it, on the thread's settle say, with `monore.checkouts.remove({ key })`, which refuses, naming why, a checkout that holds an edit, a commit not landed, a conflict or a write that stopped partway.
+
 Each call is named after the tool it mirrors, so what you know of the tools carries over: `pult.threads.launch` is `t3_thread_launch`, `pult.limits.get` is `pult_usage_limits`. The reference below lists every call there is. A tool with no call has none: when a watcher needs one, file a task for it rather than working around it.
 
 ## A launched thread's tools

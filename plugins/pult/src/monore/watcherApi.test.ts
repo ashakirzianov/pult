@@ -9,7 +9,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest";
 import { ProjectId } from "@t3tools/contracts";
 
-import { Effect, Layer, ServerConfig, ServerSettings, VcsProcess } from "../host.ts";
+import { Digest, Effect, Layer, ServerConfig, ServerSettings, VcsProcess } from "../host.ts";
 import type { Star } from "../stars/stars.ts";
 import { api, type CallRecord } from "../watchers/derive/api.ts";
 import { NotFound, Refused } from "../watchers/package/api.ts";
@@ -108,6 +108,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
   const layer = Layer.mergeAll(
     VcsProcess.layer,
     ServerSettings.layerTest({ monoreBinaryPath: MONORE! }),
+    Digest.layerWebCrypto,
   ).pipe(
     Layer.provideMerge(
       Layer.suspend(() => ServerConfig.layerTest(harness.scratch, { prefix: "t3-watcher-api-" })),
@@ -282,5 +283,126 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
       assert.instanceOf(refused, Refused);
       assert.include((refused as Refused).message, "whom it acts as");
     }),
+  );
+
+  /** A call's failure, as the handler would catch it. */
+  const failure = (call: Promise<unknown>) =>
+    call.then(() => undefined).catch((error: unknown) => error);
+
+  it.effect(
+    "makes a checkout of a prefix at main's tip once per key, and removes it once clean",
+    () =>
+      Effect.gen(function* () {
+        const monore = yield* monoreOf("builder");
+        const first = yield* Effect.promise(() =>
+          monore.checkouts.create({ key: "build:a", prefix: "/acme/proj/" }),
+        );
+        assert.isTrue(first.created);
+        assert.match(first.path, /\/worktrees\/proj\/watcher-[0-9a-f]{16}$/);
+        const status = JSON.parse(harness.monore(first.path, "status", "--json")) as {
+          readonly prefix: string;
+          readonly base: string;
+        };
+        const tip = (
+          JSON.parse(
+            harness.monore(
+              harness.scratch,
+              "--server",
+              harness.address,
+              "log",
+              "-n",
+              "1",
+              "--json",
+            ),
+          ) as { readonly changesets: ReadonlyArray<{ readonly hash: string }> }
+        ).changesets[0]!.hash;
+        assert.deepStrictEqual([status.prefix, status.base], ["/acme/proj", tip]);
+        assert.strictEqual(
+          NodeFS.readFileSync(NodePath.join(first.path, "notes.md"), "utf8"),
+          "Notes.\n",
+        );
+
+        // Asked again, it answers the same checkout and moves nothing in it.
+        NodeFS.writeFileSync(NodePath.join(first.path, "draft.md"), "Mine.\n");
+        const again = yield* Effect.promise(() =>
+          monore.checkouts.create({ key: "build:a", prefix: "/acme/proj" }),
+        );
+        assert.deepStrictEqual(again, { path: first.path, created: false });
+        assert.isTrue(NodeFS.existsSync(NodePath.join(first.path, "draft.md")));
+
+        // Refused while it holds an edit, then a commit not landed, then a conflict.
+        const remove = () => failure(monore.checkouts.remove({ key: "build:a" }));
+        const edited = yield* Effect.promise(remove);
+        assert.instanceOf(edited, Refused);
+        assert.include((edited as Refused).message, "holds 1 uncommitted change;");
+        harness.monore(first.path, "commit", "-m", "draft");
+        const stacked = yield* Effect.promise(remove);
+        assert.include((stacked as Refused).message, "holds 1 commit not landed;");
+        harness.monore(seed, "goto");
+        NodeFS.writeFileSync(NodePath.join(seed, "draft.md"), "Theirs.\n");
+        harness.monore(seed, "commit", "-m", "their draft");
+        harness.monore(seed, "land");
+        assert.throws(() => harness.monore(first.path, "land"));
+        const conflicted = yield* Effect.promise(remove);
+        assert.include((conflicted as Refused).message, "holds a conflict;");
+        assert.isTrue(NodeFS.existsSync(first.path));
+
+        // A clean one goes, and a key with none answers so.
+        const clean = yield* Effect.promise(() =>
+          monore.checkouts.create({ key: "build:b", prefix: "/acme/proj" }),
+        );
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => monore.checkouts.remove({ key: "build:b" })),
+          { removed: true },
+        );
+        assert.isFalse(NodeFS.existsSync(clean.path));
+        assert.deepStrictEqual(
+          yield* Effect.promise(() => monore.checkouts.remove({ key: "build:b" })),
+          { removed: false },
+        );
+      }),
+  );
+
+  it.effect(
+    "refuses the whole tree, a prefix main lacks, and a key's folder that is not its checkout",
+    () =>
+      Effect.gen(function* () {
+        const monore = yield* monoreOf("builder");
+        const whole = yield* Effect.promise(() =>
+          failure(monore.checkouts.create({ key: "k", prefix: "/" })),
+        );
+        assert.instanceOf(whole, Refused);
+        const missing = yield* Effect.promise(() =>
+          failure(monore.checkouts.create({ key: "k", prefix: "/acme/none" })),
+        );
+        assert.instanceOf(missing, NotFound);
+
+        const made = yield* Effect.promise(() =>
+          monore.checkouts.create({ key: "k", prefix: "/acme/proj" }),
+        );
+        const worktrees = NodePath.dirname(NodePath.dirname(made.path));
+        // The checkout of nothing went.
+        assert.isFalse(
+          NodeFS.existsSync(NodePath.join(worktrees, "none", NodePath.basename(made.path))),
+        );
+        // A file beside the prefixes' folders, as Finder leaves one, holds no checkout.
+        NodeFS.writeFileSync(NodePath.join(worktrees, ".DS_Store"), "");
+        // The same key for another prefix.
+        const other = yield* Effect.promise(() =>
+          failure(monore.checkouts.create({ key: "k", prefix: "/acme/proj/tasks" })),
+        );
+        assert.include((other as Refused).message, "is not a checkout of /acme/proj/tasks");
+        // A folder in its place that is no checkout.
+        yield* Effect.promise(() => monore.checkouts.remove({ key: "k" }));
+        NodeFS.mkdirSync(made.path);
+        NodeFS.writeFileSync(NodePath.join(made.path, "notes.md"), "By hand.\n");
+        const create = yield* Effect.promise(() =>
+          failure(monore.checkouts.create({ key: "k", prefix: "/acme/proj" })),
+        );
+        assert.include((create as Refused).message, "is not a checkout of /acme/proj");
+        const remove = yield* Effect.promise(() => failure(monore.checkouts.remove({ key: "k" })));
+        assert.include((remove as Refused).message, "is not a monore checkout");
+        assert.isTrue(NodeFS.existsSync(NodePath.join(made.path, "notes.md")));
+      }),
   );
 });

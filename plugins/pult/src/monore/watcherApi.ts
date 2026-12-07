@@ -1,17 +1,21 @@
 /**
- * The `monore` group's calls (design §4), through the machine's `monore` login (`monore-login`):
- * each call works on main's tip in a checkout made for it in the system's temporary folder, outside
- * any checkout, and removed after it. A comment's key is in its own front matter.
+ * The `monore` group's calls (design §4), through the machine's `monore` login (`monore-login`), each
+ * in a checkout of its own in the system's temporary folder, removed after it; a watcher's own
+ * checkout (`checkouts.create`) is in the worktrees folder, named from its key, its only record.
  */
 import {
   DateTime,
+  Digest,
   Effect,
   FileSystem,
+  HostProcess,
   Path,
   type Rpc,
   Schema,
+  ServerConfig,
   ServerSettings,
   VcsProcess,
+  WorktreesDirectory,
 } from "../host.ts";
 import type { Handlers } from "../watchers/derive/api.ts";
 import { CallError, NotFound, Refused } from "../watchers/package/api.ts";
@@ -33,6 +37,8 @@ const TITLE = "monore-title";
 const COMMENT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{6}Z)-(.+)\.md$/;
 const HEAD_LINE = /^([a-z][a-z0-9-]*): (.*)$/;
 const COMMENT_AUTHOR = /^[^/:\p{Cc}]+$/u;
+/** The file every monore checkout holds at its root. */
+const CHECKOUT_MARKER = ".monore-checkout";
 
 const isCallError = Schema.is(CallError);
 
@@ -85,6 +91,10 @@ const rank = (properties: Properties) => {
   return at < 0 ? PRIORITIES.length : at;
 };
 
+/** A key as the watcher's own, so two watchers' keys never meet. */
+const scopedKey = (caller: Caller, key: string) =>
+  `watcher:${caller.star.id}/${caller.watcher}:${key}`;
+
 /** Any failure but the call's own errors, refused with its message. */
 const refused =
   (call: string) =>
@@ -96,6 +106,9 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const digest = yield* Digest.Digest;
+  const { worktreesDir } = yield* ServerConfig.ServerConfig;
+  const home = yield* HostProcess.HomeDirectory;
   const cli = MonoreCli.make(
     yield* VcsProcess.VcsProcess,
     settings.getSettings.pipe(
@@ -369,6 +382,170 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
     );
   });
 
+  /** The worktrees folder as `MonoreCopies` resolves it, where a thread's copy goes too. */
+  const worktreesFolder = Effect.fn("Monore.watcherApi.worktreesFolder")(function* (call: string) {
+    const current = yield* settings.getSettings;
+    const folder = WorktreesDirectory.resolveWorktreesDirectory(
+      current.worktreesDirectory,
+      worktreesDir,
+      path,
+      home,
+    );
+    if (folder === null)
+      return yield* new Refused({
+        call,
+        message: `The worktree location "${current.worktreesDirectory}" must be an absolute folder on this machine, not a drive root.`,
+      });
+    return folder;
+  });
+
+  /** A key's checkout's folder name, from the key as the watcher's own: `watcher-<16 hex of its sha256>`. */
+  const checkoutName = (scoped: string) =>
+    Effect.map(
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(scoped)),
+      (hex) => `watcher-${hex.slice(0, 16)}`,
+    );
+
+  /** The key's folders under the worktrees folder, one per prefix's last segment: `create` makes one at most. */
+  const foldersOf = Effect.fn("Monore.watcherApi.foldersOf")(function* (
+    folder: string,
+    name: string,
+  ) {
+    if (!(yield* fs.exists(folder))) return [];
+    const found: Array<string> = [];
+    for (const entry of (yield* fs.readDirectory(folder)).toSorted()) {
+      // A file there, a `.DS_Store` say, holds no checkout, and `exists` under it fails.
+      if ((yield* fs.stat(path.join(folder, entry))).type !== "Directory") continue;
+      const at = path.join(folder, entry, name);
+      if (yield* fs.exists(at)) found.push(at);
+    }
+    return found;
+  });
+
+  /** What monore says of the checkout whose root is `dir`, none where `dir` is not one's root. */
+  const checkoutAt = Effect.fn("Monore.watcherApi.checkoutAt")(function* (
+    call: string,
+    dir: string,
+  ) {
+    const real = yield* fs.realPath(dir);
+    // A folder inside another checkout reads as that checkout, whose root is elsewhere.
+    return yield* cliCall(call)(
+      cli
+        .json(
+          { operation: `${call}.status`, cwd: real, args: ["status", "--json"] },
+          MonoreCli.MonoreStatus,
+        )
+        .pipe(
+          Effect.map((status) => (status.dir === real ? status : undefined)),
+          Effect.catchIf(
+            (error) => error._tag === "MonoreRefusal" && error.code === "not-a-checkout",
+            () => Effect.undefined,
+          ),
+        ),
+    );
+  });
+
+  const createCheckout = Effect.fn("monore.checkouts.create")(function* (
+    input: Input<"checkouts.create">,
+    scoped: string,
+  ) {
+    const call = "monore.checkouts.create";
+    const prefix = input.prefix.replace(/\/+$/, "");
+    if (prefix === "")
+      return yield* new Refused({
+        call,
+        message: "The whole tree is not checked out for a watcher: name a prefix under it.",
+      });
+    const folder = yield* worktreesFolder(call);
+    const name = yield* checkoutName(scoped);
+    const target = path.join(folder, path.basename(prefix), name);
+    /** The key's checkout, made before: the same path where it is one of `prefix`, whole. */
+    const existing = Effect.fn("monore.checkouts.create.existing")(function* (
+      found: ReadonlyArray<string>,
+    ) {
+      // A checkout still being made answers `checkout-busy`, refused.
+      const read = found.length === 1 ? yield* checkoutAt(call, found[0]!) : undefined;
+      if (found[0] !== target || read?.prefix !== prefix)
+        return yield* new Refused({
+          call,
+          message: `The key's folder ${found.join(" and ")} holds something that is not a checkout of ${prefix}.`,
+        });
+      // A checkout killed partway reads as one of the prefix, its files as added.
+      if (read.interrupted !== null)
+        return yield* new Refused({
+          call,
+          message: `The key's checkout ${target} stopped partway (${read.interrupted}): finish it there.`,
+        });
+      return { path: target, created: false };
+    });
+    const found = yield* foldersOf(folder, name);
+    if (found.length > 0) return yield* existing(found);
+    yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+    // Claimed by making it: a call of the same key already running made it first.
+    const claimed = yield* fs.makeDirectory(target).pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        (error) => error.reason._tag === "AlreadyExists",
+        () => Effect.succeed(false),
+      ),
+    );
+    if (!claimed) return yield* existing([target]);
+    yield* Effect.gen(function* () {
+      yield* cliCall(
+        call,
+        false,
+      )(
+        cli.write({
+          operation: `${call}.checkout`,
+          cwd: target,
+          args: ["checkout", ...serverArgs, prefix, target],
+        }),
+      );
+      // The CLI checks out a prefix main does not hold as an empty folder, with a warning.
+      const entries = yield* fs.readDirectory(target);
+      if (entries.every((entry) => entry === CHECKOUT_MARKER))
+        return yield* new NotFound({ call, message: `Main holds nothing under ${prefix}.` });
+    }).pipe(
+      // The folder this call claimed, of a checkout that never finished or of nothing, is nobody's.
+      Effect.onError(() => Effect.ignore(fs.remove(target, { recursive: true, force: true }))),
+    );
+    return { path: target, created: true };
+  });
+
+  const removeCheckout = Effect.fn("monore.checkouts.remove")(function* (scoped: string) {
+    const call = "monore.checkouts.remove";
+    const folder = yield* worktreesFolder(call);
+    const found = yield* foldersOf(folder, yield* checkoutName(scoped));
+    if (found.length === 0) return { removed: false };
+    const at = found[0]!;
+    const read = found.length === 1 ? yield* checkoutAt(call, at) : undefined;
+    if (read === undefined)
+      return yield* new Refused({
+        call,
+        message: `The key's folder ${found.join(" and ")} holds something that is not a monore checkout.`,
+      });
+    const { conflict, stack, changes, interrupted } = read;
+    // A write killed partway shows its files as changes: it is named first.
+    const why =
+      conflict !== null
+        ? "a conflict; resolve it and land"
+        : interrupted !== null
+          ? `a write that stopped partway (${interrupted}); finish it`
+          : stack.length > 0
+            ? `${stack.length} ${stack.length === 1 ? "commit" : "commits"} not landed; land them`
+            : changes.length > 0
+              ? `${changes.length} uncommitted ${changes.length === 1 ? "change" : "changes"}; commit and land them, or undo them,`
+              : undefined;
+    if (why !== undefined)
+      return yield* new Refused({
+        call,
+        message: `${at} holds ${why} before removing the checkout.`,
+      });
+    // The registry prunes a checkout whose folder is gone.
+    yield* fs.remove(at, { recursive: true });
+    return { removed: true };
+  });
+
   return (caller: Caller): Handlers<MonoreRpcs> => ({
     "tasks.get": (input) =>
       scratch((dir) => getTask(input, dir)).pipe(Effect.mapError(refused("monore.tasks.get"))),
@@ -377,7 +554,7 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
     "tasks.update": (input) => {
       const call = "monore.tasks.update";
       // A comment's key as it is written: the watcher's own.
-      const key = `watcher:${caller.star.id}/${caller.watcher}:${input.comment?.key ?? ""}`;
+      const key = scopedKey(caller, input.comment?.key ?? "");
       const message = `The Star ${caller.star.name.trim() || "Star"}'s watcher ${caller.watcher} updates ${input.id}`;
       return scratch((dir) => updateOnce(input, caller.star, key, message, dir)).pipe(
         Effect.retry({
@@ -393,5 +570,13 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
     },
     "files.read": (input) =>
       scratch((dir) => readFile(input, dir)).pipe(Effect.mapError(refused("monore.files.read"))),
+    "checkouts.create": (input) =>
+      createCheckout(input, scopedKey(caller, input.key)).pipe(
+        Effect.mapError(refused("monore.checkouts.create")),
+      ),
+    "checkouts.remove": (input) =>
+      removeCheckout(scopedKey(caller, input.key)).pipe(
+        Effect.mapError(refused("monore.checkouts.remove")),
+      ),
   });
 });
