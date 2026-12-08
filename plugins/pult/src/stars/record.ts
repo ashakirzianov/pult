@@ -81,11 +81,15 @@ export interface RecordFields {
 /** How a Star is named where it has no name: its project's title, the page's card. */
 export const starName = (record: Pick<StarRecord, "name">) => record.name.trim() || "Star";
 
-/** Whether a project's root is a folder of a `.pult/stars` directory or a `.star` bundle of a `.pult`, ours or another home's. */
-export function isStarRoot(root: string): boolean {
+/**
+ * Whether a project's root is a Star's folder or anywhere inside one, ours or another home's: a folder
+ * of a `.pult/stars` directory, or a `.star` bundle of a `.pult`. Inside, since a watcher launches in a
+ * role's folder (`roles/<role>/`) and a launch makes a project of its path.
+ */
+export function isInStarFolder(root: string): boolean {
   return (
-    /(^|[/\\])\.pult[/\\]stars[/\\][^/\\]+[/\\]?$/.test(root) ||
-    /(^|[/\\])\.pult[/\\][^/\\.][^/\\]*\.star[/\\]?$/.test(root)
+    /(^|[/\\])\.pult[/\\]stars[/\\][^/\\]+([/\\]|$)/.test(root) ||
+    /(^|[/\\])\.pult[/\\][^/\\.][^/\\]*\.star([/\\]|$)/.test(root)
   );
 }
 

@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 
 import { AGENTS_TEXT, AGENTS_VERSION, agentsOutdated } from "./agents.ts";
 import {
-  isStarRoot,
+  isInStarFolder,
   newRecord,
   parseRecord,
   recordText,
@@ -93,24 +93,31 @@ describe("withRecordFields", () => {
   });
 });
 
-describe("isStarRoot", () => {
-  it("is a folder of a .pult/stars directory, and nothing deeper or shallower", () => {
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/stars/star"), true);
-    assert.strictEqual(isStarRoot("/home/anton/.pult/stars/vega/"), true);
-    assert.strictEqual(isStarRoot("C:\\Users\\anton\\.pult\\stars\\star"), true);
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/stars"), false);
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/stars/star/.pult"), false);
-    assert.strictEqual(isStarRoot("/Users/anton/repos/stars/star"), false);
+describe("isInStarFolder", () => {
+  it("is a folder of a .pult/stars directory or anywhere inside it, and nothing shallower", () => {
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/stars/star"), true);
+    assert.strictEqual(isInStarFolder("/home/anton/.pult/stars/vega/"), true);
+    assert.strictEqual(isInStarFolder("C:\\Users\\anton\\.pult\\stars\\star"), true);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/stars/omega/roles/channel"), true);
+    assert.strictEqual(isInStarFolder("C:\\Users\\anton\\.pult\\stars\\omega\\roles"), true);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/stars"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/stars/"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/stars-notes/omega"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/repos/stars/star"), false);
   });
 
-  it("is also a bundle `<name>.star` of a .pult directory, and nothing deeper or dotted", () => {
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/vega.star"), true);
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/vega.star/"), true);
-    assert.strictEqual(isStarRoot("C:\\Users\\anton\\.pult\\vega.star"), true);
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/vega.star/notes"), false);
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/.vega.star"), false);
-    assert.strictEqual(isStarRoot("/Users/anton/.pult/asks"), false);
-    assert.strictEqual(isStarRoot("/Users/anton/x.pult/vega.star"), false);
+  it("is also a bundle `<name>.star` of a .pult directory or anywhere inside it, and nothing dotted or merely prefixed", () => {
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/vega.star"), true);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/vega.star/"), true);
+    assert.strictEqual(isInStarFolder("C:\\Users\\anton\\.pult\\vega.star"), true);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/vega.star/notes"), true);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/vega.star/roles/channel/"), true);
+    assert.strictEqual(isInStarFolder("C:\\Users\\anton\\.pult\\vega.star\\roles\\channel"), true);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/vega.star-notes"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/vega.starling/roles"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/.vega.star/roles"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/.pult/asks"), false);
+    assert.strictEqual(isInStarFolder("/Users/anton/x.pult/vega.star/roles"), false);
   });
 });
 

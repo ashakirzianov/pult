@@ -42,7 +42,7 @@ import {
   headText,
   starFolder,
   INSTRUCTIONS_FILE,
-  isStarRoot,
+  isInStarFolder,
   newRecord,
   parseHead,
   parseRecord,
@@ -920,7 +920,7 @@ export const make = Effect.gen(function* () {
     const hidden = (yield* projects.listShells())
       .filter(
         (project) =>
-          isStarRoot(project.workspaceRoot) ||
+          isInStarFolder(path.resolve(project.workspaceRoot)) ||
           folders.includes(path.resolve(project.workspaceRoot)),
       )
       .map((project) => project.id);

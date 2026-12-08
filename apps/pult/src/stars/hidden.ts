@@ -1,10 +1,11 @@
 // The projects the page draws as no project, by environment, as the Pult
 // plugin's `stars` route lists them (`hidden`): every Star's, and any other
-// project of that server in a folder of a `.pult/stars` directory. The
-// Stars' model sets them (`model.ts`); the thread model holds an
-// environment's threads back until they are known, so a Star's threads never
-// flash as cards, and the panel, the picks and the changes view leave those
-// projects out.
+// project of that server rooted in or below a folder of a `.pult/stars`
+// directory or a `<name>.star` bundle of a `.pult`, and the asks and channels
+// folders'. The Stars' model sets them (`model.ts`); the thread model holds
+// an environment's threads back until they are known, so a Star's threads
+// never flash as cards, and the panel, the picks and the changes view leave
+// those projects out.
 
 /** By environment: the hidden projects' ids, once the page knows them; none where the server has no plugin or its answer failed. */
 const hidden = new Map<string, ReadonlySet<string>>();
