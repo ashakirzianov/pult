@@ -237,8 +237,14 @@ const Posted = Schema.Struct({
   author: Schema.String.annotate({
     description: "A person by username, or a Star as `<username>+<star>`.",
   }),
-  /** The thread that wrote it; null for one no thread wrote (the user's, from the page). */
-  thread: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The thread that wrote it, or that a watcher posted for; null for one no thread wrote, the user's from the page and a watcher's of its own.",
+  }),
+  environment: Schema.NullOr(Schema.String).annotate({
+    description:
+      "The environment of the thread that wrote it, whose thread ids mean something only there; null where no thread wrote it, and for a message written before Pult recorded it.",
+  }),
   /** Its text, its front matter left out. */
   text: Schema.String,
 });
@@ -386,6 +392,18 @@ export const PultGroup = RpcGroup.make(
       }),
       text: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120000)).annotate({
         description: "The message, in Markdown, up to 120000 characters and not blank.",
+      }),
+      thread: Schema.optional(
+        Schema.Struct({
+          id: Schema.String.check(Schema.isNonEmpty()),
+          environment: Schema.String.check(Schema.isNonEmpty()).annotate({
+            description:
+              "The thread's environment: an inline tool's event names it in its `source`, `pult@<environment>`.",
+          }),
+        }),
+      ).annotate({
+        description:
+          "The thread the message is written for, as a reply it made through an inline tool: the message names it and its environment, as a thread's own post does, and the event tells them. Omitted, the message names no thread.",
       }),
     },
     success: Schema.Struct({

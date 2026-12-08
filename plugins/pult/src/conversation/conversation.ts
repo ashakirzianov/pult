@@ -1,7 +1,7 @@
 // A conversation (monore `pult/decisions`, `conversation-bundle`): `<name>.conversation/`, an empty
 // `bundle.md` and messages, `<UTC time>-<author>.md`, each created exclusively and never edited, in
-// file-name order; a message's front matter holds only its facts (its thread, a once-only post's key).
-// What changes is its adopter's, beside it; channels adopt it first (`../channels/`).
+// file-name order; a message's front matter holds only its facts (its thread and that thread's
+// environment, a once-only post's key). What changes is its adopter's; channels adopt it first.
 import { DateTime, Effect, FileSystem, Path, Semaphore } from "../extension.ts";
 import { quoted, readFrontMatter } from "../stars/record.ts";
 
@@ -24,6 +24,11 @@ export interface Message {
   readonly author: string;
   /** The thread that wrote it; null for a message no thread wrote. */
   readonly thread: string | null;
+  /**
+   * The environment of the thread that wrote it, whose ids mean something only there; null for a
+   * message no thread wrote, and for one written before Pult recorded it.
+   */
+  readonly environment: string | null;
   /** The key of a post made once; null for one made with none. */
   readonly key: string | null;
 }
@@ -45,21 +50,29 @@ const messageName = (at: DateTime.Utc, author: string) =>
 /** A message's text: its facts as front matter, where it has any, then the text. */
 function messageText(
   text: string,
-  facts: { thread?: string | undefined; key?: string | undefined },
+  facts: { thread?: Writer | undefined; key?: string | undefined },
 ) {
   const lines = [
     ...(facts.key === undefined ? [] : [`key: ${quoted(facts.key)}`]),
-    ...(facts.thread === undefined ? [] : [`thread: ${quoted(facts.thread)}`]),
+    ...(facts.thread === undefined
+      ? []
+      : [`thread: ${quoted(facts.thread.id)}`, `environment: ${quoted(facts.thread.environment)}`]),
   ];
   const body = `${text.trim()}\n`;
   return lines.length === 0 ? body : `---\n${lines.join("\n")}\n---\n\n${body}`;
+}
+
+/** The thread that writes a message, by its id and its environment's, the id meaning something only there. */
+export interface Writer {
+  readonly id: string;
+  readonly environment: string;
 }
 
 /** What a post appends. */
 export interface Post {
   readonly author: string;
   readonly text: string;
-  readonly thread?: string | undefined;
+  readonly thread?: Writer | undefined;
   /** A post made once: one with a key already there is that message, and nothing is written. */
   readonly key?: string | undefined;
 }
@@ -102,7 +115,11 @@ export const make = Effect.fn("Conversations.make")(function* () {
   const read = (folder: string, name: string) =>
     Effect.map(fs.readFileString(path.join(folder, name)), (text) => {
       const fields = readFrontMatter(text)?.fields;
-      return { thread: fields?.get("thread") ?? null, key: fields?.get("key") ?? null };
+      return {
+        thread: fields?.get("thread") ?? null,
+        environment: fields?.get("environment") ?? null,
+        key: fields?.get("key") ?? null,
+      };
     });
 
   const list: Conversations["list"] = Effect.fn("Conversations.list")(function* (folder) {
@@ -162,7 +179,8 @@ export const make = Effect.fn("Conversations.make")(function* () {
                 file,
                 name,
                 ...parseMessageName(name)!,
-                thread: post.thread ?? null,
+                thread: post.thread?.id ?? null,
+                environment: post.thread?.environment ?? null,
                 key: post.key ?? null,
               } satisfies Message;
           }

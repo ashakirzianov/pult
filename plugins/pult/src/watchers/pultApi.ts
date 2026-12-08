@@ -229,6 +229,7 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
             author,
             text: input.text,
             key: scoped(input.key),
+            thread: input.thread,
           });
           return { file: message.file };
         },

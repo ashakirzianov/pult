@@ -365,12 +365,39 @@ describe("the pult group's calls", () => {
         pult.channels.post({ key: "built:a", channel: "builds", text: "a: built, again" }),
       );
       assert.strictEqual(again.file, first.file);
+      // For a thread, as an inline tool's reply: the message names it and its environment.
+      yield* Effect.promise(() =>
+        pult.channels.post({
+          key: "reply:e-1",
+          channel: "builds",
+          text: "Done.",
+          thread: { id: "thread-9", environment: "env-2" },
+        }),
+      );
       const channel = yield* channels.get("builds");
       assert.deepStrictEqual(
-        channel?.messages.map(({ author, key, thread }) => ({ author, key, thread })),
-        [{ author: "anton+omega", key: "watcher:star-1/builder:built:a", thread: null }],
+        channel?.messages.map(({ author, key, thread, environment }) => ({
+          author,
+          key,
+          thread,
+          environment,
+        })),
+        [
+          {
+            author: "anton+omega",
+            key: "watcher:star-1/builder:built:a",
+            thread: null,
+            environment: null,
+          },
+          {
+            author: "anton+omega",
+            key: "watcher:star-1/builder:reply:e-1",
+            thread: "thread-9",
+            environment: "env-2",
+          },
+        ],
       );
-      const refusal = (input: { key: string; channel: string; text: string }) =>
+      const refusal = (input: Parameters<typeof pult.channels.post>[0]) =>
         Effect.promise(() =>
           pult.channels.post(input).then(
             () => undefined,
@@ -384,6 +411,16 @@ describe("the pult group's calls", () => {
       assert.strictEqual(
         yield* refusal({ key: "built:b", channel: "builds", text: " \n" }),
         "`text` is blank.",
+      );
+      // A writing thread needs both its ids.
+      assert.include(
+        yield* refusal({
+          key: "reply:e-2",
+          channel: "builds",
+          text: "Done.",
+          thread: { id: "thread-9", environment: "" },
+        }),
+        'at ["thread"]["environment"]',
       );
       assert.strictEqual(yield* channels.get("other"), undefined);
     }).pipe(Effect.scoped),

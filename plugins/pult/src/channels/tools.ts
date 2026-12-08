@@ -1,6 +1,7 @@
 // `pult_channel_post` (design §10): any thread posts a message to a channel, as its Star where it is a
-// Star's thread, else as the user, the thread named in the message's front matter. Registered on the
-// extension contract (`tools.register`), so an outside MCP client is refused and not offered it.
+// Star's thread, else as the user, the thread and its environment (this server's) named in the
+// message's front matter. Registered on the extension contract (`tools.register`), so an outside MCP
+// client is refused and not offered it.
 import {
   Effect,
   type ExtensionHost,
@@ -26,7 +27,7 @@ const MAX_TEXT_LENGTH = 120000;
 
 const PostTool = Tool.make("pult_channel_post", {
   description:
-    "Post a message to a channel in Pult. A channel is a durable conversation outside any thread or Star: a folder of Markdown messages, each written once and never changed, which the user reads and answers in Pult and any thread or watcher may post to. `channel` is its slug; a slug with no channel yet creates it. The message is written as your Star (`<username>+<star>`) where this thread is a Star's, else as the user, and names this thread either way. Posting wakes and starts nothing: watchers of the channel hear it as `pult.channels.posted`, and the user sees the channel in the Inbox until they look at it. The result's `file` is the message; its folder holds the channel's other messages in name order.",
+    "Post a message to a channel in Pult. A channel is a durable conversation outside any thread or Star: a folder of Markdown messages, each written once and never changed, which the user reads and answers in Pult and any thread or watcher may post to. `channel` is its slug; a slug with no channel yet creates it. The message is written as your Star (`<username>+<star>`) where this thread is a Star's, else as the user, and names this thread and its environment either way. Posting wakes and starts nothing: watchers of the channel hear it as `pult.channels.posted`, and the user sees the channel in the Inbox until they look at it. The result's `file` is the message; its folder holds the channel's other messages in name order.",
   parameters: Schema.Struct({
     channel: Schema.String.check(Schema.isPattern(SLUG_PATTERN)).annotate({
       description:
@@ -68,6 +69,8 @@ export const register = Effect.fn("ChannelTools.register")(function* (
   host: ExtensionHost,
   post: PostToChannel,
   people: ChannelPeople,
+  /** This server's environment: a calling thread is one of its own. */
+  environment: string,
 ) {
   const handle = Effect.fn("ChannelTools.post")(
     function* (input: typeof PostTool.parametersSchema.Type, caller: ToolCaller) {
@@ -80,7 +83,7 @@ export const register = Effect.fn("ChannelTools.register")(function* (
       const { message } = yield* post(input.channel, {
         author,
         text: input.text,
-        thread: caller.thread.id,
+        thread: { id: caller.thread.id, environment },
       });
       return { channel: input.channel, file: message.file };
     },

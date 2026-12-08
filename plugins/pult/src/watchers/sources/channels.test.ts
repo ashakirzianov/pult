@@ -56,7 +56,7 @@ describe("the channels source", () => {
         const before = yield* channels.post("planning", {
           author: "anton",
           text: "Before.",
-          thread: "thread-1",
+          thread: { id: "thread-1", environment: "env-2" },
         });
         const fresh = yield* subscribe({}, undefined);
         const planning = yield* subscribe({ channel: "planning" }, undefined);
@@ -98,7 +98,27 @@ describe("the channels source", () => {
             file: before.message.file,
             author: "anton",
             thread: "thread-1",
+            environment: "env-2",
             text: "Before.",
+          },
+        });
+        // A message written before Pult recorded the environment reads as it did, naming none.
+        const archive = yield* channels.post("archive", { author: "anton", text: "Now." });
+        yield* fs.writeFileString(
+          `${archive.channel.messagesFolder}/2026-11-01T000000Z-anton.md`,
+          '---\nthread: "thread-0"\n---\n\nOld.\n',
+        );
+        const old = yield* Stream.runHead(
+          source.subscribe({ star, filter: { channel: "archive" }, cursor: "none" }),
+        );
+        assert.deepInclude(old._tag === "Some" ? old.value : undefined, {
+          data: {
+            channel: "archive",
+            file: `${archive.channel.messagesFolder}/2026-11-01T000000Z-anton.md`,
+            author: "anton",
+            thread: "thread-0",
+            environment: null,
+            text: "Old.",
           },
         });
         // Named after the newest even within its second, where `+` would sort it before `.`.

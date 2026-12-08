@@ -199,5 +199,5 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   // A tool is replaced by name on every activation and never removed, so the tools register last.
   yield* Layer.build(tools);
   yield* AskTools.register(host.extension, askStars, asks, askRows);
-  yield* ChannelTools.register(host.extension, postToChannel, channelPeople);
+  yield* ChannelTools.register(host.extension, postToChannel, channelPeople, environmentId);
 });

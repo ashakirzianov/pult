@@ -99,6 +99,7 @@ export const make = Effect.fn("WatcherSources.channels")(function* (
                         file: message.file,
                         author: message.author,
                         thread: message.thread,
+                        environment: message.environment,
                         text: body,
                       },
                     } satisfies Delivered);

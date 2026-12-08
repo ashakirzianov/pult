@@ -185,7 +185,7 @@ it.effect(
       ).toBe("");
       expect(path.dirname(worker.file)).toBe(path.join(folder, "messages.conversation"));
       expect(yield* fs.readFileString(worker.file)).toBe(
-        '---\nthread: "worker"\n---\n\nPlan A is up.\n',
+        '---\nthread: "worker"\nenvironment: "env-1"\n---\n\nPlan A is up.\n',
       );
 
       // Unread: on the Channels shelf and in the Inbox, its messages as the ask's page of turns.
