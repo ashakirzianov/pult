@@ -194,9 +194,9 @@ export class StarsError extends Schema.TaggedError<StarsError>()("StarsError", {
   }
 }
 
-/** Why a Star of the new form takes no conversation: channels leave the Star (design §10), and are not built yet. */
+/** Why a Star of the new form takes no conversation: channels leave the Star (design §10), and it is written to in its channel `main`. */
 const NO_CHANNELS = (starId: string) =>
-  `The Star ${starId} is of the new form, a bundle, which holds no conversation per channel: its channels are not built yet.`;
+  `The Star ${starId} is of the new form, a bundle, which holds no conversation per channel: write to it in its channel main.`;
 
 /** A Star's own request to sleep at the end of `runId`, made at `calledAt`. */
 export interface StarSleepRequest {
