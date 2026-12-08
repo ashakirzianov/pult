@@ -1,13 +1,19 @@
 import { deliver, fake, pult, test } from "@pult/watcher";
 
-import failures, { type Seen } from "./main.ts";
+import failures, { type Kept } from "./main.ts";
 
 const same = (actual: unknown, expected: unknown) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected))
     throw new Error(`Expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}.`);
 };
 
-const failed = (version: string, error: string, kind: "threw" | "timedOut" = "threw") => ({
+/** A failure of the watcher `channel` on a message in `main`, a user's where `file` is not named. */
+const failed = (
+  version: string,
+  error: string,
+  kind: "threw" | "timedOut" = "threw",
+  file = "2026-12-08T120000Z-anton.md",
+) => ({
   star: "star-1",
   watcher: "channel",
   version,
@@ -18,7 +24,7 @@ const failed = (version: string, error: string, kind: "threw" | "timedOut" = "th
     type: "pult.channels.posted",
     subject: "main",
     time: "2026-12-08T12:00:00.000Z",
-    data: {},
+    data: { channel: "main", file },
   },
   error,
   attempt: 1,
@@ -46,27 +52,43 @@ const posts = (calls: ReadonlyArray<{ readonly call: string; readonly input: unk
       return { key, channel, thread: thread ?? null, line: text.split("\n")[0] };
     });
 
-test("a handler's failure is written to main once, as no thread, and its repeat only counted", async () => {
-  const context = fake<Seen>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
-  await deliver(failures, pult.watchers.failed({}), failed("v1", "Error: boom"), context, {
-    id: "failure-1",
+test("a handler's failure is written to main once, as no thread, and its repeat counted; on a message written here, once per version whatever its error", async () => {
+  let written = 0;
+  const context = fake<Kept>({
+    pult: { "channels.post": () => ({ file: `failure-${++written}.md` }) },
   });
-  await deliver(failures, pult.watchers.failed({}), failed("v1", "Error: boom"), context, {
-    id: "failure-2",
-  });
+  const fail = (id: string, error: string, file?: string) =>
+    deliver(failures, pult.watchers.failed({}), failed("v1", error, "threw", file), context, {
+      id,
+    });
+  await fail("failure-1", "Error: boom");
+  await fail("failure-2", "Error: boom");
+  // The watcher then fails on each message written here, its error naming the message.
+  await fail("ours-1", "Error: boom on failure-1.md", "failure-1.md");
+  await fail("ours-2", "Error: boom on failure-2.md", "failure-2.md");
+  const line =
+    "The watcher `channel` threw on a `pult.channels.posted` event about `main` (version `v1`, attempt 1):";
   same(posts(context.calls), [
-    {
-      key: "failure:failure-1",
-      channel: "main",
-      thread: null,
-      line: "The watcher `channel` threw on a `pult.channels.posted` event about `main` (version `v1`, attempt 1):",
-    },
+    { key: "failure:failure-1", channel: "main", thread: null, line },
+    { key: "failure:ours-1", channel: "main", thread: null, line },
   ]);
-  same(context.stored, { [JSON.stringify(["channel", "v1", "Error: boom"])]: { count: 2 } });
+  const texts = context.calls
+    .filter((each) => each.call === "pult.channels.post")
+    .map((each) => (each.input as { text: string }).text.split("\n\n").at(-1));
+  same(texts, [
+    "`pult_watcher_list` shows the watcher's last failures and the path of its record. A repeat of this failure is counted, not written again, save once more if it comes on a message written here.",
+    "`pult_watcher_list` shows the watcher's last failures and the path of its record. It failed on a message written here about a failure, so its further failures on such messages, whatever their error, are counted and not written until another version of it loads.",
+  ]);
+  same(context.stored, {
+    "post:failure-1.md": { file: "failure-1.md" },
+    [JSON.stringify(["channel", "v1", "Error: boom"])]: { count: 2 },
+    "post:failure-2.md": { file: "failure-2.md" },
+    [JSON.stringify(["channel", "v1"])]: { count: 2 },
+  });
 });
 
 test("another version or another error is written again", async () => {
-  const context = fake<Seen>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
+  const context = fake<Kept>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
   for (const [version, error] of [
     ["v1", "Error: boom"],
     ["v2", "Error: boom"],
@@ -89,7 +111,7 @@ test("another version or another error is written again", async () => {
 });
 
 test("the error is fenced past any run of backticks in it, and cut where too long for a message", async () => {
-  const context = fake<Seen>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
+  const context = fake<Kept>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
   await deliver(failures, pult.watchers.failed({}), failed("v1", "Refused: ```x```"), context);
   await deliver(
     failures,
@@ -108,7 +130,7 @@ test("the error is fenced past any run of backticks in it, and cut where too lon
 });
 
 test("a version that did not load, and a lost subscription, are written once each", async () => {
-  const context = fake<Seen>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
+  const context = fake<Kept>({ pult: { "channels.post": () => ({ file: "f.md" }) } });
   await deliver(failures, pult.watchers.loadFailed({}), load, context, { id: "load-1" });
   await deliver(failures, pult.watchers.loadFailed({}), load, context, { id: "load-2" });
   const first = { ...load, version: "v1", running: null };

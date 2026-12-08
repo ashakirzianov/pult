@@ -7,6 +7,14 @@ export interface Seen {
   readonly count: number;
 }
 
+/** A message this watcher wrote to `main`, under `post:<file>`. */
+export interface Posted {
+  readonly file: string;
+}
+
+/** What this watcher keeps in its state. */
+export type Kept = Seen | Posted;
+
 /** How much of an error a message holds: a channel takes a message of up to 120,000 characters. */
 const LONGEST = 100_000;
 
@@ -21,44 +29,58 @@ const block = (error: string) => {
   return `${fence}\n${text}\n${fence}`;
 };
 
-const WHERE =
-  "`pult_watcher_list` shows the watcher's last failures and the path of its record. A repeat of this failure is counted, not written again.";
+const WHERE = "`pult_watcher_list` shows the watcher's last failures and the path of its record.";
+const REPEAT =
+  "A repeat of this failure is counted, not written again, save once more if it comes on a message written here.";
+const ON_OURS =
+  "It failed on a message written here about a failure, so its further failures on such messages, whatever their error, are counted and not written until another version of it loads.";
 
 /**
- * Writes `text` to `main`, as no thread, the first time `same` is seen: a failure's watcher, its
- * version (for a lost subscription, the subscription) and its error. A repeat is counted and not
- * written, so a watcher that fails on every message in `main` does not fail for ever on the messages
- * written here. A failure in this watcher raises nothing: each of its handlers handles a failure event.
+ * Writes `text` to `main`, as no thread, the first time `same` is seen, and keeps the message it
+ * wrote; a repeat is counted and not written. A failure in this watcher raises nothing: each of its
+ * handlers handles a failure event.
  */
 const once = async (
   id: string,
   same: ReadonlyArray<string>,
   text: string,
-  { pult, state }: Context<Seen>,
+  { pult, state }: Context<Kept>,
 ) => {
   const key = JSON.stringify(same);
   const seen = await state.get(key);
-  if (seen === undefined) await pult.channels.post({ key: `failure:${id}`, channel: main, text });
-  await state.set(key, { count: (seen?.count ?? 0) + 1 });
+  const count = seen !== undefined && "count" in seen ? seen.count : 0;
+  if (count === 0) {
+    const { file } = await pult.channels.post({ key: `failure:${id}`, channel: main, text });
+    await state.set(`post:${file}`, { file });
+  }
+  await state.set(key, { count: count + 1 });
 };
 
 export default watcher([
-  on(pult.watchers.failed({}), async (event, context: Context<Seen>) => {
+  on(pult.watchers.failed({}), async (event, context: Context<Kept>) => {
     const { watcher, version, kind, event: failed, error, attempt } = event.data;
+    // A watcher that fails on every message in `main` fails on each message written here too, with
+    // an error that may name it: on those, one failure per watcher and version is written, whatever its error.
+    const ours =
+      failed.type === "pult.channels.posted" &&
+      failed.subject === main &&
+      // The data of a `pult.channels.posted` event, as its source declares it.
+      (await context.state.get(`post:${(failed.data as { readonly file: string }).file}`)) !==
+        undefined;
     const what = kind === "threw" ? "threw" : "ran past its deadline";
-    const text = `The watcher \`${watcher}\` ${what} on a \`${failed.type}\` event about \`${failed.subject}\` (version \`${version}\`, attempt ${attempt}):\n\n${block(error)}\n\n${WHERE}`;
-    await once(event.id, [watcher, version, error], text, context);
+    const text = `The watcher \`${watcher}\` ${what} on a \`${failed.type}\` event about \`${failed.subject}\` (version \`${version}\`, attempt ${attempt}):\n\n${block(error)}\n\n${WHERE} ${ours ? ON_OURS : REPEAT}`;
+    await once(event.id, ours ? [watcher, version] : [watcher, version, error], text, context);
   }),
-  on(pult.watchers.loadFailed({}), async (event, context: Context<Seen>) => {
+  on(pult.watchers.loadFailed({}), async (event, context: Context<Kept>) => {
     const { watcher, version, error, running } = event.data;
     const still =
       running === null ? "no version of it runs" : `its version \`${running}\` keeps running`;
-    const text = `The watcher \`${watcher}\`'s version \`${version}\` did not load, and ${still}:\n\n${block(error)}\n\n${WHERE}`;
+    const text = `The watcher \`${watcher}\`'s version \`${version}\` did not load, and ${still}:\n\n${block(error)}\n\n${WHERE} ${REPEAT}`;
     await once(event.id, [watcher, version, error], text, context);
   }),
-  on(pult.watchers.missed({}), async (event, context: Context<Seen>) => {
+  on(pult.watchers.missed({}), async (event, context: Context<Kept>) => {
     const { watcher, subscription, error } = event.data;
-    const text = `The watcher \`${watcher}\` lost events of its subscription \`${subscription}\`, which hears them from now on:\n\n${block(error)}\n\n${WHERE}`;
+    const text = `The watcher \`${watcher}\` lost events of its subscription \`${subscription}\`, which hears them from now on:\n\n${block(error)}\n\n${WHERE} ${REPEAT}`;
     await once(event.id, [watcher, subscription, error], text, context);
   }),
 ]);
