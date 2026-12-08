@@ -3,8 +3,7 @@
 /**
  * `pult_watcher_check`'s child (`./check.ts`): typechecks a copy of a watcher with its tests as the
  * runtime does at load, then, if that passes, runs each `*.test.ts` file's tests one at a time, and
- * writes the result as JSON. Args: the copy, in a folder of its own, above which the child writes
- * `@pult/watcher`'s shim; the package's entry, Effect's root, the libraries' folder, the result file.
+ * writes the result as JSON, its paths relative to the watcher's folder (`lib/`'s `../lib/<file>`).
  */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -37,20 +36,30 @@ const TEST_DEADLINE_MS = 60_000;
  */
 const PACKAGE_GLOBAL = "pult/watcher";
 
-const [given, packageEntry, effectRoot, libDir, resultFile] = process.argv.slice(2);
+// The copy, in a folder of its own, above which the child writes `@pult/watcher`'s shim; its `main.ts`
+// in it (`./versions.ts`, `layoutOf`); the package's entry, Effect's root, the libraries' folder, the result file.
+const [given, entry, packageEntry, effectRoot, libDir, resultFile] = process.argv.slice(2);
 if (
   given === undefined ||
+  entry === undefined ||
   packageEntry === undefined ||
   effectRoot === undefined ||
   libDir === undefined ||
   resultFile === undefined
 )
   throw new Error(
-    "Usage: <the copy> <@pult/watcher's entry> <Effect's root> <the libraries' folder> <result file>",
+    "Usage: <the copy> <its main.ts> <@pult/watcher's entry> <Effect's root> <the libraries' folder> <result file>",
   );
 // Node imports a module by its real path, so the stacks name that.
 const copy = await NodeFSP.realpath(given);
-const prefixes = [`${NodeURL.pathToFileURL(copy).href}/`, `${copy}/`];
+const watcherDir = NodePath.dirname(NodePath.join(copy, entry));
+/** Each folder's prefix in a stack, by URL and by path, and what it reads as from the watcher's folder. */
+const prefixes = (
+  watcherDir === copy ? [[copy, ""] as const] : [[watcherDir, ""] as const, [copy, "../"] as const]
+).flatMap(([folder, as]) => [
+  [`${NodeURL.pathToFileURL(folder).href}/`, as] as const,
+  [`${folder}/`, as] as const,
+]);
 
 // `@pult/watcher`'s shim, written as the runtime writes its own (`./versions.ts`, `writePackageShim`) but
 // with no guard, since this program sets the global first; the tests import this module through it.
@@ -68,21 +77,26 @@ await NodeFSP.writeFile(
 /** An error's message and its stack's frames in the watcher's own files, by their paths in it. */
 const describe = (error: unknown): string => {
   const relative = (text: string) =>
-    prefixes.reduce((each, prefix) => each.split(prefix).join(""), text);
+    prefixes.reduce((each, [prefix, as]) => each.split(prefix).join(as), text);
   if (!(error instanceof Error)) return relative(String(error));
   const frames = (error.stack ?? "")
     .split("\n")
     .slice(1)
-    .filter((line) => prefixes.some((prefix) => line.includes(prefix)));
+    .filter((line) => prefixes.some(([prefix]) => line.includes(prefix)));
   return relative([`${error.name}: ${error.message}`, ...frames].join("\n"));
 };
 
+/** The watcher's tests then `lib/`'s, relative to the watcher's folder. */
 const testFiles = (await NodeFSP.readdir(copy, { recursive: true }))
   .filter((file) => file.endsWith(".test.ts") && !file.split("/").includes("node_modules"))
-  .sort();
+  .map((file) => NodePath.relative(watcherDir, NodePath.join(copy, file)))
+  .sort(
+    (left, right) =>
+      Number(left.startsWith("../")) - Number(right.startsWith("../")) || (left < right ? -1 : 1),
+  );
 
 const { default: ts } = await import("typescript");
-const diagnostics = typecheck({ ts, packageEntry, effectRoot, libDir }, copy, [
+const diagnostics = typecheck({ ts, packageEntry, effectRoot, libDir }, copy, watcherDir, [
   "main.ts",
   ...testFiles,
 ]);
@@ -116,7 +130,9 @@ if (diagnostics === "") {
   for (const file of testFiles) {
     const declared: Array<Test> = [];
     (globalThis as Record<symbol, unknown>)[Symbol.for(TESTS_GLOBAL)] = declared;
-    const imported = await settled(() => import(NodeURL.pathToFileURL(`${copy}/${file}`).href));
+    const imported = await settled(
+      () => import(NodeURL.pathToFileURL(NodePath.join(watcherDir, file)).href),
+    );
     if (imported !== null) {
       tests.push({ file, name: null, passed: false, error: describe(imported.error) });
       continue;

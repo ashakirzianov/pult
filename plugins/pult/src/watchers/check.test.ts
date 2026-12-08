@@ -41,7 +41,7 @@ test("expects the wrong label", async () => {
 });
 `;
 
-/** A folder of `files` in the test's own temporary folder. */
+/** A folder of `files` in the test's own temporary folder, `../lib/` beside it as a Star's. */
 const folderOf = (files: Record<string, string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -117,6 +117,42 @@ describe("pult_watcher_check's check", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.live(
+    "checks a watcher with the lib/ beside it as a version holds it, running lib/'s tests after the watcher's",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* folderOf({
+          "main.ts": MAIN.replace('"./label.ts"', '"../lib/label.ts"'),
+          "main.test.ts": TESTS.split('\ntest("leaves')[0]!,
+          "../lib/label.ts": LABEL,
+          "../lib/label.test.ts": `import { test } from "@pult/watcher";
+import { label } from "./label.ts";
+
+test("labels", () => {
+  if (label("x") !== "settled x") throw new Error(label("x"));
+});
+test("fails in lib", () => {
+  throw new Error("from lib");
+});
+`,
+        });
+        const checked = yield* check(folder);
+        assert.deepStrictEqual(checked.typecheck, { passed: true, diagnostics: "" });
+        assert.deepStrictEqual(
+          checked.tests?.map(({ file, name, passed }) => ({ file, name, passed })),
+          [
+            { file: "main.test.ts", name: "stores a settled thread's label", passed: true },
+            { file: "../lib/label.test.ts", name: "labels", passed: true },
+            { file: "../lib/label.test.ts", name: "fails in lib", passed: false },
+          ],
+        );
+        assert.match(
+          checked.tests?.[2]?.error ?? "",
+          /^Error: from lib\n {4}at .*\.\.\/lib\/label\.test\.ts:\d+:\d+/,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
   it.live("calls an inline tool as the runtime does: its data checked, its return an object", () =>
     Effect.gen(function* () {
       const folder = yield* folderOf({
@@ -140,7 +176,10 @@ test("no object", () => deliver(main, echo, { word: "list" }, fake()).then(() =>
         checked.tests?.map(({ passed }) => passed),
         [true, false, false],
       );
-      assert.match(checked.tests?.[1]?.error ?? "", /^SchemaError: Expected string\n  at \["word"\]/);
+      assert.match(
+        checked.tests?.[1]?.error ?? "",
+        /^SchemaError: Expected string\n  at \["word"\]/,
+      );
       assert.match(
         checked.tests?.[2]?.error ?? "",
         /^Error: Its return is no JSON object, which a tool's result must be\./,

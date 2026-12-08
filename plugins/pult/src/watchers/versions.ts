@@ -1,14 +1,16 @@
 /**
  * A Star's watchers as its folder holds them (design §5 and §7): each `<name>.watcher/` with a
  * `main.ts`, switched off by `enabled: false` in its `bundle.md`. A version is the content of its
- * `.ts` files, copied into the plugin's state under its hash and imported from there, since Node
- * keeps a module by its path for the life of the process.
+ * `.ts` files, with its Star's `lib/` beside them where there is one, copied into the plugin's state
+ * under its hash and imported from there, since Node keeps a module by its path for the life of the process.
  */
 import { Digest, Effect, FileSystem, Path } from "../host.ts";
 import { frontMatter } from "../stars/record.ts";
 import { toJson } from "./store.ts";
 
 const WATCHER_SUFFIX = ".watcher";
+/** A Star's own utilities, which its watchers import by `../lib/<file>.ts` (generic Star design §3). */
+export const LIB = "lib";
 
 /** A watcher's name names its state and record files: one path segment of plain characters. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -19,11 +21,54 @@ export interface WatcherFile {
   readonly text: string;
 }
 
+/**
+ * A version's files, by path, and its `main.ts` among them: the watcher's files alone, or, where its
+ * Star has a `lib/`, the watcher's folder by its name with `lib/` beside it.
+ */
+export interface Layout {
+  readonly files: ReadonlyArray<WatcherFile>;
+  /** `main.ts`, or `<folder>/main.ts` beside `lib/`. */
+  readonly entry: string;
+}
+
+export const layoutOf = (
+  folder: string,
+  files: ReadonlyArray<WatcherFile>,
+  lib: ReadonlyArray<WatcherFile>,
+): Layout =>
+  lib.length === 0
+    ? { files, entry: "main.ts" }
+    : {
+        files: [
+          ...files.map((file) => ({ ...file, path: `${folder}/${file.path}` })),
+          ...lib.map((file) => ({ ...file, path: `${LIB}/${file.path}` })),
+        ],
+        entry: `${folder}/main.ts`,
+      };
+
+/** The `.ts` files of the `lib/` beside a watcher's folder, `root` the folder holding both; none where there is no `lib/`. */
+export const libOf = Effect.fn("Watchers.libOf")(function* (root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const lib = path.join(root, LIB);
+  if (!(yield* fs.exists(lib)) || (yield* fs.stat(lib)).type !== "Directory") return [];
+  return yield* filesOf(lib);
+});
+
+/** Where a version's `main.ts` is: at its top, or in its watcher's folder beside `lib/` (`layoutOf`). */
+export const entryOf = Effect.fn("Watchers.entryOf")(function* (version: string, name: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return (yield* fs.exists(path.join(version, "main.ts")))
+    ? "main.ts"
+    : `${name}${WATCHER_SUFFIX}/main.ts`;
+});
+
 export interface Found {
   readonly name: string;
   readonly folder: string;
   readonly enabled: boolean;
-  /** Its `.ts` files, by path. */
+  /** Its version's files, by path (`layoutOf`). */
   readonly files: ReadonlyArray<WatcherFile>;
 }
 
@@ -38,6 +83,7 @@ export const find = Effect.fn("Watchers.find")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const found: Array<Found> = [];
+  const lib = yield* libOf(root);
   for (const entry of yield* fs.readDirectoryEntries(root)) {
     if (entry.type !== "Directory" || !entry.name.endsWith(WATCHER_SUFFIX)) continue;
     const name = entry.name.slice(0, -WATCHER_SUFFIX.length);
@@ -52,7 +98,12 @@ export const find = Effect.fn("Watchers.find")(function* (root: string) {
     if (!(yield* fs.exists(path.join(folder, "main.ts")))) continue;
     const headPath = path.join(folder, "bundle.md");
     const head = (yield* fs.exists(headPath)) ? yield* fs.readFileString(headPath) : undefined;
-    found.push({ name, folder, enabled: isEnabled(head), files: yield* filesOf(folder) });
+    found.push({
+      name,
+      folder,
+      enabled: isEnabled(head),
+      files: layoutOf(entry.name, yield* filesOf(folder), lib).files,
+    });
   }
   return found.sort((left, right) => (left.name < right.name ? -1 : 1));
 });
@@ -72,10 +123,15 @@ export const filesOf = Effect.fn("Watchers.filesOf")(function* (folder: string) 
         files.push({ path: at, text: yield* fs.readFileString(path.join(folder, at)) });
     }
   }
-  return files.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+  return files.sort((left, right) =>
+    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
+  );
 });
 
-/** A version's name: the hash of its Star, its name and its files, so two watchers never share a module. */
+/**
+ * A version's name: the hash of its Star, its name and its files, so two watchers never share a
+ * module. A Star with no `lib/` hashes its watcher's files alone.
+ */
 export const versionOf = Effect.fn("Watchers.versionOf")(function* (
   starId: string,
   watcher: Pick<Found, "name" | "files">,

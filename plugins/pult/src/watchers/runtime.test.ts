@@ -325,7 +325,8 @@ describe("the watcher runtime", () => {
           entries.map((entry) => [entry.outcome, entry.calls.map((call) => call.call)]),
           Array.from({ length: 6 }, () => ["returned", ["state.get", "state.set"]]),
         );
-        assert.match(entries[0]!.version, /^[0-9a-f]{16}$/);
+        // The hash of its Star, its name and its files alone, its Star having no lib/.
+        assert.strictEqual(entries[0]!.version, "0b3a1b0f9684ae6b");
         assert.deepStrictEqual(entries[0]!.calls[1], {
           call: "state.set",
           input: { key: "seen", value: 1 },
@@ -670,6 +671,81 @@ describe("the watcher runtime", () => {
   );
 
   it.effect(
+    "loads every watcher of a Star again when its lib/ changes, each keeping its last good version",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        // `one` stores lib's step, `two` lib's label; both import lib's source of ticks.
+        const watcherOf = (
+          name: string,
+          tag: string,
+        ) => `import { on, watcher } from "@pult/watcher";
+import { ticks } from "../lib/ticks.ts";
+import { ${name} } from "../lib/${name}.ts";
+
+export default watcher([on(ticks({ tag: "${tag}" }), (_event, { state }) => state.set("seen", ${name}))]);
+`;
+        yield* h.write(h.bundle.root, "lib/ticks.ts", TICKS);
+        yield* h.write(h.bundle.root, "lib/step.ts", "export const step = 1;\n");
+        yield* h.write(h.bundle.root, "lib/label.ts", "export const label = 'first';\n");
+        yield* h.write(h.bundle.root, "one.watcher/main.ts", watcherOf("step", "a"));
+        yield* h.write(h.bundle.root, "two.watcher/main.ts", watcherOf("label", "b"));
+        yield* h.pass;
+        yield* h.after("subscribed", 2);
+        /** The version each watcher runs, by its name. */
+        const running = Effect.map(h.list, ({ watchers }) =>
+          Object.fromEntries(watchers.map((each) => [each.name, each.running])),
+        );
+        const { one: one1, two: two1 } = yield* running;
+        // The version holds the watcher's folder by its name, lib/ beside it.
+        const versions = h.path.join(h.directory, "versions");
+        assert.isTrue(
+          yield* h.fs.exists(h.path.join(versions, one1!, "one.watcher", "main.ts")),
+          "one's version holds its folder",
+        );
+        assert.isTrue(yield* h.fs.exists(h.path.join(versions, one1!, "lib", "step.ts")));
+        const seen = (name: string, tag: string, id: string) =>
+          Effect.gen(function* () {
+            yield* Queue.offer(h.latest(tag).queue, h.tick(1, id));
+            yield* h.after(h.wrote(`${name}/cursors.json`), 1);
+            return (yield* h.json(h.path.join(h.directory, h.bundle.id, name, "state.json"))).seen;
+          });
+
+        // An edit to lib/ that one file of it changes loads both watchers again.
+        yield* h.write(h.bundle.root, "lib/step.ts", "export const step = 2;\n");
+        yield* h.changed(["lib/step.ts"]);
+        yield* h.pass;
+        yield* h.after("subscribed", 4);
+        const { one: one2, two: two2 } = yield* running;
+        assert.notInclude([one1, two1], one2);
+        assert.notInclude([one1, two1], two2);
+        assert.strictEqual(yield* seen("one", "a", "a1"), 2);
+
+        // An edit only `two` loads: `one` keeps its last good version, its failed load raised.
+        yield* h.write(h.bundle.root, "lib/step.ts", "export const stride = 3;\n");
+        yield* h.write(h.bundle.root, "lib/label.ts", "export const label = 'second';\n");
+        yield* h.changed(["lib/step.ts", "lib/label.ts"]);
+        yield* h.pass;
+        yield* h.after(h.wrote("failures.jsonl"), 1);
+        yield* h.after("subscribed", 5);
+        const [failed] = yield* h.failures;
+        const data = failed!.data as Record<string, string>;
+        assert.deepStrictEqual(
+          [failed!.type, data.watcher, data.running],
+          ["pult.watchers.loadFailed", "one", one2],
+        );
+        assert.match(
+          data.error!,
+          /does not typecheck:\nmain\.ts\(3,10\): error TS2305: [^\n]*'step'/,
+        );
+        const { one: one3, two: two3 } = yield* running;
+        assert.strictEqual(one3, one2);
+        assert.notStrictEqual(two3, two2);
+        assert.strictEqual(yield* seen("two", "b", "b1"), "second");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "hands failures to another watcher from its cursor, and raises missed for a lost cursor, subscribing from now",
     () => {
       const warnings: Array<unknown> = [];
@@ -783,37 +859,75 @@ describe("the watcher runtime", () => {
 });
 
 describe("the typecheck", () => {
-  it.effect("refuses a version reaching beyond its files, by a reference or a ../ import", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const toolchain = yield* Toolchain.load();
-      const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "pult-watcher-typecheck-" });
-      const version = path.join(tmp, "version");
-      yield* fs.makeDirectory(version);
-      yield* fs.writeFileString(path.join(version, "package.json"), '{ "type": "module" }\n');
-      yield* fs.writeFileString(path.join(tmp, "outside.ts"), "export const x = 1;\n");
-      const nodeTypes = path.join(toolchain.effectRoot, "..", "@types", "node", "index.d.ts");
-      yield* fs.writeFileString(
-        path.join(version, "main.ts"),
-        [
-          `/// <reference path="${nodeTypes}" />`,
-          'import { readFileSync } from "node:fs";',
-          'import { x } from "../outside.ts";',
-          'import { watcher } from "@pult/watcher";',
-          "readFileSync;",
-          "x;",
-          "export default watcher([]);",
-          "",
-        ].join("\n"),
-      );
-      const diagnostics = typecheck(toolchain, version);
-      assert.match(
-        diagnostics,
-        /main\.ts\(3,19\): error TS2307: Cannot find module '\.\.\/outside\.ts'/,
-      );
-      assert.match(diagnostics, /It reaches .*@types\/node\/index\.d\.ts, beyond its own files/);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  it.effect(
+    "refuses a version reaching beyond its files, by a reference or a ../ import, and lib/ reaching beyond lib/",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const toolchain = yield* Toolchain.load();
+        const tmp = yield* fs.makeTempDirectoryScoped({ prefix: "pult-watcher-typecheck-" });
+        const version = path.join(tmp, "version");
+        yield* fs.makeDirectory(version);
+        yield* fs.writeFileString(path.join(version, "package.json"), '{ "type": "module" }\n');
+        yield* fs.writeFileString(path.join(tmp, "outside.ts"), "export const x = 1;\n");
+        const nodeTypes = path.join(toolchain.effectRoot, "..", "@types", "node", "index.d.ts");
+        yield* fs.writeFileString(
+          path.join(version, "main.ts"),
+          [
+            `/// <reference path="${nodeTypes}" />`,
+            'import { readFileSync } from "node:fs";',
+            'import { x } from "../outside.ts";',
+            'import { watcher } from "@pult/watcher";',
+            "readFileSync;",
+            "x;",
+            "export default watcher([]);",
+            "",
+          ].join("\n"),
+        );
+        const diagnostics = typecheck(toolchain, version);
+        assert.match(
+          diagnostics,
+          /main\.ts\(3,19\): error TS2307: Cannot find module '\.\.\/outside\.ts'/,
+        );
+        assert.match(diagnostics, /It reaches .*@types\/node\/index\.d\.ts, beyond its own files/);
+
+        // A version holding its Star's lib/ beside the watcher's folder: the watcher imports from lib/,
+        // and lib/ only from itself and @pult/watcher.
+        const beside = path.join(tmp, "beside");
+        const files: Record<string, string> = {
+          "package.json": '{ "type": "module" }\n',
+          "w.watcher/main.ts": [
+            'import { watcher } from "@pult/watcher";',
+            'import { model } from "../lib/model.ts";',
+            "model;",
+            "export default watcher([]);",
+            "",
+          ].join("\n"),
+          "w.watcher/own.ts": "export const own = 1;\n",
+          "lib/model.ts": [
+            'import { Schema } from "@pult/watcher";',
+            'import { usable } from "./usable.ts";',
+            'import { own } from "../w.watcher/own.ts";',
+            'import { readFileSync } from "node:fs";',
+            "export const model = [Schema.String, usable, own, readFileSync];",
+            "",
+          ].join("\n"),
+          "lib/usable.ts": "export const usable = true;\n",
+        };
+        for (const [file, text] of Object.entries(files)) {
+          yield* fs.makeDirectory(path.dirname(path.join(beside, file)), { recursive: true });
+          yield* fs.writeFileString(path.join(beside, file), text);
+        }
+        const fenced = typecheck(toolchain, beside, path.join(beside, "w.watcher"));
+        assert.deepStrictEqual(
+          fenced
+            .split("\n")
+            .filter((line) => line.includes("error"))
+            .map((line) => line.replace(/\(\d+,\d+\)[^']*'([^']*)'.*/, " $1")),
+          ["../lib/model.ts ../w.watcher/own.ts", "../lib/model.ts node:fs"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.effect(

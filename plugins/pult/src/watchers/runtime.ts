@@ -1,5 +1,5 @@
 /**
- * The watcher runtime (design §1, §5, §6): a bundle Star's `<name>.watcher/main.ts` read on a change
+ * The watcher runtime (design §1, §5, §6): a bundle Star's `<name>.watcher/main.ts`, with its `lib/`, read on a change
  * after 2 s of quiet (10 min at the latest), loaded as a hashed, typechecked copy, the last good one
  * kept; each `on` a subscription from its cursor, its handler run under the watcher's lock and deadline.
  */
@@ -53,8 +53,10 @@ import * as Toolchain from "./toolchain.ts";
 import { typecheck } from "./typecheck.ts";
 import {
   copyVersion,
+  entryOf,
   find,
   type Found,
+  LIB,
   PACKAGE_GLOBAL,
   versionOf,
   writePackageShim,
@@ -454,7 +456,10 @@ export const make = Effect.fn("Watchers.make")(function* (
           Effect.sync(() => {
             if (
               batch.truncated ||
-              batch.changes.some((change) => change.path.split("/")[0]?.endsWith(".watcher"))
+              batch.changes.some((change) => {
+                const top = change.path.split("/")[0];
+                return top === LIB || top?.endsWith(".watcher");
+              })
             ) {
               stale = true;
               changedAt = at;
@@ -639,9 +644,14 @@ export const make = Effect.fn("Watchers.make")(function* (
     return { version, deadline: deadline.value, subscriptions, tools };
   };
 
-  /** Imports a version from its folder; `check` typechecks it first. */
-  const load = Effect.fn("Watchers.load")(function* (version: string, check: boolean) {
+  /** Imports the watcher `name`'s version from its folder; `check` typechecks it first. */
+  const load = Effect.fn("Watchers.load")(function* (
+    name: string,
+    version: string,
+    check: boolean,
+  ) {
     const folder = path.join(versionsDir, version);
+    const entry = yield* entryOf(folder, name);
     if (check) {
       if (compiler === undefined) {
         const toolchain = yield* Effect.result(Toolchain.load());
@@ -649,10 +659,10 @@ export const make = Effect.fn("Watchers.make")(function* (
           return `The typecheck could not run: ${toolchain.failure.message}`;
         compiler = toolchain.success;
       }
-      const diagnostics = typecheck(compiler, folder);
+      const diagnostics = typecheck(compiler, folder, path.dirname(path.join(folder, entry)));
       if (diagnostics !== "") return `It does not typecheck:\n${diagnostics}`;
     }
-    const url = yield* path.toFileUrl(path.join(folder, "main.ts"));
+    const url = yield* path.toFileUrl(path.join(folder, entry));
     // A top-level await that never settles would hold every later pass.
     const imported = yield* Effect.tryPromise({
       try: () => import(/* @vite-ignore */ url.href) as Promise<{ readonly default?: unknown }>,
@@ -678,9 +688,9 @@ export const make = Effect.fn("Watchers.make")(function* (
     const loaded =
       refused.get(key) ??
       (state.good === version
-        ? yield* load(version, false)
+        ? yield* load(found.name, version, false)
         : yield* Effect.flatMap(copyVersion(versionsDir, version, found.files), () =>
-            load(version, true),
+            load(found.name, version, true),
           ));
     if (typeof loaded !== "string") {
       slot.refused = null;
@@ -694,7 +704,7 @@ export const make = Effect.fn("Watchers.make")(function* (
         ? undefined
         : slot.wanted?.version === state.good
           ? slot.wanted
-          : yield* load(state.good, false);
+          : yield* load(found.name, state.good, false);
     const running = good === undefined || typeof good === "string" ? null : good.version;
     if (state.failed !== version) {
       yield* slot.files.writeLoad({

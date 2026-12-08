@@ -1,12 +1,11 @@
 /**
- * `pult_watcher_check` (design §5): the watcher's files in a folder, copied into a temporary folder
- * and checked there by a child process (`./checkChild.ts`), which writes `@pult/watcher`'s shim above them: the typecheck
- * the runtime applies at load, then the watcher's own tests. It loads no version and reads or writes
- * nothing of a running watcher; it gates nothing.
+ * `pult_watcher_check` (design §5): a folder's watcher, with the `lib/` beside it as its Star's, copied
+ * as the runtime lays out a version and checked by a child (`./checkChild.ts`): the load's typecheck,
+ * then the watcher's tests and `lib/`'s. It loads no version, touches no running watcher, gates nothing.
  */
 import { Effect, FileSystem, HostProcess, Path, ProcessRunner, Schema } from "../host.ts";
 import * as Toolchain from "./toolchain.ts";
-import { copyVersion, filesOf } from "./versions.ts";
+import { copyVersion, filesOf, LIB, layoutOf, libOf } from "./versions.ts";
 
 /** How long the child may run, every test included. */
 const CHILD_DEADLINE_MS = 5 * 60_000;
@@ -17,14 +16,16 @@ export class CheckRefused extends Schema.TaggedError<CheckRefused>()("CheckRefus
 }) {}
 
 const TestResult = Schema.Struct({
-  file: Schema.String.annotate({ description: "The test's file, relative to the folder." }),
+  file: Schema.String.annotate({
+    description: "The test's file, relative to the folder: `lib/`'s as `../lib/<file>`.",
+  }),
   name: Schema.NullOr(Schema.String).annotate({
     description: "The test's name; null where its file's import threw.",
   }),
   passed: Schema.Boolean,
   error: Schema.NullOr(Schema.String).annotate({
     description:
-      "What it threw, with the frames of the stack in the watcher's own files; null where it passed.",
+      "What it threw, with the frames of the stack in the watcher's own files and `lib/`'s; null where it passed.",
   }),
 });
 
@@ -46,7 +47,7 @@ export const Checked = Schema.Struct({
   ).annotate({ description: "Null where the check stopped before it ended." }),
   tests: Schema.NullOr(Schema.Array(TestResult)).annotate({
     description:
-      "Every test of the folder's `*.test.ts` files, in file order; null where the typecheck failed or the check stopped.",
+      "Every test of the folder's `*.test.ts` files, then of `lib/`'s beside it, in file order; null where the typecheck failed or the check stopped.",
   }),
   output: Schema.String.annotate({
     description:
@@ -71,7 +72,15 @@ export const check = Effect.fn("Watchers.check")(function* (folder: string) {
   const located = yield* Toolchain.locate().pipe(
     Effect.mapError((missing) => new CheckRefused({ message: missing.message })),
   );
-  const files = yield* filesOf(folder);
+  if (path.basename(folder) === LIB)
+    return yield* new CheckRefused({
+      message: `${folder} is named ${LIB}, which is the Star's utilities beside its watchers.`,
+    });
+  const { files, entry } = layoutOf(
+    path.basename(folder),
+    yield* filesOf(folder),
+    yield* libOf(path.dirname(folder)),
+  );
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "pult-watcher-check-" });
   const copy = yield* copyVersion(scratch, "watcher", files);
   const resultFile = path.join(scratch, "result.json");
@@ -82,6 +91,7 @@ export const check = Effect.fn("Watchers.check")(function* (folder: string) {
       ...(located.fromSource ? ["--experimental-strip-types"] : []),
       located.child,
       copy,
+      entry,
       located.packageEntry,
       located.effectRoot,
       located.libDir,

@@ -13,19 +13,20 @@ A watcher is a folder `<name>.watcher/` at the top of a bundle Star's folder, `<
     bundle.md             the watcher's head: a description; `enabled: false` switches it off
     main.ts               its default export is the watcher
     helpers.ts, main.test.ts, …   its own files and tests
+  lib/                    the Star's own utilities, shared by its watchers, with their tests
 ```
 
 A watcher runs as the Star whose folder holds it: every thread it launches carries the Star's tag. Its monore calls act as this machine's monore login.
 
-Pult reads the folder again two seconds after its files stop changing. It typechecks the files, copies them into its own state as a version named by their hash, and loads the copy. A version that does not load changes nothing: the last one that loaded keeps running, after a restart too, and a `pult.watchers.loadFailed` event says why. A handler in flight finishes on the version it started on.
+Pult reads the folder again two seconds after its files stop changing. It typechecks the files, copies them into its own state as a version named by their hash, with the Star's `lib/` beside them, and loads the copy. So an edit to `lib/` loads every watcher of the Star again, and each whose new version does not load keeps its last good one. Each version holds its own copy of `lib/`: what a module of `lib/` keeps in memory is that watcher's alone, and an edit starts it afresh. A version that does not load changes nothing: the last one that loaded keeps running, after a restart too, and a `pult.watchers.loadFailed` event says why. A handler in flight finishes on the version it started on.
 
-So a save in place goes live at once. Write a new version in a scratch folder, run `pult_watcher_check` on its absolute path, and move the files into the Star's folder once the typecheck and the tests pass. `pult_watcher_list` then shows the version running, or why the newest files did not load.
+So a save in place goes live at once. Write a new version in a scratch folder, run `pult_watcher_check` on its absolute path, and move the files into the Star's folder once the typecheck and the tests pass. The check takes the `lib/` beside the folder as the Star's, so a watcher that imports from `lib/` is written in a scratch folder with a copy of `lib/` beside it; an edit to `lib/` is made in such a copy, beside a copy of each watcher of the Star, and moved in once every one of them passes. `pult_watcher_list` then shows the version running, or why the newest files did not load.
 
 An empty file `watchers-off` in the Pult plugin's state folder switches off every watcher of the server; `pult_watcher_list` says when it is there.
 
 ## What a watcher may import
 
-Its own files, by relative paths with their `.ts` extension, and `@pult/watcher`; nothing else: no npm packages and no Node built-ins. The typecheck has no Node or DOM types, so `console`, `setTimeout` and `process` are not there either. A handler touches only its arguments.
+Its own files and its Star's `lib/`, by relative paths with their `.ts` extension (`../lib/model.ts`), and `@pult/watcher`; nothing else: no npm packages and no Node built-ins. A file of `lib/` imports only other files of `lib/` and `@pult/watcher`, never a watcher's. The typecheck has no Node or DOM types, so `console`, `setTimeout` and `process` are not there either. A handler touches only its arguments.
 
 ## Declaring the watcher
 
@@ -125,7 +126,7 @@ A failure nobody handles is still recorded, and `pult_watcher_list` shows a watc
 
 ## Tests
 
-A watcher's tests are its `*.test.ts` files, anywhere in its folder. They run only under `pult_watcher_check`, after the typecheck passes, each test with a deadline of a minute. They import the watcher and `@pult/watcher`'s test helpers:
+A watcher's tests are its `*.test.ts` files, anywhere in its folder, and `lib/`'s are its own, which run with each watcher checked beside it. They run only under `pult_watcher_check`, after the typecheck passes, each test with a deadline of a minute. They import the watcher and `@pult/watcher`'s test helpers:
 
 - `test(name, body)` declares a test at the file's top level. It passes unless its body throws; there is no assertion library, so a test throws its own `Error`.
 - `fake(answers)` makes a handler's context whose calls act on nothing: each call is answered by its function in `answers.pult` or `answers.monore`, keyed by the call's name (`"threads.launch"`); a call with no answer returns nothing where its result may be empty and throws otherwise. `answers.state` is where its state starts. After the handlers ran, `calls` holds every call made, `state` calls included, as the record keeps them, and `stored` the state's values by key.

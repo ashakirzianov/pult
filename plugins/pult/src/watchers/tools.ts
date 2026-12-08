@@ -47,7 +47,7 @@ const GuideTool = Tool.make("pult_watcher_guide", {
 
 const CheckTool = Tool.make("pult_watcher_check", {
   description:
-    "Checks the watcher in a folder without loading it: the typecheck the runtime applies at load, then the watcher's own tests in its `*.test.ts` files, run in a child process.",
+    "Checks the watcher in a folder without loading it, with the `lib/` beside the folder as its Star's: the typecheck the runtime applies at load, then the tests in the watcher's and `lib/`'s `*.test.ts` files, run in a child process.",
   parameters: Schema.Struct({
     path: Schema.String.annotate({
       description: "The absolute path of the folder holding the watcher's `main.ts`.",

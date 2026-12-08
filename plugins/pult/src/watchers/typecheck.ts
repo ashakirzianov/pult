@@ -1,7 +1,7 @@
 /**
  * A version's typecheck (design §5): its `main.ts` with no Node types, its files importing only each
- * other and `@pult/watcher` (the package's sources), those reaching only Effect's declarations. A
- * fence, not a wall: the import that follows trusts it. The server's build ships what it reads (`./build.ts`).
+ * other and `@pult/watcher`, those reaching only Effect's declarations, and its Star's `lib/` only itself
+ * and `@pult/watcher`. A fence, not a wall: the import trusts it. The build ships what it reads (`./build.ts`).
  */
 import type TS from "typescript";
 
@@ -40,8 +40,15 @@ const inside = (folder: string, file: string) => file.startsWith(`${folder}/`);
 /** Parsed once per process: the lib, the package and Effect's declarations do not change under a running server. */
 const shared = new Map<string, TS.SourceFile>();
 
-/** A compiler host whose resolution holds the fence; `versionDir` undefined checks the package alone. */
-const hostFor = (toolchain: Toolchain, versionDir: string | undefined): TS.CompilerHost => {
+/**
+ * A compiler host whose resolution holds the fence; `versionDir` undefined checks the package alone.
+ * `starLib`, the Star's `lib/` in the version where it holds one, imports nothing outside itself.
+ */
+const hostFor = (
+  toolchain: Toolchain,
+  versionDir: string | undefined,
+  starLib?: string,
+): TS.CompilerHost => {
   const { ts } = toolchain;
   const compilerOptions = options(ts);
   const host = ts.createCompilerHost(compilerOptions, true);
@@ -102,13 +109,14 @@ const hostFor = (toolchain: Toolchain, versionDir: string | undefined): TS.Compi
         mode,
       );
       const target = resolved.resolvedModule?.resolvedFileName;
-      // A version's relative import stays inside the version.
-      if (
-        versionDir !== undefined &&
-        inside(versionDir, containingFile) &&
-        (target === undefined || !inside(versionDir, target))
-      )
-        return none;
+      // A version's relative import stays inside the version, and `lib/`'s inside `lib/`.
+      const fence =
+        starLib !== undefined && inside(starLib, containingFile)
+          ? starLib
+          : versionDir !== undefined && inside(versionDir, containingFile)
+            ? versionDir
+            : undefined;
+      if (fence !== undefined && (target === undefined || !inside(fence, target))) return none;
       return resolved;
     });
   return host;
@@ -116,23 +124,30 @@ const hostFor = (toolchain: Toolchain, versionDir: string | undefined): TS.Compi
 
 /**
  * What the compiler says of a version's `roots`, its `main.ts` where none are named, and what they
- * import, paths relative to the version; empty when it passes. `pult_watcher_check` names the tests too.
+ * import, paths relative to `watcherDir`, the watcher's folder in the version: the version itself, or
+ * a folder of its own with the Star's `lib/` beside it. Empty when it passes. `pult_watcher_check`
+ * names the tests too.
  */
 export const typecheck = (
   toolchain: Toolchain,
   versionDir: string,
+  watcherDir: string = versionDir,
   roots: ReadonlyArray<string> = ["main.ts"],
 ): string => {
   const { ts } = toolchain;
-  const host = hostFor(toolchain, versionDir);
+  const host = hostFor(
+    toolchain,
+    versionDir,
+    watcherDir === versionDir ? undefined : `${versionDir}/lib`,
+  );
   const program = ts.createProgram({
-    rootNames: roots.map((root) => `${versionDir}/${root}`),
+    rootNames: roots.map((root) => `${watcherDir}/${root}`),
     options: options(ts),
     host,
   });
   const diagnostics = ts.formatDiagnostics(ts.getPreEmitDiagnostics(program), {
     getCanonicalFileName: (fileName) => fileName,
-    getCurrentDirectory: () => versionDir,
+    getCurrentDirectory: () => watcherDir,
     getNewLine: () => "\n",
   });
   // What resolution does not see, a `/// <reference>`, the fence refuses here.
