@@ -735,10 +735,10 @@ export function withMessageSenderNote(
   },
   text: string,
 ): string {
-  // Pult: a message with a header (`messageHeader.ts`) names its sender in the header's line, upstream's rule for a command kept.
+  // Pult: a message with a header (`messageHeader.ts`) names its sender in the header's line, upstream's rule for a command kept; one with no line is read as sent.
   const header = messageHeaderOf(message.context);
   if (header !== null)
-    return LEADING_COMMAND.test(text)
+    return header.line === undefined || LEADING_COMMAND.test(text)
       ? text
       : text === ""
         ? header.line

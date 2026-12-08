@@ -680,6 +680,14 @@ describe("a message's header", () => {
     },
   );
 
+  it("leaves a message whose header has no line as sent, with no note of upstream's", () => {
+    const lineless = decodeMessageContext(
+      withMessageHeader(undefined, { extension: "pult", caption: header.caption }),
+    );
+    expect(messageHeaderOf(lineless)).toEqual({ extension: "pult", caption: header.caption });
+    expect(withMessageSenderNote({ ...thread, context: lineless }, "Hi")).toBe("Hi");
+  });
+
   it("is read back from the stored context, and taken out of it", () => {
     expect(messageHeaderOf(context)).toEqual(header);
     expect(messageHeaderOf(withoutMessageHeader(context))).toBeNull();

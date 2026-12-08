@@ -68,8 +68,8 @@ export type ThreadMessage = {
   readonly threadId: string;
   /** Non-empty: the message's command and id are `<name>:<key>`, and a key sent again sends nothing. */
   readonly key: string;
-  /** The line its agent reads above the text, one line, and the caption the page draws over it; the server names the extension in it. */
-  readonly header?: { readonly line: string; readonly caption: MessageHeaderCaption | null };
+  /** The line its agent reads above the text, one line (none, and it reads the text as sent), and the caption the page draws over it; the server names the extension in it. */
+  readonly header?: { readonly line?: string; readonly caption: MessageHeaderCaption | null };
 } & ({ readonly text: string } | { readonly composed: Composed });
 
 /**
@@ -90,8 +90,8 @@ export interface ThreadLaunch {
   readonly interactionMode: ProviderInteractionMode;
   /** Set as it is created, each one line of at most 64 characters. */
   readonly tags?: ReadonlyArray<string>;
-  /** The line its agent reads above `message`, and the caption the page draws over it; the server names the extension in it. */
-  readonly header?: { readonly line: string; readonly caption: MessageHeaderCaption | null };
+  /** The line its agent reads above `message` (none, and it reads the message as sent), and the caption the page draws over it; the server names the extension in it. */
+  readonly header?: { readonly line?: string; readonly caption: MessageHeaderCaption | null };
 }
 
 /** A conversation message as data: the user's, the agent's or the system's; `createdAt` ISO. */

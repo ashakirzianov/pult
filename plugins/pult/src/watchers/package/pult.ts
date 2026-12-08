@@ -289,14 +289,14 @@ export const PultGroup = RpcGroup.make(
     error: Refused,
   }).annotate(
     OpenRpc.Description,
-    "Launch a thread at a folder, once per key, tagged as the Star's; its first message carries the watcher's name.",
+    "Launch a thread at a folder, once per key, tagged as the Star's; its first message reaches the model as written, and the page names the watcher over it.",
   ),
   Rpc.make("threads.send", {
     payload: { key: Key, threadId: ThreadId, message: Schema.String },
     error: ThreadErrors,
   }).annotate(
     OpenRpc.Description,
-    "Queue a message behind the thread's work, once per key; it carries the watcher's name.",
+    "Queue a message behind the thread's work, once per key; it reaches the model as written, and the page names the watcher over it.",
   ),
   Rpc.make("threads.get", {
     payload: OnThread,

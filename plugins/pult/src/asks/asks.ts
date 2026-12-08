@@ -55,7 +55,7 @@ export interface AskStars {
     readonly star: string;
     readonly channel: Channel;
     readonly text: string;
-    readonly from: NonNullable<ThreadMessage["header"]>;
+    readonly from: Required<NonNullable<ThreadMessage["header"]>>;
     readonly key: string;
   }) => Effect.Effect<"told" | "gone", { readonly message: string }>;
   /** The user's turn into the channel, its text alone, `deliver`'s user sender. */
@@ -63,7 +63,7 @@ export interface AskStars {
     readonly star: string;
     readonly channel: Channel;
     readonly text: string;
-    readonly from: NonNullable<ThreadMessage["header"]>;
+    readonly from: Required<NonNullable<ThreadMessage["header"]>>;
     readonly key: string;
   }) => Effect.Effect<void, { readonly message: string }>;
   /** The file a composer's attachment was uploaded to; undefined for one removed or expired. */

@@ -13,6 +13,10 @@ import { DateTime, Schema } from "../host.ts";
 import type { Channel } from "./channels.ts";
 import { CHANNELS_DIRECTORY, quoted, readFrontMatter } from "./record.ts";
 
+function todo(reason: string): never {
+  throw new Error(`todo: ${reason}`);
+}
+
 /** An id as one path segment: kept to what any filesystem takes, and never `.` or `..`, so it can name nothing above its folder. */
 function segment(id: string): string {
   const safe = id.replace(/[^A-Za-z0-9._-]/g, "_");
@@ -182,7 +186,10 @@ export function formatTranscript(
           : header === null
             ? `User · ${second(message?.createdAt ?? time)}`
             : `User · ${second(message?.createdAt ?? time)} · ${HEADER}${JSON.stringify(header.caption)}`;
-      const body = header === null ? text : `${header.line}\n\n${text}`;
+      const body =
+        header === null
+          ? text
+          : `${header.line ?? todo("a transcript of a message whose header has no line, which only a watcher sends")}\n\n${text}`;
       sections.push(`### ${heading}\n\n${body.replace(MARKER, "\\$1$2")}\n`);
       continue;
     }

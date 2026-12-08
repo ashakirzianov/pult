@@ -738,6 +738,7 @@ const THREADS_ACTIVATE = `
   yield* note("send again", host.threads.send(message));
   yield* note("send empty key", host.threads.send({ ...message, key: "" }));
   yield* note("send broken line", host.threads.send({ ...message, key: "x", header: { line: "a\\nb", caption: null } }));
+  yield* note("send no line", host.threads.send({ ...message, key: "bare", header: { caption: null } }));
   yield* note("send unknown", host.threads.send({ ...message, threadId: "nobody" }));
   yield* note("send composed", host.threads.send({
     threadId: "thread-1",
@@ -774,15 +775,16 @@ it.effect(
         expect.stringMatching(
           /^send broken line HostCallError threads\.send: the header does not decode/,
         ),
+        "send no line undefined",
         'send unknown HostCallError threads.send: there is no thread "nobody"',
         "send composed undefined",
         `events ${JSON.stringify([...["settled", "unsettled", "archived", "deleted"].map((_tag) => ({ _tag, threadId: THREAD })), { _tag: "run-completed", threadId: THREAD, messageId: "message-1" }])}`,
         'create "/work/asks"',
         'list ["/work/asks"]',
       ]);
-      expect(recorded.sent).toHaveLength(2);
+      expect(recorded.sent).toHaveLength(3);
       // The user's message, its attachment and picked model carried, the header added to its context.
-      expect(recorded.sent[1]).toMatchObject({
+      expect(recorded.sent[2]).toMatchObject({
         commandId: "alpha:reply",
         text: "Yes",
         attachments: [{ id: "attachment-1" }],
@@ -790,7 +792,7 @@ it.effect(
         createdBy: "user",
         creationSource: "web",
       });
-      expect(messageHeaderOf(recorded.sent[1]?.context as never)?.line).toBe("[A reply]");
+      expect(messageHeaderOf(recorded.sent[2]?.context as never)?.line).toBe("[A reply]");
       expect(recorded.sent[0]).toMatchObject({
         threadId: THREAD,
         commandId: "alpha:hello",
@@ -803,6 +805,11 @@ it.effect(
       expect(messageHeaderOf(recorded.sent[0]?.context as never)).toEqual({
         extension: "alpha",
         line: "[From the extension]",
+        caption: null,
+      });
+      // A header with no line: the agent reads the text as sent.
+      expect(messageHeaderOf(recorded.sent[1]?.context as never)).toEqual({
+        extension: "alpha",
         caption: null,
       });
     }).pipe(Effect.scoped, Effect.provide(layerBase)),

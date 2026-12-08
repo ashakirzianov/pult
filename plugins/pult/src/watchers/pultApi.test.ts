@@ -181,12 +181,21 @@ describe("the pult group's calls", () => {
       assert.strictEqual(launch!.key, "watcher:star-1/builder:build:a");
       assert.deepStrictEqual(launch!.tags, ["pult:child:star:star-1", "builds"]);
       assert.strictEqual(launch!.interactionMode, "default");
-      assert.strictEqual(
-        (launch!.header as { readonly line: string }).line,
-        "From the Star Omega's watcher builder",
-      );
+      // No line of the runtime's: the model reads the message as written, the page draws the caption.
+      const header = {
+        caption: {
+          reply: false,
+          lead: "From",
+          name: "Omega",
+          open: null,
+          note: "watcher builder",
+        },
+      };
+      assert.deepStrictEqual(launch!.header, header);
+      assert.strictEqual(launch!.message, "Go.");
       assert.strictEqual(send!.key, "watcher:star-1/builder:nudge");
       assert.strictEqual(send!.text, "Done?");
+      assert.deepStrictEqual(send!.header, header);
     }).pipe(Effect.scoped),
   );
 

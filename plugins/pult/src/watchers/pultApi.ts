@@ -1,7 +1,8 @@
 /**
  * The `pult` group's calls (design §4), answered against the server through the extension contract,
  * as the watcher's Star: a key is the watcher's own, mapped onto the contract's, a launched thread
- * carries the Star's tag, and a message the watcher's name in its header.
+ * carries the Star's tag, and a message reaches the model as written, the watcher's name in its
+ * header's caption alone, which the page draws.
  */
 import { ModelSelection } from "@t3tools/contracts";
 
@@ -20,7 +21,7 @@ import {
 } from "../host.ts";
 import type { ReadLimits } from "../limits/usageLimitsTool.ts";
 import { childTag } from "../stars/channels.ts";
-import { caption, headerTitle } from "../stars/deliver.ts";
+import { caption } from "../stars/deliver.ts";
 import { starName } from "../stars/record.ts";
 import type { Handlers } from "./derive/api.ts";
 import { NotFound, Refused } from "./package/api.ts";
@@ -81,10 +82,8 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
     /** The contract's key: the watcher's own, so two watchers' keys never meet. */
     const scoped = (key: string) => `watcher:${caller.star.id}/${caller.watcher}:${key}`;
     const name = starName(caller.star);
-    const header = {
-      line: headerTitle(`From the Star ${name}'s watcher ${caller.watcher}`),
-      caption: caption("From", name, null, `watcher ${caller.watcher}`),
-    };
+    // No line: the model reads the watcher's message as written (`message-header`).
+    const header = { caption: caption("From", name, null, `watcher ${caller.watcher}`) };
 
     // A project's key is kept beside the watcher's files, written before the project is made, so a
     // run stopped between the two finds, on its retry, the project its key names by its folder.

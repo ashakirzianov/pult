@@ -1,7 +1,7 @@
 // Pult's, not upstream's (monore `pult/decisions`, `message-header`): who sent a message, as data
 // in one context record no marker references. The server writes its `line` for the model in place
-// of upstream's sender note (`withMessageSenderNote`), the page draws its `caption`, and the stored
-// text is the sender's own words.
+// of upstream's sender note (`withMessageSenderNote`), or nothing where it has none, the page draws
+// its `caption`, and the stored text is the sender's own words.
 import * as Schema from "effect/Schema";
 
 import {
@@ -40,8 +40,8 @@ export type MessageHeaderCaption = typeof MessageHeaderCaption.Type;
 export const MessageHeader = Schema.Struct({
   /** The sender's name, `pult` today. */
   extension: Schema.String,
-  /** What the agent reads above the text: one line. */
-  line: OneLine.check(Schema.isMaxLength(MESSAGE_HEADER_LINE_MAX_CHARS)),
+  /** What the agent reads above the text: one line; none, and the agent reads the text as sent. */
+  line: Schema.optionalKey(OneLine.check(Schema.isMaxLength(MESSAGE_HEADER_LINE_MAX_CHARS))),
   caption: Schema.NullOr(MessageHeaderCaption),
 });
 export type MessageHeader = typeof MessageHeader.Type;

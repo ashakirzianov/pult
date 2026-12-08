@@ -796,7 +796,7 @@ describe("deliver", () => {
         assert.deepStrictEqual(h.launches.launches[2]?.modelSelection, selected(opus));
         // Nothing was wrong, so nothing was told.
         assert.isFalse(
-          h.threads.messages.some((each) => each.header?.line.startsWith("[From Pult") === true),
+          h.threads.messages.some((each) => each.header?.line?.startsWith("[From Pult") === true),
         );
       }).pipe(Effect.scoped),
   );
