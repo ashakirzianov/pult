@@ -102,6 +102,7 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
     });
 
     return {
+      "star.get": () => Effect.succeed({ id: caller.star.id, name, folder: caller.star.root }),
       "threads.launch": Effect.fn("pult.threads.launch")(
         function* (input: Input<"threads.launch">) {
           const reserved = (input.tags ?? []).find((tag) => tag.startsWith("pult:"));

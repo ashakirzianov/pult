@@ -190,6 +190,17 @@ describe("the pult group's calls", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("tells a watcher its own Star", () =>
+    Effect.gen(function* () {
+      const { pultOf } = yield* setup;
+      assert.deepStrictEqual(yield* Effect.promise(() => pultOf("builder").star.get()), {
+        id: "star-1",
+        name: "Omega",
+        folder: "/stars/omega",
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("throws NotFound for a thread of none, Refused for what the server refuses", () =>
     Effect.gen(function* () {
       const { calls, pultOf } = yield* setup;

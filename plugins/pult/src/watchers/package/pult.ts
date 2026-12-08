@@ -243,7 +243,20 @@ const Posted = Schema.Struct({
   text: Schema.String,
 });
 
+/** The watcher's own Star. */
+const Star = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  folder: Schema.String.annotate({
+    description: "The Star's folder, absolute: its watchers' and its files' folder.",
+  }),
+}).annotate({ identifier: "Star" });
+
 export const PultGroup = RpcGroup.make(
+  Rpc.make("star.get", { success: Star }).annotate(
+    OpenRpc.Description,
+    "The watcher's own Star: its id, its name and its folder.",
+  ),
   Rpc.make("threads.launch", {
     payload: {
       key: Key,
