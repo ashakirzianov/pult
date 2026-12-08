@@ -32,6 +32,7 @@ import {
   ThreadLaunchGuard,
   ThreadManagementService,
 } from "../host.ts";
+import * as Toolchain from "../watchers/toolchain.ts";
 import { AGENTS_TEXT, agentsOutdated } from "./agents.ts";
 import { asksFolderOf } from "./forAsks.ts";
 import { channelsFolderOf } from "../channels/channels.ts";
@@ -39,16 +40,13 @@ import { type Channel, isChannel, taggedChannel } from "./channels.ts";
 import {
   AGENTS_FILE,
   HEAD_FILE,
-  headText,
   starFolder,
   INSTRUCTIONS_FILE,
   isInStarFolder,
-  newRecord,
   parseHead,
   parseRecord,
   RECORD_FILE,
   type RecordFields,
-  recordText,
   STAR_BUNDLE_SUFFIX,
   STAR_PROJECT_ICON,
   type StarForm,
@@ -62,7 +60,6 @@ import {
   type ChannelSettingsChanges,
   channelSettings as readChannelSettings,
   rotateOnContext,
-  settingsFile,
   wakeChannelModel,
   writeChannelSettings,
 } from "./settings.ts";
@@ -271,11 +268,17 @@ export interface Stars {
     star: Star,
     threadId: string,
   ) => Effect.Effect<(Transcript & { readonly name: string }) | undefined, StarsError>;
-  /** A Star in a fresh folder named after `name` (`starFolder`), fixed from then on, in the old form unless `form` names the bundle; with `ifNone`, the one there while the server has any, whatever the name and form. */
+  /**
+   * A bundle in a fresh folder of `.pult` named after `name` (`starFolder`), fixed from then on: the
+   * template Star copied as it stands, its default channel made where there is none, and its head
+   * stamped with an id, the time and the name, written last; with `ifNone`, the Star there while the
+   * server has any, whatever its name and form, and nothing made. The old form is no longer created.
+   */
   readonly create: (options: {
     readonly ifNone: boolean;
     readonly name?: string | undefined;
-    readonly form?: StarForm | undefined;
+    /** Makes a channel, with no message, where it has no folder: the channels' `ensure`. */
+    readonly ensureChannel: (slug: Channel) => Effect.Effect<void, { readonly message: string }>;
   }) => Effect.Effect<Star, StarsError>;
   readonly upkeep: Effect.Effect<void>;
   readonly setRecord: (star: Star, fields: RecordFields) => Effect.Effect<Star, StarsError>;
@@ -1074,13 +1077,34 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  /** The first folder of the form's directory with nothing at it: `base`, then `base-2` and on, a bundle's with its suffix. */
-  const freshRoot = Effect.fn("Stars.freshRoot")(function* (base: string, form: StarForm) {
-    const [parent, suffix] =
-      form === "folder" ? [directory, ""] : [bundleDirectory, STAR_BUNDLE_SUFFIX];
+  /** The first folder of `.pult` with nothing at it: `base`, then `base-2` and on, with the bundle's suffix. */
+  const freshRoot = Effect.fn("Stars.freshRoot")(function* (base: string) {
     for (let index = 1; ; index += 1) {
-      const root = path.join(parent, `${index === 1 ? base : `${base}-${index}`}${suffix}`);
+      const root = path.join(
+        bundleDirectory,
+        `${index === 1 ? base : `${base}-${index}`}${STAR_BUNDLE_SUFFIX}`,
+      );
       if (!(yield* fs.exists(root))) return root;
+    }
+  });
+
+  /**
+   * Copies every file under `from` into `to`, folder by folder. Not `fs.copy`: in the packed app the
+   * template is inside the app's archive, which the server reads through Electron's patched reads.
+   */
+  const copyTree = Effect.fn("Stars.copyTree")(function* (from: string, to: string) {
+    const folders = [""];
+    for (let relative = folders.pop(); relative !== undefined; relative = folders.pop()) {
+      // Read first, so a template that is not there leaves no folder behind.
+      const entries = yield* fs.readDirectoryEntries(path.join(from, relative));
+      yield* fs.makeDirectory(path.join(to, relative), { recursive: true });
+      for (const entry of entries) {
+        const at = path.join(relative, entry.name);
+        if (entry.type === "Directory") folders.push(at);
+        else if (entry.type === "File")
+          yield* fs.writeFile(path.join(to, at), yield* fs.readFile(path.join(from, at)));
+        else throw new Error(`unreachable: ${path.join(from, at)} is neither a file nor a folder`);
+      }
     }
   });
 
@@ -1088,11 +1112,11 @@ export const make = Effect.gen(function* () {
     function* ({
       ifNone,
       name,
-      form = "folder",
+      ensureChannel,
     }: {
       readonly ifNone: boolean;
       readonly name?: string | undefined;
-      readonly form?: StarForm | undefined;
+      readonly ensureChannel: (slug: Channel) => Effect.Effect<void, { readonly message: string }>;
     }) {
       yield* keepUp;
       if (ifNone) {
@@ -1101,31 +1125,30 @@ export const make = Effect.gen(function* () {
         )[0];
         if (there !== undefined) return there;
       }
-      const root = yield* freshRoot(starFolder(name), form);
-      const record = newRecord(yield* newId, DateTime.formatIso(yield* DateTime.now), name);
+      const root = yield* freshRoot(starFolder(name));
+      // The template's head has an empty id, so the folder is no Star until its head is stamped.
+      const { template } = yield* Toolchain.locate().pipe(Effect.provide(resolving));
+      yield* copyTree(template, root);
+      const head = path.join(root, HEAD_FILE);
+      const stamped = withHeadFields(yield* fs.readFileString(head), {
+        id: yield* newId,
+        created: DateTime.formatIso(yield* DateTime.now),
+        name,
+      });
+      const record = stamped === undefined ? undefined : parseHead(stamped);
+      if (stamped === undefined || record === undefined)
+        throw new Error(`unreachable: the template's head at ${template} takes no record`);
+      yield* ensureChannel(record.defaultChannel);
       const project = yield* projects.create({
         commandId: CommandId.make(yield* newId),
         projectId: ProjectId.make(yield* newId),
         title: starName(record),
         workspaceRoot: root,
-        createWorkspaceRootIfMissing: true,
       });
-      if (form === "bundle") {
-        // The head alone: the bundle holds no instructions, settings or `AGENTS.md` of Pult's (design §7, §10).
-        yield* fs.writeFileString(path.join(root, HEAD_FILE), headText(record));
-        yield* setIcon(project.id);
-        return starOf(record, project.workspaceRoot, project.id, form);
-      }
-      // The default channel is the one the user talks in: it never ends for its size.
-      const settings = path.join(root, settingsFile(record.defaultChannel));
-      yield* fs.makeDirectory(path.dirname(settings), { recursive: true });
-      yield* fs.writeFileString(settings, "rotate-on-context: never\n");
-      yield* fs.writeFileString(path.join(root, INSTRUCTIONS_FILE), "");
-      yield* fs.writeFileString(path.join(root, AGENTS_FILE), AGENTS_TEXT);
-      // Written last: the record is what makes the folder a Star.
-      yield* fs.writeFileString(path.join(root, RECORD_FILE), recordText(record));
       yield* setIcon(project.id);
-      return starOf(record, project.workspaceRoot, project.id, form);
+      // Written last: the record is what makes the folder a Star.
+      yield* fs.writeFileString(head, stamped);
+      return starOf(record, project.workspaceRoot, project.id, "bundle");
     },
     Effect.mapError((cause) =>
       isStarsError(cause) ? cause : new StarsError({ operation: "create", cause }),

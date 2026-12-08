@@ -38,6 +38,7 @@ const harness = Effect.gen(function* () {
   const runPass = Effect.andThen(TestClock.adjust("1 minute"), server.runPass);
   return { ...server, stars, fs, path, write, read, runPass };
 }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
+type Harness = Effect.Success<typeof harness>;
 
 /** An open channel as the view serves it, by its slug. */
 const servedChannel = (view: Stars.StarsView["stars"][number] | undefined, slug: Channel) =>
@@ -210,98 +211,119 @@ describe("finding", () => {
 });
 
 describe("creation", () => {
+  /** The template Star in the plugin's source, which a server run from source copies. */
+  const template = new URL("../watchers/generic.star", import.meta.url).pathname;
+  /** Every file under `root`, by its path there, with its text. */
+  const filesUnder = (h: Harness, root: string) =>
+    Effect.gen(function* () {
+      const files = new Map<string, string>();
+      for (const name of yield* h.fs.readDirectory(root, { recursive: true }))
+        if ((yield* h.fs.stat(h.path.join(root, name))).type === "File")
+          files.set(name, yield* h.read(h.path.join(root, name)));
+      return files;
+    });
+
   it.effect(
-    "makes a Star in a fresh folder each time, and under ifNone answers the one there",
+    "copies the template into a fresh bundle, makes main, stamps the head last, and under ifNone answers the one there",
     () =>
       Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-08T12:00:00.000Z"));
         const h = yield* harness;
-        const first = yield* h.stars.create({ ifNone: true });
-        assert.strictEqual(first.root, h.path.join(h.directory, "star"));
-        assert.strictEqual(first.name, "");
-        assert.strictEqual(yield* h.read(h.path.join(first.root, "AGENTS.md")), AGENTS_TEXT);
-        assert.strictEqual(yield* h.read(h.path.join(first.root, "instructions.md")), "");
-        // Its record names `main` the default channel, whose settings opt it out of rotation.
-        assert.match(
-          yield* h.read(h.path.join(first.root, ".pult/star.yaml")),
-          /\ndefault-channel: "main"\n$/u,
+        const made: Array<[Channel, string]> = [];
+        // Each channel made is recorded with the Star's head as it was then: not yet a record.
+        const ensureChannel = (slug: Channel) =>
+          Effect.map(
+            Effect.flatMap(h.stars.list, (stars) =>
+              Effect.forEach(stars, (star) => h.read(h.path.join(star.root, "bundle.md"))),
+            ),
+            (heads) => {
+              made.push([slug, heads.join("")]);
+            },
+          ).pipe(Effect.orDie);
+        const first = yield* h.stars.create({ ifNone: true, ensureChannel });
+        assert.strictEqual(first.root, h.path.join(h.stars.bundleDirectory, "star.star"));
+        assert.deepStrictEqual(
+          [first.form, first.name, first.created, first.defaultChannel],
+          ["bundle", "", "2026-12-08T12:00:00.000Z", "main"],
         );
-        assert.strictEqual(first.defaultChannel, "main");
-        assert.strictEqual(
-          yield* h.read(h.path.join(first.root, ".pult/channels/main/settings.yaml")),
-          "rotate-on-context: never\n",
+        // The template as it stands, its head stamped with the id and the time, the rest kept.
+        const copied = yield* filesUnder(h, first.root);
+        const shipped = yield* filesUnder(h, template);
+        const head = shipped.get("bundle.md") ?? "";
+        assert.include(head, 'id: ""');
+        assert.include(head, 'created: ""');
+        assert.deepStrictEqual(
+          copied,
+          new Map([
+            ...shipped,
+            [
+              "bundle.md",
+              head
+                .replace('id: ""', `id: ${JSON.stringify(first.id)}`)
+                .replace('created: ""', `created: "2026-12-08T12:00:00.000Z"`),
+            ],
+          ]),
         );
+        // Its default channel made while no Star was there, before the head.
+        assert.deepStrictEqual(made, [["main", ""]]);
         assert.deepStrictEqual(h.projects.shells[0], {
           ...h.projects.shells[0]!,
           title: "Star",
+          workspaceRoot: first.root,
           projectIcon: { kind: "emoji", emoji: "🌟" },
         });
 
-        assert.strictEqual((yield* h.stars.create({ ifNone: true })).id, first.id);
-        const second = yield* h.stars.create({ ifNone: false });
-        assert.strictEqual(second.root, h.path.join(h.directory, "star-2"));
+        assert.strictEqual((yield* h.stars.create({ ifNone: true, ensureChannel })).id, first.id);
+        const second = yield* h.stars.create({ ifNone: false, ensureChannel });
+        assert.strictEqual(second.root, h.path.join(h.stars.bundleDirectory, "star-2.star"));
         assert.notStrictEqual(second.id, first.id);
+        assert.strictEqual(made.length, 2);
         assert.sameMembers(
           (yield* h.stars.list).map((star) => star.id),
           [first.id, second.id],
         );
+        // Nothing of the old form is made.
+        assert.isFalse(yield* h.fs.exists(h.directory));
       }).pipe(Effect.scoped),
   );
 
   it.effect(
-    "names a named Star's folder after it, then -2 where it is taken, and ifNone ignores the name",
+    "names a named Star's bundle after it, then -2 where it is taken, and ifNone answers the oldest Star of either form",
     () =>
       Effect.gen(function* () {
         const h = yield* harness;
-        const vega = yield* h.stars.create({ ifNone: false, name: "Véga Lead" });
-        assert.strictEqual(vega.root, h.path.join(h.directory, "vega-lead"));
+        const ensureChannel = () => Effect.void;
+        const old = yield* h.oldStar(h.stars, "Vega");
+        const vega = yield* h.stars.create({ ifNone: false, name: "Véga Lead", ensureChannel });
+        assert.strictEqual(vega.root, h.path.join(h.stars.bundleDirectory, "vega-lead.star"));
         assert.strictEqual(vega.name, "Véga Lead");
-        assert.include(
-          yield* h.read(h.path.join(vega.root, ".pult/star.yaml")),
-          'name: "Véga Lead"',
+        assert.include(yield* h.read(h.path.join(vega.root, "bundle.md")), 'name: "Véga Lead"');
+        assert.strictEqual(
+          h.projects.shells.find((shell) => shell.id === vega.projectId)?.title,
+          "Véga Lead",
         );
-        assert.strictEqual(h.projects.shells[0]?.title, "Véga Lead");
 
-        const again = yield* h.stars.create({ ifNone: false, name: "Vega lead" });
-        assert.strictEqual(again.root, h.path.join(h.directory, "vega-lead-2"));
-        assert.strictEqual((yield* h.stars.create({ ifNone: true, name: "Sirius" })).id, vega.id);
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "makes a bundle with its head alone, named after the Star with the suffix, beside the old form",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* harness;
-        const old = yield* h.stars.create({ ifNone: false, name: "Vega" });
-        const vega = yield* h.stars.create({ ifNone: false, name: "Vega", form: "bundle" });
-        assert.strictEqual(vega.root, h.path.join(h.stars.bundleDirectory, "vega.star"));
-        assert.strictEqual(vega.form, "bundle");
-        assert.deepStrictEqual(yield* h.fs.readDirectory(vega.root), ["bundle.md"]);
-        assert.strictEqual(yield* h.read(h.path.join(vega.root, "bundle.md")), headText(vega));
-        const unnamed = yield* h.stars.create({ ifNone: false, form: "bundle" });
-        assert.strictEqual(unnamed.root, h.path.join(h.stars.bundleDirectory, "star.star"));
-        const again = yield* h.stars.create({ ifNone: false, name: "vega", form: "bundle" });
-        assert.strictEqual(again.root, h.path.join(h.stars.bundleDirectory, "vega-2.star"));
-        assert.deepStrictEqual(
-          h.projects.shells.find((shell) => shell.workspaceRoot === vega.root)?.projectIcon,
-          { kind: "emoji", emoji: "🌟" },
-        );
-        assert.sameMembers(
-          (yield* h.stars.list).map((star) => `${star.form} ${star.id}`),
-          [`folder ${old.id}`, `bundle ${vega.id}`, `bundle ${unnamed.id}`, `bundle ${again.id}`],
-        );
-        // A bundle is a Star like the old form's to `ifNone`, the oldest answered.
-        assert.strictEqual((yield* h.stars.create({ ifNone: true, form: "bundle" })).id, old.id);
+        const again = yield* h.stars.create({ ifNone: false, name: "Vega lead", ensureChannel });
+        assert.strictEqual(again.root, h.path.join(h.stars.bundleDirectory, "vega-lead-2.star"));
+        const answered = yield* h.stars.create({
+          ifNone: true,
+          name: "Sirius",
+          ensureChannel: () => Effect.die(new Error("nothing is made under ifNone")),
+        });
+        assert.strictEqual(answered.id, old.id);
       }).pipe(Effect.scoped),
   );
 
   it.effect("never creates over anything at a folder's path", () =>
     Effect.gen(function* () {
       const h = yield* harness;
-      yield* h.write(h.path.join(h.directory, "star", "notes.md"), "mine");
-      const star = yield* h.stars.create({ ifNone: true });
-      assert.strictEqual(star.root, h.path.join(h.directory, "star-2"));
-      assert.strictEqual(yield* h.read(h.path.join(h.directory, "star", "notes.md")), "mine");
+      yield* h.write(h.path.join(h.stars.bundleDirectory, "star.star", "notes.md"), "mine");
+      const star = yield* h.stars.create({ ifNone: true, ensureChannel: () => Effect.void });
+      assert.strictEqual(star.root, h.path.join(h.stars.bundleDirectory, "star-2.star"));
+      assert.deepStrictEqual(
+        yield* h.fs.readDirectory(h.path.join(h.stars.bundleDirectory, "star.star")),
+        ["notes.md"],
+      );
     }).pipe(Effect.scoped),
   );
 });
@@ -373,7 +395,7 @@ describe("upkeep", () => {
   it.effect("rewrites a record's editable fields, keeping its other lines, and retitles", () =>
     Effect.gen(function* () {
       const h = yield* harness;
-      const star = yield* h.stars.create({ ifNone: true });
+      const star = yield* h.oldStar(h.stars);
       const file = h.path.join(star.root, ".pult/star.yaml");
       yield* h.write(file, `${yield* h.read(file)}# the Star's own line\n`);
       const renamed = yield* h.stars.setRecord(star, {
@@ -401,7 +423,7 @@ describe("upkeep", () => {
       assert.strictEqual(yield* h.read(file), other);
 
       // A bundle's record is its head's front matter, rewritten the same, its body kept.
-      const bundle = yield* h.stars.create({ ifNone: false, form: "bundle" });
+      const bundle = yield* h.stars.create({ ifNone: false, ensureChannel: () => Effect.void });
       const headFile = h.path.join(bundle.root, "bundle.md");
       yield* h.write(headFile, `${yield* h.read(headFile)}# Notes\n\nThe Star's own text.\n`);
       const lyra = yield* h.stars.setRecord(bundle, { name: "Lyra", tint: "rose" });
@@ -425,7 +447,7 @@ describe("the pass", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         const folder = h.path.join(star.root, ".pult/channels/main/conversations/env-1");
         // Expired an hour ago, its one run finished.
         const due = h.threads.add(
@@ -512,7 +534,7 @@ describe("the pass", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         h.threads.add(star.projectId, "older", {
           createdAt: at("2026-11-10T08:00:00.000Z"),
           settledOverride: "settled",
@@ -584,7 +606,7 @@ describe("the pass", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         const model = (name: string) => ({
           instanceId: ProviderInstanceId.make("codex"),
           model: name,
@@ -642,7 +664,7 @@ describe("the pass", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         h.threads.add(star.projectId, "ended", {
           createdAt: at("2026-11-10T08:00:00.000Z"),
           settledOverride: "settled",
@@ -748,7 +770,7 @@ describe("a full context", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         // Every channel at 120k, which `work` reached; `unit-2` at its own, the default 250k reached.
         yield* h.write(
           h.path.join(star.root, ".pult/channels/settings.yaml"),
@@ -817,7 +839,7 @@ describe("a full context", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         // No reset known for either: the hold does not wait on one.
         const limited = { status: "failed", lastErrorClass: "usage_limit" } as const;
         const work = conversation(
@@ -864,7 +886,7 @@ describe("a full context", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
       const h = yield* harness;
-      const star = yield* h.stars.create({ ifNone: true });
+      const star = yield* h.oldStar(h.stars);
       const work = conversation(
         h,
         star,
@@ -898,7 +920,7 @@ describe("a full context", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         const work = conversation(
           h,
           star,
@@ -950,7 +972,7 @@ describe("a Star's request to sleep", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         const asks = h.threads.add(
           star.projectId,
           "asks",
@@ -983,7 +1005,7 @@ describe("a Star's request to sleep", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
       const h = yield* harness;
-      const star = yield* h.stars.create({ ifNone: true });
+      const star = yield* h.oldStar(h.stars);
       const conversation = (id: string, runs: ReadonlyArray<OrchestrationV2Run>) =>
         h.threads.add(star.projectId, id, { promptCacheExpiresAt: later }, [...runs]);
       const turn = (id: string) => ({ ...run(id, "completed"), ordinal: 1 });
@@ -1017,7 +1039,7 @@ describe("a Star's request to sleep", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
       const h = yield* harness;
-      const star = yield* h.stars.create({ ifNone: true });
+      const star = yield* h.oldStar(h.stars);
       const conversation = (id: string, steeredAt: string) => {
         const thread = h.threads.add(star.projectId, id, { promptCacheExpiresAt: later }, [
           run(`${id}-run`, "completed"),
@@ -1047,7 +1069,7 @@ describe("the user's request to sleep", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
       const h = yield* harness;
-      const star = yield* h.stars.create({ ifNone: true });
+      const star = yield* h.oldStar(h.stars);
       const current = h.threads.add(
         star.projectId,
         "current",
@@ -1076,7 +1098,7 @@ describe("the user's request to sleep", () => {
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
         const h = yield* harness;
-        const star = yield* h.stars.create({ ifNone: true });
+        const star = yield* h.oldStar(h.stars);
         const work = h.threads.add(
           star.projectId,
           "work",
@@ -1106,7 +1128,7 @@ describe("the user's request to sleep", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
       const h = yield* harness;
-      const star = yield* h.stars.create({ ifNone: true });
+      const star = yield* h.oldStar(h.stars);
       const current = h.threads.add(star.projectId, "current", { promptCacheExpiresAt: later }, [
         run("current-run", "completed"),
       ]);
@@ -1127,8 +1149,8 @@ describe("tellRetiredAsks", () => {
     () =>
       Effect.gen(function* () {
         const h = yield* harness;
-        const asking = yield* h.stars.create({ ifNone: true });
-        const quiet = yield* h.stars.create({ ifNone: false });
+        const asking = yield* h.oldStar(h.stars);
+        const quiet = yield* h.oldStar(h.stars);
         yield* h.write(h.path.join(asking.root, ".pult/asks/crate.md"), "# Which crate?\n");
         yield* h.write(h.path.join(quiet.root, ".pult/asks/notes.txt"), "no ask");
         const told: Array<Delivery> = [];

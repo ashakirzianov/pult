@@ -14,7 +14,7 @@ it.effect("a request sleeps the Star once its turn completed, and not after one 
     yield* TestClock.setTime(Date.parse("2026-11-10T13:00:00.000Z"));
     const server = yield* fakeServer;
     const stars = yield* Stars.make.pipe(Effect.provide(server.layer));
-    const star = yield* stars.create({ ifNone: true });
+    const star = yield* server.oldStar(stars);
     const threads = yield* ThreadManagementService.ThreadManagementService.pipe(
       Effect.provide(server.layer),
     );

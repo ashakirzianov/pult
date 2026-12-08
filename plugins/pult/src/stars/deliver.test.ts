@@ -103,7 +103,7 @@ const harness = Effect.gen(function* () {
   );
   // As the plugin's activation registers it.
   yield* server.guards.register(stars.guardLaunch);
-  const star = yield* stars.create({ ifNone: true });
+  const star = yield* server.oldStar(stars);
   server.limits.providers = PROVIDERS;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -625,7 +625,12 @@ describe("deliver", () => {
     () =>
       Effect.gen(function* () {
         const h = yield* harness;
-        const lyra = yield* h.stars.create({ ifNone: false, name: "Lyra", form: "bundle" });
+        const lyra = yield* h.stars.create({
+          ifNone: false,
+          name: "Lyra",
+          ensureChannel: () => Effect.void,
+        });
+        const created = yield* h.fs.readDirectory(lyra.root);
         const message = yield* h
           .deliver({ star: lyra, text: "Hello", from: standup, key: "k1", sender: "plugin" })
           .pipe(Effect.flip);
@@ -640,7 +645,7 @@ describe("deliver", () => {
         assert.strictEqual(settings.operation, "converse");
         // Nothing launched, and nothing of the old form's written into the bundle.
         assert.strictEqual(h.launches.launches.length, 0);
-        assert.deepStrictEqual(yield* h.fs.readDirectory(lyra.root), ["bundle.md"]);
+        assert.deepStrictEqual(yield* h.fs.readDirectory(lyra.root), created);
       }).pipe(Effect.scoped),
   );
 

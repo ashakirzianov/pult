@@ -1,8 +1,8 @@
 /**
  * The server build's plugin writing `dist/watcher/`: `@pult/watcher`'s sources, the Effect declarations
  * they reach (the bundle has none), the compiler's default libraries the typecheck reads (the packed
- * app's `typescript` has none) and `pult_watcher_guide`'s files; and `pult_watcher_check`'s child
- * as `dist/watcherCheck.mjs`. It stops the build where the package fails its check.
+ * app's `typescript` has none), `pult_watcher_guide`'s files and the template Star creation copies;
+ * and `pult_watcher_check`'s child as `dist/watcherCheck.mjs`. It stops the build on a failed check.
  */
 import { declarations } from "./typecheck.ts";
 
@@ -77,8 +77,10 @@ export const watcherFilesPlugin = (): PackPlugin => ({
         throw new Error(`The typecheck reads ${lib}, outside the compiler's libraries.`);
       emit(`watcher/lib/${lib.slice(libDir.length + 1)}`, lib);
     }
-    const guideDir = TS.sys.resolvePath(new URL("./guide", import.meta.url).pathname);
-    for (const file of TS.sys.readDirectory(guideDir))
-      emit(`watcher/guide/${file.slice(guideDir.length + 1)}`, file);
+    for (const folder of ["guide", "generic.star"]) {
+      const dir = TS.sys.resolvePath(new URL(`./${folder}`, import.meta.url).pathname);
+      for (const file of TS.sys.readDirectory(dir))
+        emit(`watcher/${folder}/${file.slice(dir.length + 1)}`, file);
+    }
   },
 });

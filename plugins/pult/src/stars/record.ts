@@ -78,6 +78,12 @@ export interface RecordFields {
   readonly tint?: string | undefined;
 }
 
+/** What creation stamps into the template's head beside a name: who the Star is and since when. */
+export interface StampedFields extends RecordFields {
+  readonly id?: string | undefined;
+  readonly created?: string | undefined;
+}
+
 /** How a Star is named where it has no name: its project's title, the page's card. */
 export const starName = (record: Pick<StarRecord, "name">) => record.name.trim() || "Star";
 
@@ -175,7 +181,7 @@ export function parseRecord(text: string): StarRecord | undefined {
 }
 
 /** A record's `text` with `changes` written, each key's line rewritten in place or added at the end. */
-export function withRecordFields(text: string, changes: RecordFields): string {
+export function withRecordFields(text: string, changes: StampedFields): string {
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
   const pending = new Map(Object.entries(changes).filter(([, value]) => value !== undefined));
   const lines = (text === "" ? [] : text.replace(/\r?\n$/, "").split(/\r?\n/)).map((line) => {
@@ -204,7 +210,7 @@ export function parseHead(text: string): StarRecord | undefined {
 }
 
 /** A head's `text` with `changes` written into its front matter as `withRecordFields` writes a record, its body kept; undefined for a head without front matter. */
-export function withHeadFields(text: string, changes: RecordFields): string | undefined {
+export function withHeadFields(text: string, changes: StampedFields): string | undefined {
   const matter = frontMatter(text);
   if (matter === undefined) return undefined;
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
@@ -226,7 +232,7 @@ default-channel: ${quoted(record.defaultChannel)}
 `;
 }
 
-/** A new bundle's head: its record as the front matter, the fields `parseHead` reads, and no body. */
+/** A bundle's head with the record as its front matter, the fields `parseHead` reads, and no body. */
 export function headText(record: StarRecord): string {
   return `---
 id: ${quoted(record.id)}

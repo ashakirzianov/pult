@@ -94,6 +94,8 @@ export interface Channels {
   readonly list: Effect.Effect<ReadonlyArray<Channel>, { readonly message: string }>;
   /** The channel of `slug`; undefined for one with no folder. */
   readonly get: (slug: string) => Effect.Effect<Channel | undefined, { readonly message: string }>;
+  /** Makes the channel, with no message, where it has no folder: a new Star's `main`. */
+  readonly ensure: (slug: string) => Effect.Effect<void, { readonly message: string }>;
   /** Appends a message to the channel, created where it has no folder; the channel and the message. */
   readonly post: (
     slug: string,
@@ -152,9 +154,11 @@ export const make = Effect.fn("Channels.make")(function* (
   });
 
   /** The channel's folder, its head and its conversation, where they are not yet. */
-  const create = (slug: string) =>
+  const ensure: Channels["ensure"] = (slug) =>
     heads.withPermits(1)(
       Effect.gen(function* () {
+        if (!SLUG_PATTERN.test(slug))
+          throw new Error(`unreachable: "${slug}" is no channel's slug`);
         if (yield* fs.exists(headOf(slug))) return;
         yield* fs.makeDirectory(folderOf(slug), { recursive: true });
         yield* conversations.ensure(path.join(folderOf(slug), MESSAGES));
@@ -185,7 +189,7 @@ export const make = Effect.fn("Channels.make")(function* (
           return yield* Effect.fail({
             message: `The key was posted to the channel "${elsewhere.slug}" already.`,
           });
-        yield* create(slug);
+        yield* ensure(slug);
         // After every channel's newest due, so a reader's cursor, a message's name, is passed by no later one.
         const newest = all
           .flatMap((channel) =>
@@ -223,5 +227,5 @@ export const make = Effect.fn("Channels.make")(function* (
       }),
     );
 
-  return { folder, list, get, post, markRead } satisfies Channels;
+  return { folder, list, get, ensure, post, markRead } satisfies Channels;
 });

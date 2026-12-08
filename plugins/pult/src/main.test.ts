@@ -309,11 +309,12 @@ it.effect("the server activates the plugin, which lists stars in about and serve
     ] as const)
       expect((yield* send(method, path, "reader", {})).status).toBe(403);
 
-    const created = yield* send("POST", "/stars", "writer", { ifNone: true });
-    expect(created.status).toBe(200);
-    const star = created.body as { id: string; root: string; projectId: string };
+    // An old Star, made by hand as creation no longer makes one, over the same fake server.
+    const star = yield* server.oldStar(yield* Stars.make.pipe(Effect.provide(server.layer)));
     expect(star.root).toBe((yield* Path.Path).join(server.directory, "star"));
-    expect((yield* send("POST", "/stars", "writer", { ifNone: true })).body.id).toBe(star.id);
+    // Answered under ifNone, with nothing made.
+    const answered = yield* send("POST", "/stars", "writer", { ifNone: true });
+    expect([answered.status, answered.body.id]).toEqual([200, star.id]);
 
     const view = yield* send("GET", "/stars", "reader");
     expect(view.body).toMatchObject({
@@ -652,10 +653,18 @@ it.effect("the server activates the plugin, which lists stars in about and serve
     ).toBe(403);
     expect((yield* send("POST", "/stars/upkeep", "writer")).body.stars).toHaveLength(1);
 
-    // The new form only where the body names it.
-    const bundle = yield* send("POST", "/stars", "writer", { name: "Lyra", form: "bundle" });
-    expect(bundle.body).toMatchObject({ name: "Lyra", form: "bundle" });
-    expect((yield* send("POST", "/stars", "writer", { form: "star" })).status).toBe(400);
+    // Created, a Star is a bundle from the template, and the channel `main` is made beside the asks.
+    const path = yield* Path.Path;
+    const main = path.join(path.dirname(server.directory), "channels", "main.channel");
+    expect(yield* fs.exists(main)).toBe(false);
+    const bundle = yield* send("POST", "/stars", "writer", { name: "Lyra" });
+    expect(bundle.body).toMatchObject({
+      name: "Lyra",
+      form: "bundle",
+      root: path.join(path.dirname(server.directory), "lyra.star"),
+    });
+    expect(yield* fs.exists(path.join(main, "bundle.md"))).toBe(true);
+    expect((yield* send("POST", "/stars", "writer", { name: 7 })).status).toBe(400);
   }).pipe(Effect.scoped, Effect.provide(services)),
 );
 
@@ -1043,10 +1052,8 @@ it.effect(
           }),
         );
 
-      // Made through Stars of the test's own over the same fake server, as a page's POST /stars would.
-      const star = yield* (yield* Stars.make.pipe(Effect.provide(server.layer))).create({
-        ifNone: true,
-      });
+      // An old Star, made by hand through Stars of the test's own over the same fake server.
+      const star = yield* server.oldStar(yield* Stars.make.pipe(Effect.provide(server.layer)));
       const later = { promptCacheExpiresAt: at("2026-11-10T13:30:00.000Z") };
       const own = server.threads.add(
         star.projectId,

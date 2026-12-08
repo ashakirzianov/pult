@@ -60,6 +60,17 @@ import {
   VcsDriverRegistry,
   VcsProcess,
 } from "../host.ts";
+import { AGENTS_TEXT } from "./agents.ts";
+import {
+  AGENTS_FILE,
+  INSTRUCTIONS_FILE,
+  newRecord,
+  RECORD_FILE,
+  recordText,
+  starFolder,
+} from "./record.ts";
+import { settingsFile } from "./settings.ts";
+import type { Stars } from "./stars.ts";
 
 export const at = (iso: string) => DateTime.makeUnsafe(iso);
 
@@ -667,6 +678,29 @@ export const fakeServer = Effect.gen(function* () {
     Effect.suspend(() => sources.get(name) ?? Effect.die(new Error(`no source ${name}`)));
   /** The Stars' pass, as the tick runs it. */
   const runPass = runSource("pult-stars");
+  let made = 0;
+  /**
+   * A Star of the old form as creation made one before the template, which it no longer does: a fresh
+   * folder of `.pult/stars` named after the Star, with `AGENTS.md`, an empty `instructions.md`, its
+   * default channel kept from rotating, and its record written last, then adopted by the Stars' upkeep.
+   */
+  const oldStar = Effect.fn("oldStar")(function* (stars: Stars, name?: string) {
+    let root = path.join(stars.directory, starFolder(name));
+    for (let index = 2; yield* fs.exists(root); index += 1)
+      root = path.join(stars.directory, `${starFolder(name)}-${index}`);
+    made += 1;
+    const record = newRecord(`old-star-${made}`, DateTime.formatIso(yield* DateTime.now), name);
+    const settings = path.join(root, settingsFile(record.defaultChannel));
+    yield* fs.makeDirectory(path.dirname(settings), { recursive: true });
+    yield* fs.writeFileString(settings, "rotate-on-context: never\n");
+    yield* fs.writeFileString(path.join(root, INSTRUCTIONS_FILE), "");
+    yield* fs.writeFileString(path.join(root, AGENTS_FILE), AGENTS_TEXT);
+    yield* fs.writeFileString(path.join(root, RECORD_FILE), recordText(record));
+    yield* stars.upkeep;
+    const star = yield* stars.get(record.id).pipe(Effect.orDie);
+    if (star === undefined) return yield* Effect.die(new Error(`${root} was not adopted.`));
+    return star;
+  }, Effect.orDie);
   return {
     layer,
     projects,
@@ -681,5 +715,6 @@ export const fakeServer = Effect.gen(function* () {
     runPass,
     runSource,
     watches,
+    oldStar,
   };
 });

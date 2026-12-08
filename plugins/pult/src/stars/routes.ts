@@ -4,16 +4,15 @@ import { ModelSelection, RuntimeMode } from "@t3tools/contracts";
 
 import { Effect, HttpServerRequest, HttpServerResponse, Schema } from "../host.ts";
 import type { Schedules } from "../schedules/schedules.ts";
-import { isChannel } from "./channels.ts";
+import { type Channel, isChannel } from "./channels.ts";
 import type { PageWakeModel } from "./deliver.ts";
 import type { Stars, StarsError } from "./stars.ts";
 
-/** A Star to create: the old form unless `form` names the bundle (`record.ts`), which no page sends yet. */
+/** A Star to create, always a bundle from the template (`Stars.create`). */
 const decodeCreate = Schema.decodeUnknownEffect(
   Schema.Struct({
     ifNone: Schema.optional(Schema.Boolean),
     name: Schema.optional(Schema.String),
-    form: Schema.optional(Schema.Literals(["folder", "bundle"])),
   }),
 );
 const decodeFields = Schema.decodeUnknownEffect(
@@ -64,6 +63,11 @@ export const starsRoute = (
   stars: Stars,
   schedules: Schedules,
   pageWakeModel: PageWakeModel,
+  /** A new Star's default channel: made where there is none (`Stars.create`), then shown on the page once the Stars' lock is free. */
+  channels: {
+    readonly ensure: (slug: Channel) => Effect.Effect<void, { readonly message: string }>;
+    readonly show: Effect.Effect<void>;
+  },
   request: HttpServerRequest.HttpServerRequest,
   path: string,
 ): Effect.Effect<HttpServerResponse.HttpServerResponse> | undefined => {
@@ -82,14 +86,14 @@ export const starsRoute = (
       Effect.gen(function* () {
         const body = yield* bodyOf(request, decodeCreate);
         if (body._tag === "None")
-          return json({ error: "The body must be JSON: { ifNone?, name?, form? }." }, 400);
-        return json(
-          yield* stars.create({
-            ifNone: body.value.ifNone === true,
-            name: body.value.name,
-            form: body.value.form,
-          }),
-        );
+          return json({ error: "The body must be JSON: { ifNone?, name? }." }, 400);
+        const star = yield* stars.create({
+          ifNone: body.value.ifNone === true,
+          name: body.value.name,
+          ensureChannel: channels.ensure,
+        });
+        yield* channels.show;
+        return json(star);
       }),
     );
   if (segments.length === 2 && id === "upkeep" && method === "POST")

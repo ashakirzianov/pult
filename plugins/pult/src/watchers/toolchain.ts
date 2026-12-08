@@ -2,7 +2,7 @@
  * The typecheck's toolchain: the compiler, kept out of the server's bundle and imported when a version
  * is first checked, and `@pult/watcher`'s sources with Effect's declarations, which the built server
  * finds in `dist/watcher/` (`./build.ts`) and a server run from source finds in the plugin; there
- * too the guide's files and `pult_watcher_check`'s child.
+ * too the guide's files, the template Star creation copies, and `pult_watcher_check`'s child.
  */
 import { Effect, FileSystem, Path, Schema } from "../host.ts";
 import type { Toolchain } from "./typecheck.ts";
@@ -13,7 +13,7 @@ export class ToolchainMissing extends Schema.TaggedError<ToolchainMissing>()("To
   message: Schema.String,
 }) {}
 
-/** Where the typecheck's files are, with the guide's and the check's child, found as `load` finds them. */
+/** Where the typecheck's files are, with the guide's, the template's and the check's child, found as `load` finds them. */
 export interface Located {
   /** `@pult/watcher`'s entry, `package/index.ts`. */
   readonly packageEntry: string;
@@ -23,6 +23,8 @@ export interface Located {
   readonly libDir: string;
   /** The guide's folder: `authoring.md` and the worked example (`./guide/`). */
   readonly guide: string;
+  /** The template Star, the folder creation copies into each new Star's (`./generic.star/`). */
+  readonly template: string;
   /** `pult_watcher_check`'s child, a module Node runs (`./checkChild.ts`). */
   readonly child: string;
   /** The server runs from its sources, not its bundle. */
@@ -40,6 +42,7 @@ export const locate = Effect.fn("Watchers.locateToolchain")(function* () {
       effectRoot: path.join(here, "watcher", "effect"),
       libDir: path.join(here, "watcher", "lib"),
       guide: path.join(here, "watcher", "guide"),
+      template: path.join(here, "watcher", "generic.star"),
       child: path.join(here, "watcherCheck.mjs"),
       fromSource: false,
     },
@@ -49,6 +52,7 @@ export const locate = Effect.fn("Watchers.locateToolchain")(function* () {
       effectRoot: path.join(here, "..", "..", "node_modules", "effect"),
       libDir: path.join(here, "..", "..", "node_modules", "typescript", "lib"),
       guide: path.join(here, "guide"),
+      template: path.join(here, "generic.star"),
       child: path.join(here, "checkChild.ts"),
       fromSource: true,
     },

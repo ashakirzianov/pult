@@ -200,7 +200,14 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
         ),
       );
     return (
-      starsRoute(stars, schedules, delivering.pageWakeModel, request, path) ??
+      starsRoute(
+        stars,
+        schedules,
+        delivering.pageWakeModel,
+        { ensure: channels.ensure, show: channelRows.publish },
+        request,
+        path,
+      ) ??
       draftsRoute(drafts, request, path) ??
       Effect.succeed(HttpServerResponse.empty({ status: 404 }))
     );
