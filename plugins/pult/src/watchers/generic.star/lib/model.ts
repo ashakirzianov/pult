@@ -9,7 +9,9 @@ export type ModelSelection = Parameters<Context["pult"]["threads"]["launch"]>[0]
  * and a purpose no key names does not typecheck. Onboarding fills it with the user from the
  * providers there are; reflection may change it.
  */
-const preferences = {} satisfies Readonly<Record<string, ReadonlyArray<ModelSelection>>>;
+const preferences = {
+  reflection: [],
+} satisfies Readonly<Record<string, ReadonlyArray<ModelSelection>>>;
 
 export type Purpose = keyof typeof preferences;
 
