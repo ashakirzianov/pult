@@ -92,6 +92,7 @@ const threadOf = (shell: OrchestrationV2ThreadShell): Thread => ({
   status: shell.status,
   createdAt: DateTime.formatIso(shell.createdAt),
   updatedAt: DateTime.formatIso(shell.updatedAt),
+  promptCacheExpiresAt: iso(shell.promptCacheExpiresAt ?? null),
 });
 
 /** The calling thread as data; both access rules have already required a thread. */

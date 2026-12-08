@@ -85,6 +85,10 @@ export const Thread = Schema.Struct({
   }),
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  promptCacheExpiresAt: Schema.NullOr(Schema.String).annotate({
+    description:
+      "When the prompt cache of its active provider thread expires, as the server keeps it from that provider thread's latest turn; null where it keeps none (no turn there has reported a lifetime yet, as after a change of provider). A running turn shows its previous turn's.",
+  }),
 }).annotate({ identifier: "Thread" });
 
 /** A project: a folder threads run in. */

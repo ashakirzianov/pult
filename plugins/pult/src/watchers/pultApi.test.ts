@@ -29,6 +29,7 @@ const THREAD: Thread = {
   status: "idle",
   createdAt: "2026-12-04T08:00:00.000Z",
   updatedAt: "2026-12-04T08:00:00.000Z",
+  promptCacheExpiresAt: "2026-12-04T08:05:00.000Z",
 };
 
 /** The contract's calls the handlers make, each recorded; a launch of folder `/refused` fails. */
@@ -207,6 +208,16 @@ describe("the pult group's calls", () => {
         name: "Omega",
         folder: "/stars/omega",
       });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives a thread as the server keeps it, its prompt cache's expiry included", () =>
+    Effect.gen(function* () {
+      const { pultOf } = yield* setup;
+      assert.deepStrictEqual(
+        yield* Effect.promise(() => pultOf("builder").threads.get({ threadId: "thread-1" })),
+        THREAD,
+      );
     }).pipe(Effect.scoped),
   );
 

@@ -49,6 +49,8 @@ export const Thread = Schema.Struct({
   status: Schema.String,
   createdAt: Schema.String,
   updatedAt: Schema.String,
+  /** When its active provider thread's prompt cache expires, as the server keeps it (`promptCacheExpiresAt` on upstream's shell); null where it keeps none. */
+  promptCacheExpiresAt: Schema.NullOr(Schema.String),
 });
 export type Thread = typeof Thread.Type;
 

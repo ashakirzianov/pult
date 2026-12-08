@@ -77,6 +77,7 @@ const shellOf = (fields: Record<string, unknown>) => ({
   updatedAt: DateTime.makeUnsafe("2026-11-20T10:00:00.000Z"),
   activeRunId: RunId.make("run-1"),
   settledAt: DateTime.makeUnsafe("2026-11-20T10:00:00.000Z"),
+  promptCacheExpiresAt: DateTime.makeUnsafe("2026-11-20T10:05:00.000Z"),
   ...fields,
 });
 
@@ -383,6 +384,7 @@ const THREAD_DATA = {
   status: "running",
   createdAt: "2026-11-20T09:00:00.000Z",
   updatedAt: "2026-11-20T10:00:00.000Z",
+  promptCacheExpiresAt: "2026-11-20T10:05:00.000Z",
 };
 
 const scopeOf = (thread: ThreadId | undefined): McpInvocationContext.McpInvocationScope => ({
