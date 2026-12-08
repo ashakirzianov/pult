@@ -246,7 +246,9 @@ const Posted = Schema.Struct({
 /** The watcher's own Star. */
 const Star = Schema.Struct({
   id: Schema.String,
-  name: Schema.String,
+  name: Schema.String.annotate({
+    description: 'Its name as Pult shows it: "Star" where its record names none.',
+  }),
   folder: Schema.String.annotate({
     description: "The Star's folder, absolute: its watchers' and its files' folder.",
   }),
