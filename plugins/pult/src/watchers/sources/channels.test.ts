@@ -44,8 +44,9 @@ describe("the channels source", () => {
         const subscribe = Effect.fn(function* (filter: unknown, cursor: string | undefined) {
           const told = yield* Queue.unbounded<string>();
           yield* Effect.forkScoped(
-            Stream.runForEach(source.subscribe({ star, filter, cursor }), (each) =>
-              Queue.offer(told, shown(each)),
+            Stream.runForEach(
+              source.subscribe({ star, directory: "/nowhere", filter, cursor }),
+              (each) => Queue.offer(told, shown(each)),
             ),
           );
           return (n: number) =>
@@ -85,7 +86,12 @@ describe("the channels source", () => {
 
         // An event's data: the message's facts and its text without its front matter.
         const one = yield* Stream.runHead(
-          source.subscribe({ star, filter: { channel: "planning" }, cursor: "none" }),
+          source.subscribe({
+            star,
+            directory: "/nowhere",
+            filter: { channel: "planning" },
+            cursor: "none",
+          }),
         );
         assert.deepStrictEqual(one._tag === "Some" ? one.value : undefined, {
           id: before.message.name,
@@ -126,7 +132,7 @@ describe("the channels source", () => {
 
         // A cursor that is no message's name cannot be resumed.
         const lost = yield* Stream.runCollect(
-          source.subscribe({ star, filter: {}, cursor: "planning" }),
+          source.subscribe({ star, directory: "/nowhere", filter: {}, cursor: "planning" }),
         ).pipe(Effect.exit);
         assert.isTrue(
           Exit.isFailure(lost) &&

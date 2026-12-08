@@ -68,7 +68,9 @@ const ids = (exit: Exit.Exit<ReadonlyArray<Told>, unknown>) =>
 
 const run = (type: string, filter: unknown, cursor?: string) => {
   const source = sources.find((each) => each.type === type)!;
-  return Stream.runCollect(source.subscribe({ star, filter, cursor })).pipe(Effect.exit);
+  return Stream.runCollect(source.subscribe({ star, directory: "/nowhere", filter, cursor })).pipe(
+    Effect.exit,
+  );
 };
 
 describe("the thread sources", () => {

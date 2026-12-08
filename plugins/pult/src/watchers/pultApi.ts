@@ -56,6 +56,11 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
     readonly post: PostToChannel;
     readonly username: Effect.Effect<string, { readonly message: string }>;
   },
+  /** Sets a timer of the watcher whose folder is the first argument (`./sources/timers.ts`). */
+  setTimer: (
+    directory: string,
+    input: Input<"timers.set">,
+  ) => Effect.Effect<void, { readonly message: string }>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -235,6 +240,17 @@ export const make = Effect.fn("Watchers.pultApi")(function* (
         },
         Effect.mapError(refused("channels.post")),
       ),
+      // Kept in the watcher's own folder, so its keys are its own.
+      "timers.set": (input) =>
+        caller.sources.has("pult.timers.due")
+          ? setTimer(caller.directory, input).pipe(Effect.mapError(refused("timers.set")))
+          : Effect.fail(
+              new Refused({
+                call: "pult.timers.set",
+                message:
+                  "The watcher has no handler on pult.timers.due, which alone tells it its timers: this one would never be told.",
+              }),
+            ),
       "events.redeliver": (input) => caller.redeliver(input.failure),
     };
   };

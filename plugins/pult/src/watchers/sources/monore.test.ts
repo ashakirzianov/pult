@@ -144,7 +144,7 @@ describe.skipIf(skipped)(suiteName("the monore source"), () => {
       );
       const events = yield* Queue.unbounded<Delivered, Watchers.CursorLost>();
       const passed = yield* Queue.unbounded<string>();
-      yield* source.subscribe({ star, filter, cursor }).pipe(
+      yield* source.subscribe({ star, directory: "/nowhere", filter, cursor }).pipe(
         Stream.runForEach((told) =>
           "_tag" in told ? Queue.offer(passed, told.id) : Queue.offer(events, told),
         ),

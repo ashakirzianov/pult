@@ -56,6 +56,7 @@ import * as ChannelSource from "./watchers/sources/channels.ts";
 import * as MonoreSource from "./watchers/sources/monore.ts";
 import * as ThreadSources from "./watchers/sources/threads.ts";
 import * as TimeSource from "./watchers/sources/time.ts";
+import * as TimerSource from "./watchers/sources/timers.ts";
 import * as WatcherTools from "./watchers/threadTools.ts";
 import * as WatcherAuthoring from "./watchers/tools.ts";
 
@@ -128,8 +129,8 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   );
   yield* ChildFailures.make(stars, delivering.deliver);
   const readLimits = yield* UsageLimitsTool.makeRead();
-  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, this server's threads,
-  // monore's changes and the channels' messages; the runtime adds its own failures.
+  // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, their own timers, this
+  // server's threads, monore's changes and the channels' messages; the runtime adds its own failures.
   const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   // A launch's list of tools, its inline tools answered by the runtime made after it.
   let watchers: Watchers.Runtime | undefined;
@@ -140,15 +141,23 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
         ? Effect.fail("The watchers have not started.")
         : watchers.call(request),
   );
-  const pultCalls = yield* PultWatcherApi.make(host.extension, readLimits, threadTools, {
-    post: postToChannel,
-    username: channelPeople.username,
-  });
+  const timers = yield* TimerSource.make(`pult@${environmentId}`);
+  const pultCalls = yield* PultWatcherApi.make(
+    host.extension,
+    readLimits,
+    threadTools,
+    {
+      post: postToChannel,
+      username: channelPeople.username,
+    },
+    timers.set,
+  );
   const monoreCalls = yield* MonoreWatcherApi.make();
   watchers = yield* Watchers.make(
     stars,
     [
       yield* TimeSource.make(`pult@${environmentId}`),
+      timers.source,
       ...ThreadSources.make(`pult@${environmentId}`, host.extension),
       yield* MonoreSource.make(`monore@${environmentId}`, monore),
       yield* ChannelSource.make(`pult@${environmentId}`, channels, conversations.text),

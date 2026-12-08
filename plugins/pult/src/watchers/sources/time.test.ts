@@ -35,7 +35,7 @@ const harness = Effect.gen(function* () {
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<Delivered>();
       const passed: Array<string> = [];
-      yield* source.subscribe({ star, filter, cursor }).pipe(
+      yield* source.subscribe({ star, directory: "/nowhere", filter, cursor }).pipe(
         Stream.runForEach((told) =>
           "_tag" in told
             ? Effect.sync(() => void passed.push(told.id))

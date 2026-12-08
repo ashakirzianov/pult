@@ -257,7 +257,12 @@ it.effect(
       );
       const told = yield* Stream.runCollect(
         source
-          .subscribe({ star: {} as never, filter: { channel: "planning" }, cursor: "none" })
+          .subscribe({
+            star: {} as never,
+            directory: "/nowhere",
+            filter: { channel: "planning" },
+            cursor: "none",
+          })
           .pipe(Stream.take(4)),
       );
       expect(

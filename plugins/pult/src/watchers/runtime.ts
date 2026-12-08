@@ -120,6 +120,8 @@ export interface Source {
   readonly decodeData: Decoder;
   readonly subscribe: (input: {
     readonly star: Star;
+    /** The subscribing watcher's folder in the plugin's state, as its `Caller`'s. */
+    readonly directory: string;
     readonly filter: unknown;
     readonly cursor: string | undefined;
   }) => Stream.Stream<Told, CursorLost>;
@@ -133,6 +135,8 @@ const decoder = (schema: Schema.Top): Decoder =>
 /** What a source's `subscribe` is given, its filter as the source's payload decoded it. */
 export interface Subscribed<Filter> {
   readonly star: Star;
+  /** The subscribing watcher's folder in the plugin's state, as its `Caller`'s. */
+  readonly directory: string;
   readonly filter: Filter;
   readonly cursor: string | undefined;
 }
@@ -189,6 +193,8 @@ export interface Caller {
   readonly watcher: string;
   /** The inline tools of the version the handler runs on, by name. */
   readonly tools: ReadonlyMap<string, InlineTool>;
+  /** The event types the version the handler runs on has a handler on, `pult.timers.due`. */
+  readonly sources: ReadonlySet<string>;
   /** `watchers/<star id>/<name>` in the plugin's state, where the runtime keeps the watcher's files. */
   readonly directory: string;
   /**
@@ -758,6 +764,7 @@ export const make = Effect.fn("Watchers.make")(function* (
         star: slot.star,
         watcher: slot.name,
         tools: loaded.tools,
+        sources: new Set(loaded.subscriptions.map((each) => each.source.type)),
         directory: slot.files.dir,
         redeliver: redeliver(slot.star),
       };
@@ -1049,6 +1056,7 @@ export const make = Effect.fn("Watchers.make")(function* (
       const lost = yield* subscription.source
         .subscribe({
           star: slot.star,
+          directory: slot.files.dir,
           filter: subscription.filter,
           cursor: cursors[subscription.key],
         })

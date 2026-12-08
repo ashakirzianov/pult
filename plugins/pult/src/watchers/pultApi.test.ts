@@ -110,14 +110,21 @@ const setup = Effect.gen(function* () {
     path.join(directory, "channels"),
     yield* Conversations.make(),
   );
-  const handlers = yield* PultApi.make(fakeHost(calls), readLimits, threadTools, {
-    post: channels.post,
-    username: Effect.succeed("anton"),
-  });
+  /** Each timer set, with the folder of the watcher that set it. */
+  const timers: Array<readonly [string, unknown]> = [];
+  const handlers = yield* PultApi.make(
+    fakeHost(calls),
+    readLimits,
+    threadTools,
+    { post: channels.post, username: Effect.succeed("anton") },
+    (folder, input) => Effect.sync(() => void timers.push([folder, input])),
+  );
   const caller = (watcher: string): Caller => ({
     star,
     watcher,
     tools: new Map(),
+    // Each watcher but `deaf` hears its timers.
+    sources: new Set(watcher === "deaf" ? [] : ["pult.timers.due"]),
     directory: path.join(directory, star.id, watcher),
     redeliver: (failure) =>
       failure === "f-1"
@@ -131,7 +138,7 @@ const setup = Effect.gen(function* () {
     },
   };
   const pultOf = (watcher: string) => api("pult", PultGroup, handlers(caller(watcher)), recorder);
-  return { calls, bound, channels, redelivered, records, pultOf };
+  return { calls, bound, channels, redelivered, records, pultOf, timers, directory };
 }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer)));
 
 const MODEL = { instanceId: "codex", model: "gpt-5" };
@@ -363,6 +370,43 @@ describe("the pult group's calls", () => {
         ],
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "sets a timer in the watcher's own folder; refuses an instant with no offset, and a watcher deaf to its timers",
+    () =>
+      Effect.gen(function* () {
+        const { pultOf, timers, directory } = yield* setup;
+        const pult = pultOf("channel");
+        const at = "2026-12-08T09:00:00Z";
+        yield* Effect.promise(() => pult.timers.set({ key: "remind:a", at, data: { text: "a" } }));
+        const refusal = (set: () => Promise<void>) =>
+          Effect.promise(() =>
+            set().then(
+              () => undefined,
+              (error: unknown) => (error as { readonly _tag: string })._tag,
+            ),
+          );
+        assert.strictEqual(
+          yield* refusal(() =>
+            pult.timers.set({ key: "remind:b", at: "2026-12-08T09:00:00", data: {} }),
+          ),
+          "InvalidInput",
+        );
+        assert.strictEqual(
+          yield* refusal(() =>
+            pult.timers.set({ key: "remind:b", at: "2026-02-30T09:00:00Z", data: {} }),
+          ),
+          "InvalidInput",
+        );
+        assert.strictEqual(
+          yield* refusal(() => pultOf("deaf").timers.set({ key: "remind:c", at, data: {} })),
+          "Refused",
+        );
+        assert.deepStrictEqual(timers, [
+          [`${directory}/star-1/channel`, { key: "remind:a", at, data: { text: "a" } }],
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("posts to a channel as the Star, once per key, creating the channel", () =>

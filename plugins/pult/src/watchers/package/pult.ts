@@ -1,8 +1,8 @@
 /**
  * The Pult extension's part of what a watcher sees: its group of calls (design §4), each answered
- * by `../pultApi.ts`, and its event sources (design §3): time, this server's threads and the
- * runtime's own failures (§1 and §5). Every shape is plain JSON once decoded: times are ISO strings,
- * nothing is an Effect value.
+ * by `../pultApi.ts`, and its event sources (design §3): time, the watcher's own timers, this
+ * server's threads, the channels' messages and the runtime's own failures (§1 and §5). Every
+ * shape is plain JSON once decoded: times are ISO strings, nothing is an Effect value.
  */
 import * as Schema from "effect/Schema";
 import { OpenRpc, Rpc, RpcGroup } from "effect/rpc";
@@ -253,6 +253,41 @@ const Posted = Schema.Struct({
   text: Schema.String,
 });
 
+const INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](\d{2}):(\d{2}))$/u;
+
+/** A date, a time of day and an offset the calendar has: no February 30th, no 24:00, which a parse would roll over. */
+const isOnCalendar = (at: string) => {
+  const [, ...parts] = INSTANT.exec(at) ?? [];
+  if (parts.length === 0) return false;
+  const [year, month, day, hour, minute, second, offsetHours, offsetMinutes] = parts.map((part) =>
+    Number(part ?? 0),
+  ) as [number, number, number, number, number, number, number, number];
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = month === 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31;
+  return (
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= days &&
+    hour < 24 &&
+    minute < 60 &&
+    second < 60 &&
+    offsetHours < 24 &&
+    offsetMinutes < 60
+  );
+};
+
+/** An instant with its offset, as `new Date().toISOString()` writes it: `2026-12-24T09:00:00Z`. */
+const Instant = Schema.String.check(
+  Schema.makeFilter(isOnCalendar, {
+    expected: "an ISO instant with its offset, `2026-12-24T09:00:00Z`",
+  }),
+);
+
+/** A timer's data: what the watcher hands itself, back on `timers.due`. */
+const TimerData = Schema.Record(Schema.String, Schema.Json);
+
 /** The watcher's own Star. */
 const Star = Schema.Struct({
   id: Schema.String,
@@ -419,6 +454,22 @@ export const PultGroup = RpcGroup.make(
     OpenRpc.Description,
     "Post a message to a channel, once per key, written as the Star (`<username>+<star>`); it wakes and starts nothing, and the channel's watchers hear it as an event.",
   ),
+  Rpc.make("timers.set", {
+    payload: {
+      key: Key,
+      at: Instant.annotate({
+        description:
+          "When it is due: an ISO instant with its offset. One already past is due at once.",
+      }),
+      data: TimerData.annotate({
+        description: "What `timers.due` hands the watcher back, as its event's `data`.",
+      }),
+    },
+    error: Refused,
+  }).annotate(
+    OpenRpc.Description,
+    "Set a timer, once per key: `timers.due` tells this watcher of it once, within five seconds of `at`, or at the first chance after the server was down. It cannot be cancelled, and no call lists timers: a stale one fires and its handler finds nothing to do.",
+  ),
   Rpc.make("events.redeliver", {
     payload: {
       failure: Schema.String.annotate({
@@ -450,6 +501,10 @@ export const PultGroup = RpcGroup.make(
     success: Posted,
     stream: true,
   }),
+  Rpc.make("timers.due", { payload: {}, success: TimerData, stream: true }).annotate(
+    OpenRpc.Description,
+    "Each timer this watcher set, once, as it falls due: `subject` its key, `time` its instant, `data` what `timers.set` was given. A timer waits while the watcher has no handler on this source; a new handler hears only the timers not told before it.",
+  ),
   Rpc.make("watchers.failed", { payload: Failures, success: HandlerFailed, stream: true }),
   Rpc.make("watchers.loadFailed", { payload: Failures, success: LoadFailed, stream: true }),
   Rpc.make("watchers.missed", { payload: Failures, success: Missed, stream: true }),
