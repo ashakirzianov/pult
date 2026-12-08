@@ -10,6 +10,11 @@ export type ModelSelection = Parameters<Context["pult"]["threads"]["launch"]>[0]
  * providers there are; reflection may change it.
  */
 const preferences = {
+  channel: [],
+  onboarding: [],
+  build: [],
+  review: [],
+  research: [],
   reflection: [],
 } satisfies Readonly<Record<string, ReadonlyArray<ModelSelection>>>;
 

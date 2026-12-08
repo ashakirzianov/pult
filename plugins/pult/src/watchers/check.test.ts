@@ -150,6 +150,16 @@ describe("pult_watcher_check's check", () => {
           lib: true,
         })),
       );
+      // An inline tool's name is one for the whole server: a second, different `post` would have
+      // every launch of its watcher refused.
+      const posts = new Map<string, string>();
+      for (const name of watchers) {
+        const main = yield* fs.readFileString(path.join(template, name, "main.ts"));
+        const declared = /^export const post = tool\("post", \{\n[\s\S]*?\n\}\);$/mu.exec(main);
+        if (declared !== null) posts.set(name, declared[0]);
+      }
+      assert.deepStrictEqual([...posts.keys()], ["channel.watcher", "reflection.watcher"]);
+      assert.strictEqual(posts.get("channel.watcher"), posts.get("reflection.watcher"));
     }).pipe(Effect.provide(layer)),
   );
 
