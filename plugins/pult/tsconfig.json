@@ -5,6 +5,7 @@
     "lib": ["ESNext", "esnext.disposable"]
   },
   "include": ["src"],
-  // The guide's worked example is a watcher, typechecked as the runtime typechecks one, by pult_watcher_check.
-  "exclude": ["src/**/*.watcher"]
+  // The guide's worked example and the template Star's watchers and lib/ are typechecked as the runtime
+  // typechecks a watcher, by pult_watcher_check.
+  "exclude": ["src/**/*.watcher", "src/**/*.star"]
 }

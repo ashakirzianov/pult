@@ -117,6 +117,42 @@ describe("pult_watcher_check's check", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.live("passes each watcher of the template Star, its typecheck, its own tests and lib/'s", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const template = yield* path.fromFileUrl(new URL("generic.star", import.meta.url));
+      const watchers = (yield* fs.readDirectory(template))
+        .filter((name) => name.endsWith(".watcher"))
+        .sort();
+      const results = [];
+      for (const name of watchers) {
+        const checked = yield* check(path.join(template, name));
+        const tests = checked.tests ?? [];
+        results.push({
+          watcher: name,
+          typecheck: checked.typecheck,
+          stopped: checked.stopped,
+          failing: tests.filter((each) => !each.passed),
+          own: tests.some((each) => !each.file.startsWith("../lib/")),
+          lib: tests.some((each) => each.file.startsWith("../lib/")),
+        });
+      }
+      assert.include(watchers, "failures.watcher");
+      assert.deepStrictEqual(
+        results,
+        watchers.map((watcher) => ({
+          watcher,
+          typecheck: { passed: true, diagnostics: "" },
+          stopped: null,
+          failing: [],
+          own: true,
+          lib: true,
+        })),
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.live(
     "checks a watcher with the lib/ beside it as a version holds it, running lib/'s tests after the watcher's",
     () =>

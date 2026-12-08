@@ -12,8 +12,10 @@ const TEST_EXCLUDE = [
   "**/dist/**",
   "**/dist-electron/**",
   "**/.{idea,git,cache,output,temp}/**",
-  // Pult: a watcher's own tests, which pult_watcher_check runs (plugins/pult/src/watchers/guide).
+  // Pult: a watcher's own tests, and a Star's lib/'s, which pult_watcher_check runs
+  // (plugins/pult/src/watchers/guide, plugins/pult/src/watchers/generic.star).
   "**/*.watcher/**",
+  "**/*.star/**",
 ];
 
 // Directories whose tests belong to a package's own test config. desktop also

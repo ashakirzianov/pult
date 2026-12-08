@@ -1,9 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off - one test reads the template Star's head from the source tree.
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeFS from "node:fs";
 
 import { AGENTS_TEXT, AGENTS_VERSION, agentsOutdated } from "./agents.ts";
 import {
   isInStarFolder,
   newRecord,
+  parseHead,
   parseRecord,
   recordText,
   starFolder,
@@ -53,6 +56,11 @@ describe("parseRecord", () => {
   it("finds no record in a file without an id", () => {
     assert.strictEqual(parseRecord('name: "Vega"\n'), undefined);
     assert.strictEqual(parseRecord('id: ""\nname: "Vega"\n'), undefined);
+    // So nothing takes the template Star, whose head's id is empty, for a Star.
+    const template = new URL("../watchers/generic.star/bundle.md", import.meta.url);
+    const head = NodeFS.readFileSync(template, "utf8");
+    assert.strictEqual(parseHead(head), undefined);
+    assert.strictEqual(parseHead(head.replace('id: ""', 'id: "abc"'))?.id, "abc");
   });
 
   it("reads a record that still carries the old kind line, and keeps the line through a rewrite", () => {
