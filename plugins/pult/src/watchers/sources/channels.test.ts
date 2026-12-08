@@ -115,7 +115,7 @@ describe("the channels source", () => {
           '---\nthread: "thread-0"\n---\n\nOld.\n',
         );
         const old = yield* Stream.runHead(
-          source.subscribe({ star, filter: { channel: "archive" }, cursor: "none" }),
+          source.subscribe({ star, directory: "/nowhere", filter: { channel: "archive" }, cursor: "none" }),
         );
         assert.deepInclude(old._tag === "Some" ? old.value : undefined, {
           data: {
