@@ -341,6 +341,8 @@ function checkExampleWatcher(executable: string): void {
   const output = asNode([
     NodePath.join(dist, "watcherCheck.mjs"),
     copy,
+    // The example has no lib/ beside it, so its entry is at the copy's top (versions.ts, layoutOf).
+    "main.ts",
     NodePath.join(dist, "watcher/package/index.ts"),
     NodePath.join(dist, "watcher/effect"),
     NodePath.join(dist, "watcher/lib"),
