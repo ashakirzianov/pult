@@ -518,7 +518,7 @@ class StarsModel {
   /**
    * Asks the environment's plugin for a Star, which makes it in a fresh
    * folder (`POST /stars`): by default only while the server has none
-   * (`ifNone`), so two pages make one, unnamed, and by Create Star always,
+   * (`ifNone`), so two pages make one, which the plugin names `Star`, and by Create Star always,
    * with the `name` it asked for, after which the plugin names the folder. One
    * notification says the Star is ready; a failure notifies, and is tried
    * again on the next connect, with no creation by default anywhere until

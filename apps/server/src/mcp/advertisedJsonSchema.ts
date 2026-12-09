@@ -1,4 +1,5 @@
 import * as Predicate from "effect/Predicate";
+import * as SchemaAST from "effect/SchemaAST";
 import { Tool } from "effect/ai";
 
 type Json = unknown;
@@ -124,6 +125,17 @@ const compact = (schema: Json, optional: boolean): Json => {
   return result;
 };
 
+// Pult: an inline tool of no input, a watcher's `Schema.Struct({})`, which Effect writes as
+// `{ not: { type: "null" } }`, a root MCP refuses: it is advertised as an object of no properties.
+const isEmptyStruct = (tool: Tool.Any) => {
+  const ast = SchemaAST.toEncoded(tool.parametersSchema.ast);
+  return (
+    SchemaAST.isObjects(ast) &&
+    ast.propertySignatures.length === 0 &&
+    ast.indexSignatures.length === 0
+  );
+};
+
 /**
  * The input schema T3 advertises for a tool. Drops JSON noise that every thread pays for:
  * `additionalProperties: true`, safe-integer bounds, nested `anyOf`, JSON-string fallbacks, and
@@ -131,4 +143,6 @@ const compact = (schema: Json, optional: boolean): Json => {
  * An array-or-object map union advertises only the object map. Decoding still uses the full schema.
  */
 export const advertisedJsonSchema = (tool: Tool.Any) =>
-  compact(Tool.getJsonSchema(tool), false) as ReturnType<typeof Tool.getJsonSchema>;
+  (isEmptyStruct(tool)
+    ? { type: "object", properties: {} }
+    : compact(Tool.getJsonSchema(tool), false)) as ReturnType<typeof Tool.getJsonSchema>;

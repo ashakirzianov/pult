@@ -23,4 +23,8 @@ NodeTest.describe("lastShown", () => {
   NodeTest.test("is none when the first turn could not be read", () => {
     NodeAssert.equal(lastShown(files, [unread, read, read]), undefined);
   });
+
+  NodeTest.test("is the empty name on a page of no turns", () => {
+    NodeAssert.equal(lastShown([], []), "");
+  });
 });

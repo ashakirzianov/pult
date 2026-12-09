@@ -155,7 +155,7 @@ test("main's first post launches its thread in roles/onboarding, another channel
         key: "post:main/1.md",
         path: `${FOLDER}/roles/onboarding`,
         title: "Onboarding",
-        message: "Your channel is `main`.\n\nanton in main:\n\nHello",
+        message: `Read \`${FOLDER}/roles/AGENTS.md\` and \`${FOLDER}/roles/onboarding/AGENTS.md\` first: they say who you are and how you work.\n\nYour channel is \`main\`.\n\nanton in main:\n\nHello`,
         modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
         runtimeMode: "full-access",
         tools: [...INLINE("main"), { name: "finish_onboarding" }, ...SERVER_TOOLS],
@@ -181,7 +181,7 @@ test("main's first post launches its thread in roles/onboarding, another channel
         key: "post:ops/1.md",
         path: `${FOLDER}/roles/channel`,
         title: "#ops",
-        message: "Your channel is `ops`.\n\nanton in ops:\n\nDisk?",
+        message: `Read \`${FOLDER}/roles/AGENTS.md\` and \`${FOLDER}/roles/channel/AGENTS.md\` first: they say who you are and how you work.\n\nYour channel is \`ops\`.\n\nanton in ops:\n\nDisk?`,
         modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
         runtimeMode: "full-access",
         tools: [...INLINE("ops"), ...SERVER_TOOLS],
@@ -241,7 +241,7 @@ test("main's first post launches its thread in roles/onboarding, another channel
   ]);
 });
 
-test("a post finding its thread cold launches a fresh one in roles/channel once onboarding is done, carrying the handoff, and on Codex naming the instructions", async () => {
+test("a post finding its thread cold launches a fresh one in roles/channel once onboarding is done, carrying the handoff", async () => {
   const cold = { thread: "thread-0", launchedFor: "post:main/0.md", handoff: null, asked: false };
   const before = server({}, { state: { "channel:main": cold } });
   same(await deliver(channel, finishOnboarding, {}, before, FROM), { done: true });

@@ -31,12 +31,6 @@ export const TOOLS = [
 ];
 
 /**
- * The providers, by driver, seen to load `roles/AGENTS.md` above the role's folder by themselves.
- * A launch on any other names both files in its message for the thread to read.
- */
-const LOADS_PARENT_FILES = new Set(["claudeAgent"]);
-
-/**
  * The thread's reply: a message in the channel the launch binds, `post.with({ home: main })`, written
  * as the thread that called it. The channel watcher declares the same tool, and a tool's name is one
  * for the whole server: edit the channel watcher's `post` the same way, word for word, or one of the
@@ -86,13 +80,8 @@ export default watcher({ deadline: "2 minutes" }, [
     const star = await pult.star.get();
     const role = `${star.folder}/roles/reflection`;
     const modelSelection = await model(pult, { for: "reflection" });
-    const provider = (await pult.models.list()).find(
-      (each) => each.instanceId === modelSelection.instanceId,
-    );
-    const read =
-      provider !== undefined && LOADS_PARENT_FILES.has(provider.driver)
-        ? ""
-        : `Read \`${star.folder}/roles/AGENTS.md\` and \`${role}/AGENTS.md\` first: they are your instructions.\n\n`;
+    // Named on every provider: Claude Code, launched by Pult, was seen to load neither by itself.
+    const read = `Read \`${star.folder}/roles/AGENTS.md\` and \`${role}/AGENTS.md\` first: they are your instructions.\n\n`;
     const since = last === undefined ? "this Star's creation" : last.time;
     await pult.threads.launch({
       key: `reflection:${event.time}`,

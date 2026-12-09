@@ -128,9 +128,12 @@ export const ExtensionReplyBox = Schema.Struct({
 });
 export type ExtensionReplyBox = typeof ExtensionReplyBox.Type;
 
-/** A page of turns, in order, titled by its row; while the row is on Settled, its status after the last one. */
+/**
+ * A page of turns, in order, titled by its row; while the row is on Settled, its status after the
+ * last one. It may have none yet, a channel's before its first message, and its reply box still sends.
+ */
 export const ExtensionPage = Schema.Struct({
-  turns: Schema.Array(ExtensionTurn).check(Schema.isMinLength(1)),
+  turns: Schema.Array(ExtensionTurn),
   reply: Schema.optional(ExtensionReplyBox),
   /**
    * An action the page sends, with no click, as the user looks at the page: its `value` the `file`
@@ -204,7 +207,7 @@ export const ExtensionSendInput = Schema.Struct({
   extension: Schema.String,
   slot: Schema.String,
   key: Schema.String,
-  /** The `file` of the last turn the page showed at the Send with none before it unread. */
+  /** The `file` of the last turn the page showed at the Send with none before it unread; `""` for a page with no turns. */
   last: Schema.String,
   message: ExtensionComposed,
 });

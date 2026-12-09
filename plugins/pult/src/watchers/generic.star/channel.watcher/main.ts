@@ -216,15 +216,8 @@ export default watcher({ deadline: "2 minutes" }, [
     const role = channel === main && !onboarded ? "onboarding" : "channel";
     const { folder } = await pult.star.get();
     const modelSelection = await model(pult, { for: role });
-    const providers = await pult.models.list();
-    const driver = providers.find((each) => each.instanceId === modelSelection.instanceId)?.driver;
-    // Claude Code loads `roles/AGENTS.md` and the role's own by itself; other harnesses are told to.
-    const instructions =
-      driver === "claudeAgent"
-        ? []
-        : [
-            `Read \`${folder}/roles/AGENTS.md\` and \`${folder}/roles/${role}/AGENTS.md\` first: they say who you are and how you work.`,
-          ];
+    // Named on every provider: Claude Code, launched by Pult, was seen to load neither by itself.
+    const instructions = `Read \`${folder}/roles/AGENTS.md\` and \`${folder}/roles/${role}/AGENTS.md\` first: they say who you are and how you work.`;
     const handedOver =
       current?.handoff == null
         ? []
@@ -234,9 +227,7 @@ export default watcher({ deadline: "2 minutes" }, [
       key,
       path: `${folder}/roles/${role}`,
       title: role === "onboarding" ? "Onboarding" : `#${channel}`,
-      message: [...instructions, `Your channel is \`${channel}\`.`, ...handedOver, said].join(
-        "\n\n",
-      ),
+      message: [instructions, `Your channel is \`${channel}\`.`, ...handedOver, said].join("\n\n"),
       modelSelection,
       runtimeMode: RUNTIME_MODE,
       tools: [

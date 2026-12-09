@@ -19,6 +19,9 @@ export const STAR_BUNDLE_SUFFIX = ".star";
 /** A bundle's head, which holds its record in its front matter. */
 export const HEAD_FILE = "bundle.md";
 
+/** The name a Star created with none is stamped with, and the one a record with an empty name is shown by. */
+export const DEFAULT_STAR_NAME = "Star";
+
 /** The folder a Star with no name is created in, then `star-2`, `star-3` and on. */
 const DEFAULT_STAR_FOLDER = "star";
 
@@ -85,7 +88,8 @@ export interface StampedFields extends RecordFields {
 }
 
 /** How a Star is named where it has no name: its project's title, the page's card. */
-export const starName = (record: Pick<StarRecord, "name">) => record.name.trim() || "Star";
+export const starName = (record: Pick<StarRecord, "name">) =>
+  record.name.trim() || DEFAULT_STAR_NAME;
 
 /**
  * Whether a project's root is a Star's folder or anywhere inside one, ours or another home's: a folder

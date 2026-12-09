@@ -56,6 +56,13 @@ const note: InlineTool = {
   input: Schema.Struct({ line: Schema.String }),
   boundShape: undefined,
 };
+/** A tool taking no input, as the template's `finish_onboarding`. */
+const done: InlineTool = {
+  name: "done",
+  description: "Says the work is done.",
+  input: Schema.Struct({}),
+  boundShape: undefined,
+};
 
 const mcpClient = McpSchema.McpServerClient.of({
   clientId: 1,
@@ -135,6 +142,7 @@ it.effect("keeps a launch's list, registers its inline tools and answers their c
       tools: new Map([
         [reportBack.name, reportBack],
         [note.name, note],
+        [done.name, done],
       ]),
     };
     const refusal = (list: WatcherTools.Tools) => Effect.flip(tools.bind(caller, "thread-x", list));
@@ -174,10 +182,12 @@ it.effect("keeps a launch's list, registers its inline tools and answers their c
       // A key its shape does not name is dropped, so it cannot stand in for the thread's input.
       { name: "report_back", bound: { task: "t-9", outcome: "forged" } },
       { name: "note", bound: { day: "Friday" } },
+      { name: "done" },
     ]);
     yield* tools.launched("thread-1");
     expect([...(holder.current()?.listOf("thread-1") ?? [])].sort()).toEqual([
       "delegate_task",
+      "done",
       "note",
       "report_back",
     ]);
@@ -185,7 +195,7 @@ it.effect("keeps a launch's list, registers its inline tools and answers their c
     expect(holder.current()?.isKept("delegate_task")).toBe(false);
     // A thread keeps the list of the launch that made it.
     yield* tools.bind(caller, "thread-1", []);
-    expect(holder.current()?.listOf("thread-1")?.size).toBe(3);
+    expect(holder.current()?.listOf("thread-1")?.size).toBe(4);
 
     const call = (threadId: string, name: string, args: Record<string, unknown>) =>
       mcp
@@ -207,6 +217,13 @@ it.effect("keeps a launch's list, registers its inline tools and answers their c
         bound: { task: "t-9" },
       },
     ]);
+    // A tool of no input is advertised as an object of no properties, and called with none.
+    expect(mcp.tools.find((each) => each.tool.name === "done")?.tool.inputSchema).toEqual({
+      type: "object",
+      properties: {},
+    });
+    expect((yield* call("thread-1", "done", {})).structuredContent).toEqual({ stored: true });
+    expect(calls.at(-1)).toMatchObject({ tool: "done", input: {} });
     // The handler's failure is the tool's result, an error the thread reads.
     const failed = yield* call("thread-1", "note", { line: "x" });
     expect(failed.isError).toBe(true);
@@ -214,7 +231,7 @@ it.effect("keeps a launch's list, registers its inline tools and answers their c
     // A thread its launch did not give the tool reaches no watcher.
     const stranger = yield* call("thread-2", "report_back", { outcome: "green" });
     expect(stranger.isError).toBe(true);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
 
     // Another watcher may not take the name with another shape.
     expect(
@@ -233,7 +250,7 @@ it.effect("keeps a launch's list, registers its inline tools and answers their c
     yield* Scope.close(activation, Exit.void);
     expect(holder.current()).toBeUndefined();
     yield* WatcherTools.make(file, answer).pipe(Effect.provide(context));
-    expect(holder.current()?.listOf("thread-1")?.size).toBe(3);
+    expect(holder.current()?.listOf("thread-1")?.size).toBe(4);
     expect(holder.current()?.listOf("thread-all")).toBeUndefined();
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

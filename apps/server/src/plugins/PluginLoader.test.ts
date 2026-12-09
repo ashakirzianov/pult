@@ -1193,7 +1193,6 @@ const UI_ACTIVATE = `
     host.ui.publish("shelf-row", [{ key: "x" }]),
     host.ui.publish("nowhere", []),
     host.ui.publish("shelf-row", [{ ...row("inbox"), actions: [{ ...wake, then: snoozed }] }]),
-    host.ui.publish("shelf-row", [page(replied)]),
     host.ui.publish("shelf-row", [page(replied, "/a/bundle.md", "/a/bundle.md")]),
     host.ui.publish("shelf-row", [page(snoozed, "/a/bundle.md")]),
     host.ui.publish("shelf-row", [seenAsAction]),
@@ -1212,13 +1211,12 @@ it.effect(
       const ui = yield* ExtensionUi.ExtensionUi;
       const scope = yield* Scope.make();
       yield* Layer.buildWithScope(PluginLoader.layer({}), scope);
-      expect(events().slice(1, 10)).toEqual([
+      expect(events().slice(1, 9)).toEqual([
         "true ui.onSend: it has a handler already, one per activation",
         'true ui.publish: the key "a" repeats in "shelf-row"',
         'true ui.publish: an item of "shelf-row" does not decode',
         'true ui.publish: there is no slot "nowhere"',
         'true ui.publish: the action "wake" of "a" draws its input\'s time, and takes none',
-        'true ui.publish: an item of "shelf-row" does not decode',
         'true ui.publish: the page of "p" repeats a turn\'s file',
         'true ui.publish: the reply box of "p" draws an input\'s time, and a send has none',
         'true ui.publish: the page of "p" is seen as "wake", which is an action of its own',

@@ -39,6 +39,7 @@ import { channelsFolderOf } from "../channels/channels.ts";
 import { type Channel, isChannel, taggedChannel } from "./channels.ts";
 import {
   AGENTS_FILE,
+  DEFAULT_STAR_NAME,
   HEAD_FILE,
   starFolder,
   INSTRUCTIONS_FILE,
@@ -271,7 +272,7 @@ export interface Stars {
   /**
    * A bundle in a fresh folder of `.pult` named after `name` (`starFolder`), fixed from then on: the
    * template Star copied as it stands, its default channel made where there is none, and its head
-   * stamped with an id, the time and the name, written last; with `ifNone`, the Star there while the
+   * stamped with an id, the time and the name (`Star` where none is given), written last; with `ifNone`, the Star there while the
    * server has any, whatever its name and form, and nothing made. The old form is no longer created.
    */
   readonly create: (options: {
@@ -1133,7 +1134,8 @@ export const make = Effect.gen(function* () {
       const stamped = withHeadFields(yield* fs.readFileString(head), {
         id: yield* newId,
         created: DateTime.formatIso(yield* DateTime.now),
-        name,
+        // A post as the Star is refused while its name is empty; onboarding agrees one with the user.
+        name: name ?? DEFAULT_STAR_NAME,
       });
       const record = stamped === undefined ? undefined : parseHead(stamped);
       if (stamped === undefined || record === undefined)

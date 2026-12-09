@@ -244,14 +244,15 @@ describe("creation", () => {
         assert.strictEqual(first.root, h.path.join(h.stars.bundleDirectory, "star.star"));
         assert.deepStrictEqual(
           [first.form, first.name, first.created, first.defaultChannel],
-          ["bundle", "", "2026-12-08T12:00:00.000Z", "main"],
+          ["bundle", "Star", "2026-12-08T12:00:00.000Z", "main"],
         );
-        // The template as it stands, its head stamped with the id and the time, the rest kept.
+        // The template as it stands, its head stamped with the id, the time and the name, the rest kept.
         const copied = yield* filesUnder(h, first.root);
         const shipped = yield* filesUnder(h, template);
         const head = shipped.get("bundle.md") ?? "";
         assert.include(head, 'id: ""');
         assert.include(head, 'created: ""');
+        assert.include(head, 'name: ""');
         assert.deepStrictEqual(
           copied,
           new Map([
@@ -260,7 +261,8 @@ describe("creation", () => {
               "bundle.md",
               head
                 .replace('id: ""', `id: ${JSON.stringify(first.id)}`)
-                .replace('created: ""', `created: "2026-12-08T12:00:00.000Z"`),
+                .replace('created: ""', `created: "2026-12-08T12:00:00.000Z"`)
+                .replace('name: ""', 'name: "Star"'),
             ],
           ]),
         );

@@ -197,10 +197,12 @@ const lookedBack = () => {
 window.addEventListener("focus", lookedBack);
 document.addEventListener("visibilitychange", lookedBack);
 
-/** A row's page showed its turns up to `last`, none before it unread; or, its first unread, none to send against (`src/turns/pane.ts`). */
+/** A row's page showed its turns up to `last`, none before it unread, `""` with none at all; or, its first unread, none to send against (`src/turns/pane.ts`). */
 export const turnsShown = (name: RowName, last: string | undefined) => {
   if (last === undefined) return void lastShown.delete(rowId(name));
   lastShown.set(rowId(name), last);
+  // A page of no turns has none to mark seen.
+  if (last === "") return;
   if (looking()) return void seen(name, last);
   unlooked.set(rowId(name), { name, last });
 };

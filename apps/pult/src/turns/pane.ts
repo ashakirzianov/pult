@@ -278,6 +278,11 @@ class TurnsPane extends DocumentsPane {
       const row = rowId(input);
       const before = this.shownOf(input);
       let lines: Line[] = [];
+      // A page with no turns, a channel's before its first message, builds none to say so below.
+      if (turns.length === 0) {
+        this.lines = lines;
+        this.building = { row, files, version };
+      }
       const shown = await this.frame.showTurns(
         turns.map((turn, index) => {
           const read = texts[index]!;

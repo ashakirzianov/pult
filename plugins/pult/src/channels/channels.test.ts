@@ -239,6 +239,37 @@ it.effect(
       expect(replied.open.page.turns[2].author).toEqual({ user: true });
       expect(yield* fs.readFileString(replied.open.page.turns[2].file)).toBe("Go ahead.\n");
 
+      // A channel with no message, as a Star's creation makes `main`, opens its page and reply box
+      // too, and the user's first message is sent against no turn.
+      const conversations = yield* Conversations.make();
+      const channels = yield* Channels.make(
+        path.join(server.tmp, ".pult", "channels"),
+        conversations,
+      );
+      yield* channels.ensure("main");
+      const empty = yield* rowWhen("main", () => true);
+      expect(empty.open.page).toEqual({
+        turns: [],
+        seen: "seen",
+        reply: { project: channelsProject?.id, placeholder: "Write to main", chips: [] },
+      });
+      yield* ui.send({
+        extension: "pult",
+        slot: "shelf-row",
+        key: "channel:main",
+        last: "",
+        message: {
+          text: "Hello.",
+          attachments: [],
+          model: null,
+          runtimeMode: null,
+          interactionMode: null,
+        },
+      });
+      const first = yield* rowWhen("main", (row) => row.open.page.turns.length === 1);
+      expect(first.inbox).toBeUndefined();
+      expect(first.open.page.turns[0].author).toEqual({ user: true });
+
       // A message any other writer leaves is drawn as it lands, unread.
       yield* fs.writeFileString(
         path.join(folder, "messages.conversation", "2026-12-04T130010Z-somebody.md"),
@@ -249,12 +280,7 @@ it.effect(
       expect(outside.open.page.turns[3].author).toEqual({ label: "somebody", icon: "account" });
 
       // Every post, the tool's, the page's and another writer's, is a `channels.posted` event.
-      const conversations = yield* Conversations.make();
-      const source = yield* ChannelSource.make(
-        "pult@env-1",
-        yield* Channels.make(path.join(server.tmp, ".pult", "channels"), conversations),
-        conversations.text,
-      );
+      const source = yield* ChannelSource.make("pult@env-1", channels, conversations.text);
       const told = yield* Stream.runCollect(
         source
           .subscribe({

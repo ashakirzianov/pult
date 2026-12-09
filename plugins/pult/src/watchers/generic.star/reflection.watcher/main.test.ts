@@ -41,7 +41,7 @@ test("the weekly rule launches a thread in roles/reflection for the time since t
     {
       key: `reflection:${NOW}`,
       path: `${FOLDER}/roles/reflection`,
-      message: `Reflect on the time from this Star's creation to ${NOW}.`,
+      message: `Read \`${FOLDER}/roles/AGENTS.md\` and \`${FOLDER}/roles/reflection/AGENTS.md\` first: they are your instructions.\n\nReflect on the time from this Star's creation to ${NOW}.`,
       modelSelection: { instanceId: "claudeAgent", model: "m-1" },
       runtimeMode: "full-access",
       tools: [{ name: "post", bound: { home: "main" } }, ...TOOLS],
@@ -50,7 +50,7 @@ test("the weekly rule launches a thread in roles/reflection for the time since t
   same(fakes.stored, { last: { time: NOW } });
 });
 
-test("the next reflection starts where the last ended, names the instructions on a provider not seen to load them, and refuses an earlier one after it", async () => {
+test("the next reflection starts where the last ended, on another provider, and refuses an earlier one after it", async () => {
   const BEFORE = "2026-12-04T16:00:00.000Z";
   const fakes = context("codex", { last: { time: BEFORE } });
   await deliver(reflection, weekly, { due: NOW }, fakes, { time: NOW });

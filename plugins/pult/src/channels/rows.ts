@@ -107,28 +107,26 @@ function rowOf(channel: Channel, readers: Readers): Row {
       ...(last === undefined ? {} : { time: { at: last.at, as: "age" as const } }),
     },
     actions: [],
-    open:
-      channel.messages.length === 0
-        ? {}
-        : {
-            page: {
-              turns: channel.messages.map((message) => ({
-                file: message.file,
-                author: authorOf(message, readers),
-                at: message.at,
-              })),
-              seen: SEEN,
-              ...(readers.project === undefined
-                ? {}
-                : {
-                    reply: {
-                      project: readers.project,
-                      placeholder: `Write to ${channel.title}`,
-                      chips: [],
-                    },
-                  }),
-            },
-          },
+    // A channel with no message opens its page too: its reply box is where the user speaks first.
+    open: {
+      page: {
+        turns: channel.messages.map((message) => ({
+          file: message.file,
+          author: authorOf(message, readers),
+          at: message.at,
+        })),
+        seen: SEEN,
+        ...(readers.project === undefined
+          ? {}
+          : {
+              reply: {
+                project: readers.project,
+                placeholder: `Write to ${channel.title}`,
+                chips: [],
+              },
+            }),
+      },
+    },
   };
 }
 
@@ -242,7 +240,8 @@ export const make = Effect.fn("ChannelRows.make")(function* (
       const channel = yield* channels.get(slugOf(key));
       if (channel === undefined)
         return yield* Effect.fail({ message: "No channel has this key on this server." });
-      if (!channel.messages.some((each) => each.file === last))
+      // `""`: the page showed no turn, as a channel's before its first message.
+      if (last !== "" && !channel.messages.some((each) => each.file === last))
         return yield* Effect.fail({
           message: `The page showed ${last} last, which is no message of this channel.`,
         });
@@ -273,8 +272,9 @@ export const make = Effect.fn("ChannelRows.make")(function* (
       });
       // The user has read what the page showed, and their own message where nothing came between.
       const before = posted.channel.messages.findIndex((each) => each.name === posted.message.name);
-      const crossed = posted.channel.messages[before - 1]?.file !== last;
-      yield* channels.markRead(channel.slug, crossed ? path.basename(last) : posted.message.name);
+      const crossed = (posted.channel.messages[before - 1]?.file ?? "") !== last;
+      if (!crossed) yield* channels.markRead(channel.slug, posted.message.name);
+      else if (last !== "") yield* channels.markRead(channel.slug, path.basename(last));
       yield* publish;
     }).pipe(Effect.mapError((error) => new SendRefused({ message: error.message }))),
   );

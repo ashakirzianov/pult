@@ -257,7 +257,7 @@ export interface UiAction {
 export interface UiSend {
   readonly slot: Slot;
   readonly key: string;
-  /** The `file` of the last turn the page showed at the Send, with none before it unread. */
+  /** The `file` of the last turn the page showed at the Send, with none before it unread; `""` from a page with no turns. */
   readonly last: string;
   readonly message: Composed;
 }
