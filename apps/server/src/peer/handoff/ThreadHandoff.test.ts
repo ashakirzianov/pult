@@ -421,6 +421,21 @@ const makeLaptop = (
       ),
       Layer.provide(Layer.succeedContext(linking)),
       Layer.provide(threadsHere),
+      // Pult: stands in for the plugin's monore detection, which reads the checkout's marker.
+      Layer.provide(
+        Layer.unwrap(
+          FileSystem.FileSystem.pipe(
+            Effect.map((fileSystem) =>
+              Layer.mock(GitWorkflowService.GitWorkflowService)({
+                isCheckoutRoot: (cwd) =>
+                  fileSystem
+                    .exists(`${cwd}/.monore-checkout`)
+                    .pipe(Effect.orElseSucceed(() => false)),
+              }),
+            ),
+          ),
+        ),
+      ),
       Layer.provide(Layer.succeedContext(core)),
       Layer.provide(VcsProcess.layer),
       Layer.provide(NodeCrypto.layer),
@@ -564,12 +579,13 @@ it.live("finishes the original thread move after disconnecting during packaging"
 );
 
 it.live.each([
-  { lost: 0, checkoutRemoved: false },
-  { lost: 2, checkoutRemoved: false },
-  { lost: 2, checkoutRemoved: true },
+  { lost: 0, checkoutRemoved: false, monoreCheckout: false },
+  { lost: 2, checkoutRemoved: false, monoreCheckout: false },
+  { lost: 2, checkoutRemoved: true, monoreCheckout: false },
+  { lost: 0, checkoutRemoved: false, monoreCheckout: true },
 ])(
-  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved)",
-  ({ lost, checkoutRemoved }) =>
+  "a thread moves with its conversation and work after $lost lost import replies (checkout removed: $checkoutRemoved, monore checkout: $monoreCheckout)",
+  ({ lost, checkoutRemoved, monoreCheckout }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -596,6 +612,9 @@ it.live.each([
         );
         yield* fileSystem.writeFileString(path.join(laptopRepo, "notes.md"), "# findings\n");
 
+        if (monoreCheckout) {
+          yield* fileSystem.writeFileString(path.join(laptopRepo, ".monore-checkout"), "");
+        }
         expect(yield* a.handoff.options(threadId)).toEqual([
           {
             environmentId: box.environmentId,
@@ -605,6 +624,18 @@ it.live.each([
           },
         ]);
         const start = a.handoff.start({ threadId, environmentId: box.environmentId });
+        // Pult: a monore checkout stays, its work with it, though git would pack the repository
+        // around it.
+        if (monoreCheckout) {
+          expect((yield* Effect.flip(start)).message).toBe(
+            "A thread on a monore checkout can't move to another machine yet, so its work stays here.",
+          );
+          expect(
+            (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff,
+          ).toBeUndefined();
+          expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+          return;
+        }
         if (lost > 0) {
           yield* Effect.flip(start);
           const before = yield* a.orchestrator.getThreadProjection(threadId);

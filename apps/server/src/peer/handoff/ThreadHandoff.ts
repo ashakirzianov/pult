@@ -32,6 +32,7 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
+import * as GitWorkflow from "../../git/GitWorkflowService.ts";
 import { runtimeModeRank } from "../../mcp/delegatedTaskModes.ts";
 import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
@@ -124,6 +125,10 @@ const STILL_FENCED =
 const SUBAGENTS_STILL_WORK =
   "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
 
+// Pult: git packs a move, and a monore checkout's work is not git's: it would stay behind.
+const MONORE_CHECKOUT_STAYS =
+  "A thread on a monore checkout can't move to another machine yet, so its work stays here.";
+
 const MAX_SUBAGENTS_CARRIED = 500;
 const MAX_SUBAGENT_REPORT_CHARS = 8_000;
 const MAX_SUBAGENT_REPORTS_CHARS = 150_000;
@@ -196,6 +201,7 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
+  const workflows = yield* GitWorkflow.GitWorkflowService;
   const taskFolders = yield* TaskFolders.TaskFolders;
   const httpClient = yield* HttpClient.HttpClient;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1069,6 +1075,16 @@ const make = Effect.gen(function* () {
           reason: "refused",
           message: "This request to move the thread was already answered.",
         });
+      }
+      // Pult: refused on accepting, before anything is written or sent.
+      const cwd =
+        thread.worktreePath ??
+        (yield* projects.getById(thread.projectId).pipe(
+          Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
+          Effect.orElseSucceed(() => undefined),
+        ));
+      if (cwd !== undefined && (yield* workflows.isCheckoutRoot(cwd))) {
+        return yield* new ThreadHandoffError({ reason: "refused", message: MONORE_CHECKOUT_STAYS });
       }
       const link = (yield* links.list.pipe(Effect.orElseSucceed(() => []))).find(
         (candidate) => candidate.environmentId === input.environmentId,
