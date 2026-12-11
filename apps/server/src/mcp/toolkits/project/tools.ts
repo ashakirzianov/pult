@@ -20,6 +20,7 @@ import {
   OrchestratorMcpClientRequestId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
+  OrchestratorMcpModelSelection,
   SourceControlCloneRepositoryInput,
   SourceControlCloneRepositoryResult,
   OrchestratorMcpThreadImportInput,
@@ -90,6 +91,7 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...ProjectCreatePayload.fields,
     workspaceRoot: Schema.optional(ProjectCreatePayload.fields.workspaceRoot),
+    defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
   success: Schema.Struct({ ...Project.fields, commitError: Schema.optional(Schema.String) }),
   dependencies: [...shared.dependencies, ManagedProjectFolders.ManagedProjectFolders],
@@ -101,6 +103,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
+    defaultModelSelection: Schema.optional(Schema.NullOr(OrchestratorMcpModelSelection)),
   }),
   // Pult: scripts, model, env mode and auto-pull are also written to folded settings, where read.
   dependencies: [...shared.dependencies, ServerSettings.ServerSettingsService],
@@ -150,7 +153,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     title: TrimmedNonEmptyString,
     generateTitle: Schema.optional(Schema.Boolean),
-    modelSelection: Schema.optional(ModelSelection),
+    modelSelection: Schema.optional(OrchestratorMcpModelSelection),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     workspaceStrategy: Schema.optional(
@@ -176,6 +179,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       Schema.Array(ThreadTag).annotate({
         description:
           "Tags for the new thread, set as it is created: each matched by exact spelling, at most 64 characters on one line; the user sees them and may remove them.",
+      }),
+    ),
+    notifyOnCompletion: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Wake you once when its first run ends, only to act on its result. Best effort.",
       }),
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */

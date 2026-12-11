@@ -67,7 +67,6 @@ export const layerEnvironmentAuth = (prefix: string) =>
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(
       ServerSettings.layerTest({
-        linkedEnvironmentsEnabled: true,
         // Pult: a served peer's launches run in the checkout; the fork's default, a worktree, needs git.
         defaultThreadEnvMode: "local",
       }),
@@ -177,7 +176,6 @@ export const servePeer = <E, R, E2 = never, R2 = never>(
     return {
       url,
       auth,
-      /** Its settings, as for turning its Linked environments beta off. */
       settings: Context.get(authContext, ServerSettings.ServerSettingsService),
       descriptor,
       bearers,
@@ -211,7 +209,7 @@ export const layerLinkingEnvironment = <E = never>(
     SqlClient.SqlClient,
     E | Layer.Error<typeof Sqlite.layerMemory>
   > = Sqlite.layerMemory,
-  settings = ServerSettings.layerTest({ linkedEnvironmentsEnabled: true }),
+  settings = ServerSettings.layerTest(),
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),

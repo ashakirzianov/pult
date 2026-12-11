@@ -109,7 +109,7 @@ export const resolveWorkspaceRootPath = Effect.fnUntraced(function* (
   workspaceRoot: string,
   path: Path.Path,
 ) {
-  return path.resolve(expandHomePath(workspaceRoot.trim(), yield* HostProcess.HomeDirectory));
+  return path.resolve(expandHomePath(workspaceRoot, yield* HostProcess.HomeDirectory));
 });
 
 const make = Effect.gen(function* () {

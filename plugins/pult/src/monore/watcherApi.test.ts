@@ -250,20 +250,22 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
       assert.notProperty(reopened.properties, "closed-date");
       // A Star whose name an author cannot spell.
       const slashed = yield* monoreOf("closer", { ...star, name: "A/B" });
-      const refused = yield* Effect.promise(() =>
-        Promise.all(
-          [
+      const refused = yield* Effect.forEach(
+        [
+          () =>
             monore.tasks.update({
               id: "/acme/proj/tasks/b.task",
               properties: { "monore-title": "x" },
             }),
+          () =>
             monore.tasks.update({ id: "/acme/proj/tasks/d.task", properties: { status: "done" } }),
+          () =>
             slashed.tasks.update({
               id: "/acme/proj/tasks/b.task",
               comment: { key: "slash", text: "x" },
             }),
-          ].map((call) => call.catch((error: unknown) => error)),
-        ),
+        ],
+        (call) => Effect.promise(() => call().catch((error: unknown) => error)),
       );
       assert.deepStrictEqual(
         refused.map((error) => (error as Refused)._tag),

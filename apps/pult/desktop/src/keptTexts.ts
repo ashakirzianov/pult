@@ -287,6 +287,10 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "that machine's server may be T3 Code's",
   },
   {
+    text: "Update T3 Code on the other machine",
+    why: "the other machine's server may be T3 Code's (`ThreadHandoff.ts`)",
+  },
+  {
     text: "T3 Code is running on",
     why: "the host's server may be T3 Code's (`diagnosis.ts`)",
   },
@@ -335,6 +339,10 @@ const keptTexts: ReadonlyArray<KeptText> = [
   {
     text: "restart T3 Code there",
     why: "the host's server may be T3 Code's (`SavedEnvironmentRows.tsx`)",
+  },
+  {
+    text: "Start T3 Code there",
+    why: "the other machine's server may be T3 Code's (`linkRequest.ts`)",
   },
   {
     text: "T3 Code there restarts",
@@ -410,6 +418,42 @@ const keptTexts: ReadonlyArray<KeptText> = [
     text: 'Revoke "T3 Code · …" or',
     why: "a peer link made before the rename carries T3 Code's name, one made after Pult's (`LinkedEnvironmentsSettings.tsx`, `PeerLinks.ts`)",
   },
+  // The custom frontend picker's footer (`DesktopFrontendPages.ts`): the frontend loaded is the
+  // user's pick, its guide T3's, and the terms T3 Tools'. Ruled by Omega, 2026-12-11.
+  {
+    text: "https://t3.codes/docs/custom-frontends",
+    why: "T3's guide to custom frontends, which the picker follows",
+  },
+  {
+    text: "https://t3.codes/terms-of-service#liability",
+    why: "T3 Tools' terms, which the liability line cites",
+  },
+  {
+    text: "Use at your own risk. T3 Tools’ liability is limited.",
+    why: "T3 Tools' liability, under its terms",
+  },
+  { text: "Die Haftung von T3 Tools ist beschränkt.", why: "the catalogs' form of the text above" },
+  {
+    text: "La responsabilidad de T3 Tools es limitada.",
+    why: "the catalogs' form of the text above",
+  },
+  {
+    text: "La responsabilité de T3 Tools est limitée.",
+    why: "the catalogs' form of the text above",
+  },
+  { text: "T3 Tools の責任には制限があります。", why: "the catalogs' form of the text above" },
+  { text: "T3 Tools의 책임은 제한됩니다.", why: "the catalogs' form of the text above" },
+  {
+    text: "Odpowiedzialność T3 Tools jest ograniczona.",
+    why: "the catalogs' form of the text above",
+  },
+  {
+    text: "A responsabilidade da T3 Tools é limitada.",
+    why: "the catalogs' form of the text above",
+  },
+  { text: "Ответственность T3 Tools ограничена.", why: "the catalogs' form of the text above" },
+  { text: "T3 Tools har begränsat ansvar.", why: "the catalogs' form of the text above" },
+  { text: "T3 Tools 的责任有限。", why: "the catalogs' form of the text above" },
   // Pult's own texts, and others'.
   {
     text: "T3 Connect is not available in Pult.",

@@ -4,14 +4,13 @@
 import { StrictMode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { isCitationKey, SelectionCiteButton } from "~/components/chat/AssistantSelectionToolbar";
-import { I18nProvider } from "~/i18n/I18nProvider";
 import {
-  isSelectionTextVisible,
-  observeSelectionActions,
-  resolveSelectionActionPosition,
-  type SelectionActionPoint,
-} from "~/lib/selectionActions";
+  isCitationKey,
+  SelectionCiteButton,
+  type SelectionToolbarPlacement,
+} from "~/components/chat/AssistantSelectionToolbar";
+import { I18nProvider } from "~/i18n/I18nProvider";
+import { isSelectionTextVisible, observeSelectionActions } from "~/lib/selectionActions";
 
 /** What the reader offers and cites: `Capture` is its own, read as the action shows. */
 interface ReaderSelectionHost<Capture> {
@@ -41,7 +40,7 @@ function ReaderSelection<Capture>({
   const [selection, setSelection] = useState<{
     capture: Capture;
     tooLong: boolean;
-    position: SelectionActionPoint;
+    placement: SelectionToolbarPlacement;
   } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -52,33 +51,24 @@ function ReaderSelection<Capture>({
     const clear = () => {
       if (!movingFocus.current) setSelection(null);
     };
-    const update = (pointer: SelectionActionPoint | null) => {
+    const update = () => {
       const captured = host.capture();
       const native = doc.getSelection();
       if (!captured || !native || native.rangeCount === 0) return setSelection(null);
       const range = native.getRangeAt(0);
       const shown = { left: 0, top: 0, right: frame.clientWidth, bottom: frame.clientHeight };
       if (!isSelectionTextVisible(range, root, shown)) return setSelection(null);
-      const rects = [...range.getClientRects()];
-      const last = rects.at(-1) ?? range.getBoundingClientRect();
+      // The frame's coordinates are its own; the button is placed in the page's.
+      const rect = range.getBoundingClientRect();
       const bounds = frame.getBoundingClientRect();
-      const pointerOnText =
-        pointer !== null &&
-        rects.some(
-          (line) =>
-            pointer.x >= line.left - 8 &&
-            pointer.x <= line.right + 8 &&
-            pointer.y >= line.top - 8 &&
-            pointer.y <= line.bottom + 8,
-        );
       setSelection({
         ...captured,
-        position: resolveSelectionActionPosition({
+        placement: {
           bounds,
-          selectionRect: { right: bounds.left + last.right, bottom: bounds.top + last.bottom },
-          pointer: pointerOnText ? { x: bounds.left + pointer.x, y: bounds.top + pointer.y } : null,
-          viewport: { width: window.innerWidth, height: window.innerHeight },
-        }),
+          selection: { top: bounds.top + rect.top, bottom: bounds.top + rect.bottom },
+          // The selection's own left edge, which stays put whichever way it was dragged.
+          anchorLeft: bounds.left + rect.left,
+        },
       });
     };
     const actions = observeSelectionActions({
@@ -172,7 +162,7 @@ function ReaderSelection<Capture>({
   return (
     <SelectionCiteButton
       buttonRef={buttonRef}
-      position={selection.position}
+      placement={selection.placement}
       tooLong={selection.tooLong}
       onCite={() => cite()}
       onDismiss={dismiss}

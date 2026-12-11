@@ -4,6 +4,7 @@ import * as NodeURL from "node:url";
 import { remoteCacheUrl } from "./infra/task-cache/src/remoteCache.ts";
 import { cachedTestInclude, cachedTestTasks } from "./scripts/lib/cached-tests.ts";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
+import legacyMockSoupAllowlist from "./oxlint-plugin-t3code/legacy-mock-soup-allowlist.json" with { type: "json" };
 
 const TEST_EXCLUDE = [
   "**/.repos/**",
@@ -133,7 +134,7 @@ export default defineConfig({
     environment: "node",
     // Fixture subprocesses must not inherit the outer task runner’s cache policy.
     env: { VP_REMOTE_CACHE: "off", VP_REMOTE_CACHE_URL: "", T3_CACHED_TEST_INCLUDE: "" },
-    ...(cachedInclude ? { include: cachedInclude } : {}),
+    include: cachedInclude ?? ["**/*.{test,spec,story}.?(c|m)[jt]s?(x)"],
     exclude: TEST_EXCLUDE,
     hookTimeout: 60_000,
     testTimeout: 60_000,
@@ -250,6 +251,12 @@ export default defineConfig({
       "apps/mobile/android/**",
       "apps/mobile/ios/**",
       "apps/mobile/uniwind-types.d.ts",
+      // Pult: the guide's worked example and the template Star's watchers and lib/ import
+      // `@pult/watcher`, which only pult_watcher_check resolves; it typechecks them as the runtime does.
+      "plugins/pult/src/**/*.watcher/**",
+      "plugins/pult/src/**/*.star/**",
+      // These re-export nitrogen output, which exists only after a native prepare.
+      "apps/mobile-nitro/Modules/**/*.nitro.ts",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: ["./oxlint-plugin-t3code/index.ts", "@shadcn/lint"],
@@ -309,6 +316,8 @@ export default defineConfig({
       "typescript/no-floating-promises": "off",
       "typescript/no-implied-eval": "off",
       "typescript/no-meaningless-void-operator": "off",
+      "typescript/no-misused-spread": "off",
+      "typescript/no-unsafe-class-instance-assignment": "off",
       "typescript/no-redundant-type-constituents": "off",
       "typescript/no-unnecessary-boolean-literal-compare": "off",
       "typescript/no-unnecessary-type-conversion": "off",
@@ -337,22 +346,34 @@ export default defineConfig({
       "t3code/no-test-in-loop": "error",
       "t3code/no-test-timeout-or-unreasoned-skip": "error",
       "t3code/no-rpc-permission-bypass": ["error", { allowRawClientAccess: true }],
+      "t3code/no-unbounded-retry": "error",
       "t3code/no-unscoped-has": "error",
       "t3code/no-wall-clock-in-tests": "error",
       "t3code/namespace-node-imports": "error",
       "t3code/prefer-catch-tags": "error",
       "t3code/prefer-effect-fn": "error",
+      "t3code/prefer-redacted-config": "error",
       "t3code/require-centered-scroll-gutter": "error",
+      "t3code/require-error-cause": "error",
       "t3code/require-suppression-reason": "error",
     },
     overrides: [
       {
         files: [
-          "**/*.{test,spec,testkit}.{ts,tsx}",
+          "**/*.{test,spec,story,testkit}.{ts,tsx}",
           "**/{test,tests,testkit,testing,fixtures,integration}/**",
           "packages/provider-testing/**",
         ],
         rules: { "t3code/prefer-effect-fn": "off" },
+      },
+      {
+        // Ban vi.mock / vi.doMock / Layer.mock in all new tests and story helpers; ratchet down the legacy allowlist as suites migrate to Story / scenarios.
+        files: [
+          "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+          "apps/server/src/orchestration-v2/story/**/*.{ts,tsx}",
+        ],
+        excludeFiles: legacyMockSoupAllowlist,
+        rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
         files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
@@ -404,7 +425,7 @@ export default defineConfig({
       {
         files: [
           "packages/client-runtime/src/rpc/**",
-          "**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+          "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
         rules: { "t3code/no-rpc-permission-bypass": "off" },
       },
@@ -601,7 +622,7 @@ export default defineConfig({
         files: ["apps/web/src/**"],
         excludeFiles: [
           "apps/web/src/lib/observeResize.ts",
-          "**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+          "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
         rules: { "t3code/no-raw-resize-observer": "error" },
       },
@@ -620,7 +641,7 @@ export default defineConfig({
       {
         files: ["apps/*/src/**", "packages/*/src/**"],
         excludeFiles: [
-          "**/*.{test,spec}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
+          "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
           "**/testkit/**",
           "**/_generated/**",
           // Real user quotes stay verbatim.
@@ -690,7 +711,7 @@ export default defineConfig({
           "packages/client-runtime/src/**",
         ],
         excludeFiles: [
-          "**/*.{test,spec,bench}.{ts,tsx}",
+          "**/*.{test,spec,story,bench}.{ts,tsx}",
           "**/{test,testkit,testing,fixtures}/**",
           "**/*.test-fixtures.ts",
           "**/{test-fixtures,*TestFixtures}.ts",
@@ -731,7 +752,7 @@ export default defineConfig({
           "packages/contracts/src/**",
           "packages/shared/src/**",
         ],
-        excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
+        excludeFiles: ["**/*.{test,story}.{ts,tsx}"],
         rules: { "t3code/no-hermes-unsupported-apis": "error" },
       },
       {
@@ -746,7 +767,7 @@ export default defineConfig({
       {
         // React Compiler caches use* functions only if they call a hook.
         files: ["apps/web/src/**/*.{ts,tsx}", "apps/mobile/src/**/*.{ts,tsx}"],
-        excludeFiles: ["**/*.test.ts", "**/*.test.tsx"],
+        excludeFiles: ["**/*.{test,story}.{ts,tsx}"],
         rules: { "t3code/no-hookless-use-function": "error" },
       },
       {
@@ -789,11 +810,28 @@ export default defineConfig({
         files: ["apps/pult/desktop/**"],
         rules: { "t3code/no-global-process-runtime": "off" },
       },
+      {
+        // Pult's tests that predate upstream's mock-soup rule, let off as upstream's legacy list lets off its own.
+        files: [
+          "apps/desktop/src/electron/ElectronProtocol.webviews.test.ts",
+          "apps/server/src/mcp/ThreadTools.test.ts",
+          "apps/server/src/mcp/toolkits/orchestrator/handlers.test.ts",
+          "apps/server/src/serverActivity.test.ts",
+          "apps/server/src/serverBrand.test.ts",
+          "apps/server/src/workspace/WorkspaceTreeWatcher.test.ts",
+          "plugins/pult/src/main.test.ts",
+          "plugins/pult/src/monore/copies.test.ts",
+          "plugins/pult/src/monore/driver.test.ts",
+          "plugins/pult/src/monore/kept.test.ts",
+          "plugins/pult/src/stars/settings.test.ts",
+        ],
+        rules: { "t3code/no-mock-soup-in-tests": "off" },
+      },
     ],
     options: {
       reportUnusedDisableDirectives: "error",
-      typeAware: false,
-      typeCheck: false,
+      typeAware: true,
+      typeCheck: true,
     },
   },
 });

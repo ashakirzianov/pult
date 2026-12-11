@@ -255,9 +255,7 @@ export const make = Effect.fn("AskRows.make")(function* (
     publishing
       .withPermits(1)(
         effect.pipe(
-          Effect.onExit((exit) =>
-            exit._tag === "Success" ? Effect.void : Effect.sync(() => void (built = undefined)),
-          ),
+          Effect.onError(() => Effect.sync(() => void (built = undefined))),
           Effect.ensuring(Effect.sync(() => void (reading = false))),
         ),
       )

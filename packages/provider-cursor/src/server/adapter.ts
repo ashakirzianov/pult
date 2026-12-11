@@ -1052,7 +1052,7 @@ interface ActiveCursorTurn {
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
 
 const CURSOR_BACKGROUND_WAIT_INSTRUCTIONS =
-  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. Do not mark work you leave running, or PRs.';
+  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.';
 
 const BACKGROUND_SHELL_DETAIL_COMMAND_MAX_LENGTH = 200;
 
@@ -1144,6 +1144,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           readonly agent: string;
           readonly orchestration: boolean;
           readonly device: boolean;
+          readonly browser: boolean;
           readonly backgroundWait: boolean;
           readonly runtime: string | undefined;
         } | null>(null);
@@ -1171,6 +1172,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             readonly command: string;
             readonly stop: () => void;
             awaited: boolean;
+            needsUserAction: boolean;
           }
         >();
         // Runs a Stop ended; a shell they started that is reported only afterwards is stopped too.
@@ -1199,6 +1201,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                       ? {}
                       : { description: shell.command.trim() }),
                     ...(shell.awaited ? { awaited: true as const } : {}),
+                    ...(shell.needsUserAction ? { needsUserAction: true as const } : {}),
                   },
                 ]
               : [],
@@ -1275,6 +1278,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               command: shell.command,
               stop: shell.stop,
               awaited: false,
+              needsUserAction: false,
             });
             return yield* publishBackgroundShells(providerThreadId);
           }
@@ -2574,6 +2578,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                   agent: context.run.agentId,
                   orchestration: false,
                   device: false,
+                  browser: false,
                   backgroundWait: false,
                   runtime: undefined,
                 });
@@ -2973,9 +2978,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
           hasDeviceTools: boolean,
+          hasBrowserTools: boolean,
           delivered: {
             readonly orchestration: boolean;
             readonly device: boolean;
+            readonly browser: boolean;
             readonly backgroundWait: boolean;
             readonly runtime: string | undefined;
           },
@@ -2997,8 +3004,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             }),
             hasT3Mcp: mcpServers !== undefined,
             hasDeviceTools,
+            hasBrowserTools,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
+            browserInstructionsDelivered: delivered.browser,
             providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS,
             providerInstructionsDelivered: delivered.backgroundWait,
           });
@@ -3090,6 +3099,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 : {
                     orchestration: turnInput.nativeThreadHasTurns ?? turnInput.runOrdinal > 1,
                     device: false,
+                    browser: false,
                     backgroundWait: false,
                     runtime: undefined,
                   };
@@ -3129,6 +3139,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 : cursorMcpServers(mcpSession);
               const hasDeviceTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
+              const hasBrowserTools =
+                mcpServers !== undefined && mcpSession?.capabilities?.has("preview") === true;
               // A replay resends the stopped request as written, T3 instructions included.
               const { message, prompt, runtimeInstructions } =
                 resume === "native"
@@ -3150,6 +3162,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                         turnInput,
                         mcpServers,
                         hasDeviceTools,
+                        hasBrowserTools,
                         delivered,
                         dropped?.text,
                       );
@@ -3193,6 +3206,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 sdkRun,
                 mcpServers,
                 hasDeviceTools,
+                hasBrowserTools,
                 message,
                 prompt,
                 runtimeInstructions,
@@ -3206,6 +3220,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               sdkRun,
               mcpServers,
               hasDeviceTools,
+              hasBrowserTools,
               message,
               prompt,
               runtimeInstructions,
@@ -3245,6 +3260,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 agent: agent.nativeThreadId,
                 orchestration: !compacted && (delivered.orchestration || mcpServers !== undefined),
                 device: !compacted && hasDeviceTools,
+                browser: !compacted && hasBrowserTools,
                 backgroundWait:
                   !compacted && (delivered.backgroundWait || mcpServers !== undefined),
                 runtime: compacted ? undefined : delivered.runtime,
@@ -3639,6 +3655,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             providerThread,
             taskIds,
             awaited,
+            needsUserAction,
           }) {
             // Cursor shows the agent a shell's id and its pid; either names it.
             const matched = [...new Set(taskIds)].filter((taskId) => {
@@ -3649,6 +3666,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 );
               if (shell?.providerThreadId !== providerThread.id) return false;
               shell.awaited = awaited;
+              shell.needsUserAction = awaited && needsUserAction === true;
               return true;
             });
             if (matched.length > 0) yield* publishBackgroundShells(providerThread.id);
@@ -3799,6 +3817,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     agent,
                     orchestration: false,
                     device: false,
+                    browser: false,
                     backgroundWait: false,
                     runtime: undefined,
                   }),

@@ -37,7 +37,7 @@ import { trimAsciiWhitespace } from "@t3tools/contracts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
@@ -85,6 +85,13 @@ export class GitWorkflowService extends Context.Service<
     readonly resolveConflict: (
       input: VcsResolveConflictInput,
     ) => Effect.Effect<void, GitCommandError>;
+    readonly autoPullDefaultBranch: (
+      cwd: string,
+      expectedBranch: string,
+    ) => Effect.Effect<
+      VcsPullResult | "checkout-changed" | "not-on-default-branch" | "working-tree-changes",
+      GitCommandError
+    >;
     readonly runStackedAction: (
       input: GitRunStackedActionInput,
       options?: GitManager.GitRunStackedActionOptions,
@@ -252,7 +259,7 @@ export const make = Effect.gen(function* () {
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
     fileSystem.realPath(rootPath).pipe(
       Effect.orElseSucceed(() => rootPath),
-      Effect.flatMap((cwd) => withWorkspaceLease(cwd, effect)),
+      Effect.flatMap((cwd) => withGitCheckoutLease(cwd, effect)),
     );
 
   // Pult: any kind's handle, which a registered kind's routes take before git's checks.
@@ -341,6 +348,11 @@ export const make = Effect.gen(function* () {
     if (handle.kind !== "git") return yield* notGit(operation, cwd, handle);
     return handle;
   });
+
+  const withPullCheckoutLease = <A, E>(operation: string, cwd: string, pull: Effect.Effect<A, E>) =>
+    ensureGitCommand(operation, cwd).pipe(
+      Effect.flatMap(({ repository }) => withCheckoutLease(repository.rootPath, pull)),
+    );
 
   // Pult: the registered kind's calls, when a worktree call or a git question asked around one is
   // its checkout's to answer (`pult/decisions`, `monore-copies`); null for git, git's checks for
@@ -567,7 +579,7 @@ export const make = Effect.gen(function* () {
         return yield* handle.workflow.getLatest(handle.repository.rootPath);
       }
       if (handle.kind !== "git") return yield* notGit(operation, cwd, handle);
-      return yield* git.pullCurrentBranch(cwd);
+      return yield* withCheckoutLease(handle.repository.rootPath, git.pullCurrentBranch(cwd));
     }),
     resolveConflict: Effect.fn("GitWorkflowService.resolveConflict")(function* (input) {
       const operation = "GitWorkflowService.resolveConflict";
@@ -583,6 +595,28 @@ export const make = Effect.gen(function* () {
       }
       return yield* handle.workflow.resolveConflict(handle.repository.rootPath, input);
     }),
+    autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(
+      function (cwd, expectedBranch) {
+        return withPullCheckoutLease(
+          "GitWorkflowService.autoPullDefaultBranch",
+          cwd,
+          Effect.gen(function* () {
+            const local = yield* git.statusDetailsLocal(cwd);
+            if (
+              !local.isRepo ||
+              local.branch !== expectedBranch ||
+              !local.hasUpstream ||
+              local.aheadCount > 0 ||
+              local.behindCount <= 0
+            )
+              return "checkout-changed" as const;
+            if (!local.isDefaultBranch) return "not-on-default-branch" as const;
+            if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
+            return yield* git.pullCurrentBranch(cwd);
+          }),
+        );
+      },
+    ),
     runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function* (input, options) {
       const handle = yield* resolveForWorkflow("GitWorkflowService.runStackedAction", input.cwd);
       // Pult: a registered kind's checkout commits in its own verbs (`pult/decisions`, `monore-verbs`).

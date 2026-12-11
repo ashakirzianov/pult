@@ -12,6 +12,7 @@ interface CachedTestTask {
     | {
         input: Array<string | { auto: true }>;
         output: Array<string>;
+        untrackedEnv: Array<string>;
       };
 }
 
@@ -105,7 +106,7 @@ export function cachedTestTasks(
       typeof file !== "string" ||
       NodePath.isAbsolute(file) ||
       file.split(/[\\/]/).includes("..") ||
-      !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file)
+      !/\.(?:test|spec|story)\.[cm]?[jt]sx?$/.test(file)
     ) {
       throw new Error("Cached tests must be test files inside the checkout");
     }
@@ -163,6 +164,9 @@ export function cachedTestTasks(
                 "!**/node_modules/.vitest-cache/**",
               ],
               output: [],
+              // Vite+ withholds GITHUB_* from cached tasks; Vitest needs these for CI annotations
+              // and the job summary.
+              untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
             }
           : false,
       };

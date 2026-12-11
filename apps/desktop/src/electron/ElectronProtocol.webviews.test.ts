@@ -54,6 +54,7 @@ describe("ElectronProtocol, a renderer hosting webviews", () => {
         scheme: "t3code",
         assetDirectory: directory,
         clerkFrontendApiHostname: undefined,
+        custom: () => undefined,
       });
       const page = yield* Effect.promise(() => handler!(new Request("t3code://app/")));
       const policy = page.headers.get("content-security-policy") ?? "";

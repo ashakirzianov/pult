@@ -331,19 +331,19 @@ describe("the pult group's calls", () => {
       );
       assert.deepStrictEqual(again, made);
       assert.strictEqual(calls.length, 1);
-      const errors = yield* Effect.promise(() =>
-        Promise.all(
-          [
-            pult.projects.create({ key: "two", title: "Two", workspaceRoot: "/work/three" }),
-            pult.projects.create({ key: "one", title: "One", workspaceRoot: "/work/one" }),
-            // Another watcher's key of the same name is its own.
+      const errors = yield* Effect.forEach(
+        [
+          () => pult.projects.create({ key: "two", title: "Two", workspaceRoot: "/work/three" }),
+          () => pult.projects.create({ key: "one", title: "One", workspaceRoot: "/work/one" }),
+          // Another watcher's key of the same name is its own.
+          () =>
             pultOf("other").projects.create({
               key: "two",
               title: "Two",
               workspaceRoot: "/work/two",
             }),
-          ].map((call) => call.catch((error: unknown) => error)),
-        ),
+        ],
+        (call) => Effect.promise(() => call().catch((error: unknown) => error)),
       );
       assert.deepStrictEqual(
         errors.map((error) => (error as Refused)._tag),
