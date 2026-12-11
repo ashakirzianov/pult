@@ -312,7 +312,11 @@ it.effect("automatic pull only updates enabled, behind, clean default-branch che
         Layer.mock(GitManager.GitManager)({}),
         Layer.mock(VcsDriverRegistry.VcsDriverRegistry)({
           resolve: ({ cwd }) =>
-            Effect.succeed({ repository: { rootPath: cwd } } as VcsDriverRegistry.VcsDriverHandle),
+            // Pult: GitWorkflowService pulls only a checkout whose handle is git's.
+            Effect.succeed({
+              kind: "git",
+              repository: { rootPath: cwd },
+            } as VcsDriverRegistry.VcsDriverHandle),
         }),
         FileSystem.layerNoop({ realPath: Effect.succeed }),
       ]),
