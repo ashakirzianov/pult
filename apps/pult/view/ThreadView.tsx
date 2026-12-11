@@ -33,7 +33,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
@@ -41,6 +41,7 @@ import {
   ComposerControlsSlot,
   ComposerControlsSlotEntries,
 } from "~/components/chat/ComposerFooterControls";
+import { AddProjectToMachineDialogHost } from "~/components/AddProjectToMachineDialog";
 import { ThreadHandoffDialogHost } from "~/components/chat/ThreadHandoffDialog";
 import { ThreadWorkspaceDialogHost } from "~/components/chat/ThreadWorkspaceDialog";
 import { ConfirmDialogHost } from "~/components/ConfirmDialogHost";
@@ -90,6 +91,7 @@ import {
 import { followsShowingIn } from "./rightPanel.ts";
 import { makeThreadRouter, RESTING_PATH } from "./routes.tsx";
 import { detailsCardWidth } from "./detailsCardWidth.ts";
+import { makeDialogHosts } from "./dialogHosts.ts";
 import { DetailsInFile, DetailsTarget } from "./ThreadDetailsPanel.tsx";
 import { threadViewHost } from "./host.ts";
 
@@ -511,6 +513,25 @@ function useTarget(mount: Mount): Shown {
   return useSyncExternalStore(mount.subscribe, mount.target);
 }
 
+/** The views' roots, by their mounts, one of which mounts upstream's dialog hosts at a time. */
+const dialogHosts = makeDialogHosts<Mount>();
+
+/** Upstream's dialog hosts its root mounts (`apps/web/src/routes/__root.tsx`), the shell's share of them. */
+function DialogHosts({ mount }: { readonly mount: Mount }) {
+  const owns = useSyncExternalStore(dialogHosts.subscribe, () => dialogHosts.owns(mount));
+  if (!owns) return null;
+  return (
+    <>
+      <ConfirmDialogHost />
+      <WorktreeLayoutApprovalDialogHost />
+      <CustomSnoozeDialogHost />
+      <ThreadHandoffDialogHost />
+      <ThreadWorkspaceDialogHost />
+      <AddProjectToMachineDialogHost />
+    </>
+  );
+}
+
 function makeRoot(mount: Mount, bar: HTMLElement, composerOnly: boolean, arrived: () => void) {
   function NavigationFollower() {
     const router = useRouter();
@@ -544,11 +565,7 @@ function makeRoot(mount: Mount, bar: HTMLElement, composerOnly: boolean, arrived
                   threadId={target.threadId}
                 />
               )}
-              <ConfirmDialogHost />
-              <WorktreeLayoutApprovalDialogHost />
-              <CustomSnoozeDialogHost />
-              <ThreadHandoffDialogHost />
-              <ThreadWorkspaceDialogHost />
+              <DialogHosts mount={mount} />
               {/* Keyed: a view moved to a new element with its target unchanged mounts its content again, since a moved scroller forgets where it stood. */}
               <SidebarProvider key={again} defaultOpen={false}>
                 <DetailsInFile value={composerOnly}>
@@ -816,6 +833,12 @@ function makeView(composerOnly: boolean) {
     main.style.opacity = bar.style.opacity = concealed ? "0" : "";
     if (concealed) revealing = setTimeout(() => conceal(false), REVEAL_AFTER_MS);
   };
+  dialogHosts.add(mount);
+  // Captured, and on `main` before the root's own listeners, so the hosts move here before the bubbling handlers, which open the dialogs; the bar sits beside `main` unless its composer hosts it.
+  const claimDialogHosts = () => dialogHosts.claim(mount);
+  for (const element of [main, bar])
+    for (const input of ["pointerdown", "keydown"] as const)
+      element.addEventListener(input, claimDialogHosts, true);
   const root = createRoot(main);
   /** The reader's input that takes the view over from a citation being asked about. */
   const TAKE_OVER = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
@@ -943,6 +966,8 @@ function makeView(composerOnly: boolean) {
     discard() {
       clearTimeout(resting);
       clearTimeout(revealing);
+      // The next root's hosts mount before this one's go, so a dialog open here stays open there.
+      flushSync(() => dialogHosts.remove(mount));
       root.unmount();
     },
   };
