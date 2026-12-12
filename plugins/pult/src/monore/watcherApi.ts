@@ -18,6 +18,7 @@ import {
   VcsProcess,
   WorktreesDirectory,
 } from "../host.ts";
+import * as Conversations from "../conversation/conversation.ts";
 import type { Handlers } from "../watchers/derive/api.ts";
 import { CallError, NotFound, Refused } from "../watchers/package/api.ts";
 import type { MonoreRpcs } from "../watchers/package/monore.ts";
@@ -38,6 +39,8 @@ const TITLE = "monore-title";
 const COMMENT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{6}Z)-(.+)\.md$/;
 const HEAD_LINE = /^([a-z][a-z0-9-]*): (.*)$/;
 const COMMENT_AUTHOR = /^[^/:\p{Cc}]+$/u;
+/** A task's comments, a conversation (`pult/decisions`, `conversation-bundle`). */
+const COMMENTS = `comments${Conversations.CONVERSATION_SUFFIX}`;
 /** The file every monore checkout holds at its root. */
 const CHECKOUT_MARKER = ".monore-checkout";
 
@@ -110,6 +113,7 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
   const digest = yield* Digest.Digest;
   const { worktreesDir } = yield* ServerConfig.ServerConfig;
   const home = yield* HostProcess.HomeDirectory;
+  const conversations = yield* Conversations.make();
   const cli = MonoreCli.make(
     yield* VcsProcess.VcsProcess,
     settings.getSettings.pipe(
@@ -196,6 +200,20 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
     return (yield* fs.readDirectory(dir)).filter((name) => COMMENT_NAME.test(name)).toSorted();
   });
 
+  /** A task whose comments are still under `comments/`, from before conversations, refused as the tracker's read refuses it. */
+  const unmigrated = Effect.fn("Monore.watcherApi.unmigrated")(function* (
+    call: string,
+    id: string,
+    root: string,
+  ) {
+    // A checkout holds no empty folder: one there holds a file.
+    if (yield* fs.exists(path.join(root, "comments")))
+      return yield* new Refused({
+        call,
+        message: `The task ${id} keeps comments under comments/, from before conversations: move each file to ${COMMENTS}/ and write an empty bundle.md there.`,
+      });
+  });
+
   const getTask = Effect.fn("monore.tasks.get")(function* (input: Input<"tasks.get">, dir: string) {
     const call = "monore.tasks.get";
     const root = yield* checkout(call, dir, input.id);
@@ -203,13 +221,14 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
     if (text === undefined) return yield* notTask(call, input.id);
     const head = parseHead(text);
     const wanted = input.comments ?? 0;
-    const commentsDir = path.join(root, "comments");
+    if (wanted > 0) yield* unmigrated(call, input.id, root);
+    const commentsDir = path.join(root, COMMENTS);
     const names = wanted === 0 ? [] : (yield* commentNames(commentsDir)).slice(-wanted);
     const comments = yield* Effect.forEach(names, (name) =>
       Effect.map(fs.readFileString(path.join(commentsDir, name)), (body) => {
         const [, time, author] = COMMENT_NAME.exec(name)!;
         return {
-          path: `${input.id}/comments/${name}`,
+          path: `${input.id}/${COMMENTS}/${name}`,
           time: time!.replace(/T(\d{2})(\d{2})(\d{2})Z$/, "T$1:$2:$3Z"),
           author: author!,
           text: parseHead(body).body,
@@ -296,14 +315,15 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
 
     let comment: string | null = null;
     if (input.comment !== undefined) {
-      const commentsDir = path.join(root, "comments");
+      yield* unmigrated(call, input.id, root);
+      const commentsDir = path.join(root, COMMENTS);
       for (const name of yield* commentNames(commentsDir)) {
         const body = yield* fs.readFileString(path.join(commentsDir, name));
-        if (parseHead(body).properties.key === key) comment = `${input.id}/comments/${name}`;
+        if (parseHead(body).properties.key === key) comment = `${input.id}/${COMMENTS}/${name}`;
       }
       if (comment === null) {
         const author = yield* authorOf(call, dir, star);
-        yield* fs.makeDirectory(commentsDir, { recursive: true });
+        yield* conversations.ensure(commentsDir).pipe(Effect.mapError(refused(call)));
         // A comment's name is its second and its author: a second taken is passed for the next.
         let at = yield* DateTime.now;
         let name = "";
@@ -317,7 +337,7 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
           printHead({ properties: { key }, body: `${input.comment.text.trim()}\n` }),
           { flag: "wx" },
         );
-        comment = `${input.id}/comments/${name}`;
+        comment = `${input.id}/${COMMENTS}/${name}`;
       }
     }
 

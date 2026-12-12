@@ -51,9 +51,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
     harness.monore(harness.scratch, "--server", harness.address, "checkout", "/acme/proj", "seed");
     seed = NodePath.join(harness.scratch, "seed");
     const task = (name: string, properties: Record<string, unknown>, body: string) => {
-      NodeFS.mkdirSync(NodePath.join(seed, "tasks", `${name}.task`, "comments"), {
-        recursive: true,
-      });
+      NodeFS.mkdirSync(NodePath.join(seed, "tasks", `${name}.task`), { recursive: true });
       NodeFS.writeFileSync(
         NodePath.join(seed, "tasks", `${name}.task`, "bundle.md"),
         head(properties, body),
@@ -72,13 +70,18 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
       NodePath.join(seed, "tasks", "d.task", "bundle.md"),
       '---\nmonore-title: "Task D"\nnotes: written by hand\n---\n\nD.\n',
     );
+    const comments = NodePath.join(seed, "tasks", "a.task", "comments.conversation");
+    NodeFS.mkdirSync(comments);
+    // Its `bundle.md` sorts after every comment, and is none.
+    NodeFS.writeFileSync(NodePath.join(comments, "bundle.md"), "");
+    NodeFS.writeFileSync(NodePath.join(comments, "2026-12-01T000000Z-bob.md"), "First.\n");
+    NodeFS.writeFileSync(NodePath.join(comments, "2026-12-02T000000Z-ann.md"), "Second.\n");
+    // From before conversations: its comments are under `comments/`.
+    task("e", { "monore-title": "Task E", status: "done" }, "E.\n");
+    NodeFS.mkdirSync(NodePath.join(seed, "tasks", "e.task", "comments"));
     NodeFS.writeFileSync(
-      NodePath.join(seed, "tasks", "a.task", "comments", "2026-12-01T000000Z-bob.md"),
-      "First.\n",
-    );
-    NodeFS.writeFileSync(
-      NodePath.join(seed, "tasks", "a.task", "comments", "2026-12-02T000000Z-ann.md"),
-      "Second.\n",
+      NodePath.join(seed, "tasks", "e.task", "comments", "2026-12-01T000000Z-bob.md"),
+      "Old.\n",
     );
     NodeFS.writeFileSync(NodePath.join(seed, "notes.md"), "Notes.\n");
     harness.monore(seed, "commit", "-m", "seed");
@@ -151,7 +154,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
           properties: { priority: "low", status: "open", "tag-list": ["x"] },
           comments: [
             {
-              path: "/acme/proj/tasks/a.task/comments/2026-12-02T000000Z-ann.md",
+              path: "/acme/proj/tasks/a.task/comments.conversation/2026-12-02T000000Z-ann.md",
               time: "2026-12-02T00:00:00Z",
               author: "ann",
               text: "Second.\n",
@@ -162,6 +165,17 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
           monore.tasks.get({ id: "/acme/proj/tasks/none.task" }).catch((error: unknown) => error),
         );
         assert.instanceOf(missing, NotFound);
+        // Its comments under `comments/`, from before conversations.
+        const unmigrated = yield* Effect.promise(() =>
+          monore.tasks
+            .get({ id: "/acme/proj/tasks/e.task", comments: 1 })
+            .catch((error: unknown) => error),
+        );
+        assert.instanceOf(unmigrated, Refused);
+        assert.strictEqual(
+          (unmigrated as Refused).message,
+          "The task /acme/proj/tasks/e.task keeps comments under comments/, from before conversations: move each file to comments.conversation/ and write an empty bundle.md there.",
+        );
 
         const open = yield* Effect.promise(() => monore.tasks.list({ under: "/acme/proj/tasks/" }));
         assert.deepStrictEqual(
@@ -223,7 +237,7 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
       assert.match(String(first.properties["closed-date"]), /^\d{4}-\d{2}-\d{2}$/);
       assert.match(
         first.comment!,
-        /^\/acme\/proj\/tasks\/b\.task\/comments\/\d{4}-\d{2}-\d{2}T\d{6}Z-ann\+omega\.md$/,
+        /^\/acme\/proj\/tasks\/b\.task\/comments\.conversation\/\d{4}-\d{2}-\d{2}T\d{6}Z-ann\+omega\.md$/,
       );
       // Run again, as a retried handler runs it: nothing new is written.
       const again = yield* Effect.promise(() => monore.tasks.update(update));
@@ -235,6 +249,11 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         read.comments.map((comment) => [comment.author, comment.text]),
         [["ann+omega", "Closed by a watcher.\n"]],
       );
+      // The first comment made the conversation, its `bundle.md` empty.
+      const conversationHead = yield* Effect.promise(() =>
+        monore.files.read({ path: "/acme/proj/tasks/b.task/comments.conversation/bundle.md" }),
+      );
+      assert.strictEqual(conversationHead.text, "");
       const log = JSON.parse(
         harness.monore(harness.scratch, "--server", harness.address, "log", "-n", "5", "--json"),
       ) as { readonly changesets: ReadonlyArray<{ readonly message: string }> };
@@ -264,13 +283,19 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
               id: "/acme/proj/tasks/b.task",
               comment: { key: "slash", text: "x" },
             }),
+          () =>
+            monore.tasks.update({
+              id: "/acme/proj/tasks/e.task",
+              comment: { key: "old", text: "x" },
+            }),
         ],
         (call) => Effect.promise(() => call().catch((error: unknown) => error)),
       );
       assert.deepStrictEqual(
         refused.map((error) => (error as Refused)._tag),
-        ["Refused", "Refused", "Refused"],
+        ["Refused", "Refused", "Refused", "Refused"],
       );
+      assert.include((refused[3] as Refused).message, "keeps comments under comments/");
     }).pipe(asAnn),
   );
 
