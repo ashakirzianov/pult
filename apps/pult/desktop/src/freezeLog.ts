@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Plain Electron handlers, outside upstream's Effect runtime.
 /**
  * Pult.app's freeze log, `renderer-freezes.ndjson` beside upstream's logs
  * (`~/.t3/userdata/logs`): the page's long animation frames, which it hands

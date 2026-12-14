@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- contained reads and writes open with O_NOFOLLOW and O_NONBLOCK, which Effect's FileSystem cannot pass
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
@@ -1054,6 +1054,7 @@ export const make = Effect.gen(function* () {
     // a file renamed over the path cannot come between them. A plain write
     // creates or truncates on open; a versioned one opens without either and
     // truncates only after its version matches.
+    // oxlint-disable-next-line typescript/no-useless-default-assignment -- Windows has no O_NOFOLLOW, though Node's types declare it.
     const { O_CREAT, O_NOFOLLOW = 0, O_RDWR, O_TRUNC, O_WRONLY } = NodeFS.constants;
     const openFile = (flags: number) =>
       fileOperation("open", () => NodeFSP.open(target.absolutePath, flags)).pipe(

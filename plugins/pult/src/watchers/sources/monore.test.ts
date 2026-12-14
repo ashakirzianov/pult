@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
-// @effect-diagnostics processEnvInEffect:off - outside a checkout the CLI reads its server from the environment, which the test swaps.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture drives the real CLI and server as a person would.
 // The monore source over a real `monore` against `scm-server serve`. Skipped, with the reason
 // printed, unless MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the binaries.
 import * as NodeFS from "node:fs";

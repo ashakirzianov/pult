@@ -45,7 +45,9 @@ const translations = ["desktop", "web"]
   // minified spaces the parts out, which any white space in the pattern matches, or none.
   .map((text) =>
     anyFormOf(
-      typeof text === "string" ? text : JSON.stringify(text, null, 1).replaceAll(/"(\w+)":/gu, "$1:"),
+      typeof text === "string"
+        ? text
+        : JSON.stringify(text, null, 1).replaceAll(/"(\w+)":/gu, "$1:"),
     ),
   );
 const translation = new RegExp(translations.join("|"), "gu");

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - FileSystem.watch cannot skip directories, and
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem.watch cannot skip directories, and
 // Node's recursive watcher on Linux otherwise walks every entry under the root.
 /**
  * One OS watcher over a workspace tree: raw changes anywhere under a root,

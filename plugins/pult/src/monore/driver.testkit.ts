@@ -1,5 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
-// @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture drives the real CLI and server as a person would.
 // A real `monore` against `scm-server serve` on a memory store, for the suites that drive a monore
 // checkout (the driver's, the copies' and the kept checkout's). Skipped, with the reason
 // printed, unless MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the two binaries.

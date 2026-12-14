@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - Plain Electron handlers, outside upstream's Effect runtime.
 /**
  * Pult's part of upstream's desktop main process (`apps/desktop`), Pult.app's
  * host (`pult/decisions`, `desktop-wrapper`): the handlers behind

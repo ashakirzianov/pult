@@ -146,7 +146,7 @@ export async function deliver(
     id: `test-${++delivered}`,
     source: "test",
     subject: "",
-    // @effect-diagnostics-next-line globalDate:off - a watcher's test runs outside any Effect.
+    // oxlint-disable-next-line effecttsgo/global-date -- a watcher's test runs outside any Effect.
     time: new Date().toISOString(),
     ...event,
     type: isEventSource(source) ? source.type : `pult.tool.${source.name}`,

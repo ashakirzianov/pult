@@ -677,7 +677,7 @@ export const make = Effect.fn("Asks.make")(function* (host: ExtensionHost, stars
         return yield* failed("reply")(
           new Error(`todo: a "${unheld}" in a turn, which holds text, citations and attachments`),
         );
-      // @effect-diagnostics-next-line cryptoRandomUUIDInEffect:off -- an extension's entry carries no `SecureRandom`.
+      // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- an extension's entry carries no `SecureRandom`.
       const key = `ask-reply:${id}:${crypto.randomUUID()}`;
       /** What the turn wrote, taken back if it is not delivered. */
       const written: Array<string> = [];

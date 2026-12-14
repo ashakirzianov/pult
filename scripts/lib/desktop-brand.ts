@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Build configuration resolves the brand module before an Effect runtime exists.
+// oxlint-disable effecttsgo/node-builtin-import -- Build configuration resolves the brand module before an Effect runtime exists.
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 

@@ -2,12 +2,11 @@
 // thread view's state runtime over the connection the page owns. The page's
 // runtime (`src/connection/`) is the client runtime's connection over the page's
 // platform, one socket per environment; this adds what the app around the view brings
-// (the snapshot loaders, background activity reports, request latencies and
-// the browser's Crypto), so the view and the shell share one registry, each
+// (the snapshot loaders, background activity reports and the browser's
+// Crypto), so the view and the shell share one registry, each
 // environment's supervisor and its socket.
 // Named in the declarations of `layerApp`, which `ShellConnectionServices` reads.
 import type { EnvironmentRegistry as _EnvironmentRegistry } from "@t3tools/client-runtime/connection";
-import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
@@ -22,22 +21,7 @@ import { Atom } from "effect/reactivity";
 import * as Dpop from "~/cloud/dpop";
 import type * as Upstream from "~/connection/runtime";
 import * as BackgroundActivityReporter from "~/lib/backgroundActivityReporter";
-import { acknowledgeRpcRequest, trackRpcRequestSent } from "~/rpc/requestLatencyState";
 import { threadViewHostStarted } from "./host.ts";
-
-let nextObservedRequestId = 0;
-
-const layerRpcRequestObserver = Layer.succeed(EnvironmentRpcRequestObserver, {
-  // Every RPC passes through this observer, as upstream's; the request owns its span.
-  observe: Effect.fnUntraced(function* ({ environmentId, method }) {
-    return yield* Effect.sync(() => {
-      nextObservedRequestId += 1;
-      const requestId = `${environmentId}:${nextObservedRequestId}`;
-      trackRpcRequestSent(requestId, method, `${method} · ${environmentId}`);
-      return Effect.sync(() => acknowledgeRpcRequest(requestId));
-    });
-  }),
-});
 
 const layerSnapshotLoader = Layer.mergeAll(
   BoundedThreadSnapshotLoader.layer,
@@ -54,7 +38,6 @@ const layerApp = BackgroundActivityReporter.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       BackgroundActivityReporter.layerObserver,
-      layerRpcRequestObserver,
       // The browser's Crypto, which upstream's app provides with its DPoP keys.
       Dpop.layer,
     ),

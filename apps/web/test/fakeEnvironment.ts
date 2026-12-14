@@ -72,6 +72,7 @@ const descriptor = {
     // Pult: the send button's Send later shows only where the server offers one-time schedules
     // (`ComposerScheduledSend.tsx`), which the shell's composer test sends through.
     oneTimeSchedules: true,
+    worktreeLaunchWithoutBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
   },
 };

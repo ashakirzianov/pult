@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
-// @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture drives the real CLI and server as a person would.
+// oxlint-disable effecttsgo/process-env-in-effect -- the CLI reads its token from the server's environment, which a test swaps.
 // The kept monore checkout through the plugin's activation and its route, the real driver over a real
 // `monore` against `scm-server serve` (monore `pult/tasks/xaxis-checkouts-on-main.task`, "Test plan").
 // Skipped, with the reason printed, unless MONORE_TEST_BIN and MONORE_TEST_SERVER_BIN name the binaries.

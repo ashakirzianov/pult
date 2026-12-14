@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the tree watcher is handed node:fs watchers and stats, typed as Node gives them.
 import type * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

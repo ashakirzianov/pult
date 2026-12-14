@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Build configs run before an Effect runtime exists.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Build configs run before an Effect runtime exists.
 import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 

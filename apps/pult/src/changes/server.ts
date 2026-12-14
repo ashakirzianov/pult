@@ -30,7 +30,8 @@ import { whenReady } from "../files/server.ts";
 
 /** The page never asks the server to omit a refreshed status, so an omitted one is a broken server. */
 const refreshedStatus = (response: VcsRefreshStatusResponse): VcsStatusResult => {
-  if ("omitted" in response) throw new Error("vcsRefreshStatus omitted a status the page did not ask it to omit");
+  if ("omitted" in response)
+    throw new Error("vcsRefreshStatus omitted a status the page did not ask it to omit");
   return response;
 };
 

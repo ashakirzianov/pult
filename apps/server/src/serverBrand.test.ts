@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
 import { HttpClient, HttpServer } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NetAddress from "effect/net/NetAddress";
 import { vi } from "vite-plus/test";
 
@@ -250,7 +251,13 @@ describe("a server built under another brand", () => {
       );
     }).pipe(
       Effect.scoped,
-      Effect.provide([NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer]),
+      Effect.provide([
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        TestConsole.layer,
+        FetchHttpClient.layer,
+      ]),
     ),
   );
 
@@ -285,9 +292,7 @@ describe("a server built under another brand", () => {
     return Effect.gen(function* () {
       const link = yield* CloudLink.CloudLink;
       const localOrigin = "http://127.0.0.1:3773";
-      assert.isFalse(
-        yield* link.startManagedTunnelIfOriginConfirmed(localOrigin),
-      );
+      assert.isFalse(yield* link.startManagedTunnelIfOriginConfirmed(localOrigin));
       assert.deepEqual(yield* link.registerManagedTunnelRecovery(localOrigin), {
         status: "not_linked",
       });
@@ -304,7 +309,12 @@ describe("a server built under another brand", () => {
         prefix: "t3-server-brand-",
       });
       const shown = yield* Command.runWith(cli, { version: "0.0.0" })(["connect", "status"]).pipe(
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_HOME: t3Home }))),
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_HOME: t3Home })),
+            FetchHttpClient.layer,
+          ),
+        ),
         Effect.flip,
         Effect.map((error) =>
           isShowHelp(error) ? error.errors.map(({ message }) => message) : [],

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - FileSystem cannot create a FIFO or report sub-millisecond mtimes, and reads spy on native realpath.
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem cannot create a FIFO or report sub-millisecond mtimes, and reads spy on native realpath.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 

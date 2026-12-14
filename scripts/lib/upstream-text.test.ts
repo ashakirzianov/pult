@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Bundles upstream's modules with the build's plugin.
+// oxlint-disable effecttsgo/node-builtin-import -- Bundles upstream's modules with the build's plugin.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - a plain Node program, run apart from the server.
-// @effect-diagnostics globalTimers:off - each test's deadline is a plain timer, outside any Effect.
+// oxlint-disable effecttsgo/node-builtin-import -- a plain Node program, run apart from the server.
+// oxlint-disable effecttsgo/global-timers -- each test's deadline is a plain timer, outside any Effect.
 /**
  * `pult_watcher_check`'s child (`./check.ts`): typechecks a copy of a watcher with its tests as the
  * runtime does at load, then, if that passes, runs each `*.test.ts` file's tests one at a time, and

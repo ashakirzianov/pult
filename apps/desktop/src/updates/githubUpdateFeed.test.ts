@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- electron-updater runs outside Effect, on Node's own modules.
+// oxlint-disable effecttsgo/node-builtin-import -- electron-updater runs outside Effect, on Node's own modules.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";

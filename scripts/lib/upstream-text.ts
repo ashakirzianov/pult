@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Build configuration renames modules before an Effect runtime exists.
+// oxlint-disable effecttsgo/node-builtin-import -- Build configuration renames modules before an Effect runtime exists.
 /**
  * Upstream's text under a brand's names, renamed as a production build reads
  * it (monore `pult/decisions`, `upstream-text-renamed-at-build`): modules and

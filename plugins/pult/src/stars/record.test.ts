@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - one test reads the template Star's head from the source tree.
+// oxlint-disable effecttsgo/node-builtin-import -- one test reads the template Star's head from the source tree.
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeFS from "node:fs";
 

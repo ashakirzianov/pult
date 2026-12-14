@@ -96,7 +96,7 @@ async function bundle(): Promise<string> {
     },
   });
   const output = Array.isArray(result) ? result[0] : result;
-  if (!("output" in output)) throw new Error("vite returned a watcher");
+  if (output === undefined || !("output" in output)) throw new Error("vite returned a watcher");
   return output.output[0].code;
 }
 

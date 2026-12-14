@@ -34,6 +34,11 @@
 /apps/mobile/assets/android-splash-icon-nightly.png
 /apps/mobile/assets/android-splash-icon-prod.png
 /apps/mobile/assets/widget/T3Mark.svg
+/apps/mobile/assets/welcome.jpg
+/apps/mobile/assets/splash/welcome-dark.png
+/apps/mobile/assets/splash/welcome-light.png
+/apps/mobile/assets/welcome-motion/mark.png
+/apps/mobile/assets/welcome-motion/light/mark.png
 /apps/mobile/modules/t3-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml
 /apps/docs/public/apple-touch-icon.png
 /apps/docs/public/favicon.ico

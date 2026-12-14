@@ -22,6 +22,10 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "the GNOME extension's id, which GNOME and the app find it by (`gnome-extension/bundle.json`)",
   },
   {
+    text: "T3 Code (background compaction)",
+    why: "the title of a Claude session forked for compaction, written to `~/.claude`, which T3 Code's app shares, and compared to reuse, delete and hide those forks (`claudePreparedCompaction.ts`, `AgentSessionScanner.ts`)",
+  },
+  {
     text: 'CODEX_CLIENT_NAME = "T3 Code"',
     // The minified server bundle names the constant anew, and declares the next one after the comma.
     built: '= "T3 Code",',
@@ -289,6 +293,14 @@ const keptTexts: ReadonlyArray<KeptText> = [
   {
     text: "Update T3 Code on the other machine",
     why: "the other machine's server may be T3 Code's (`ThreadHandoff.ts`)",
+  },
+  {
+    text: "the T3 Code version this environment runs",
+    why: "the environment's server may be T3 Code's (`scopedSettings.ts`)",
+  },
+  {
+    text: "the T3 Code server runs outside the Windows desktop session",
+    why: "a server on Windows is T3 Code's, since Pult has no Windows build (`editor.ts`)",
   },
   {
     text: "T3 Code is running on",

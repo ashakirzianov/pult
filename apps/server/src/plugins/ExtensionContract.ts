@@ -1,4 +1,4 @@
-// @effect-diagnostics anyUnknownInErrorContext:off -- an extension types its own tools; here each is a Tool.Any.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- an extension types its own tools; here each is a Tool.Any.
 /**
  * The extension contract's calls (`contract.ts`), implemented over the server's own path:
  * `tools.register` declares each tool through `McpToolAccess` and registers it with
@@ -268,7 +268,7 @@ export const launchedThreadId = Effect.fn("ExtensionContract.launchedThreadId")(
   name: string,
   key: string,
 ) {
-  // @effect-diagnostics-next-line globalJsonInEffect:off - a JSON pair keeps the name apart from the key.
+  // oxlint-disable-next-line effecttsgo/global-json-in-effect -- a JSON pair keeps the name apart from the key.
   const bytes = new TextEncoder().encode(JSON.stringify([name, key]));
   const digest = yield* (yield* Digest.Digest).digest(Digest.sha256, bytes);
   return ThreadId.make(`${name}:launch:${Hex.encode(digest)}`);

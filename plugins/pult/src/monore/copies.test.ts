@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixture drives the real CLI and server as a person would.
-// @effect-diagnostics processEnvInEffect:off - the CLI reads its token from the server's environment, which a test swaps.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture drives the real CLI and server as a person would.
+// oxlint-disable effecttsgo/process-env-in-effect -- the CLI reads its token from the server's environment, which a test swaps.
 // A thread's copy of a checkout, made and removed through the worktree calls of
 // `GitWorkflowService`, over a real `monore` against `scm-server serve` (monore
 // `pult/tasks/thread-copies.task`, "Test plan"). Skipped, with the reason printed, unless
