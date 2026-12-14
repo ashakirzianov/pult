@@ -37,7 +37,7 @@ import * as ServerActivation from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as PullRequestSyncReactor from "./PullRequestSyncReactor.ts";
-import { type PullRequestTestThread } from "./testkit/pullRequestFixtures.ts";
+import { type PullRequestTestThread } from "./testkit/pullRequestFixturesCaseRename.ts";
 
 const NOW = "2026-08-28T12:00:00.000Z";
 const PROJECT_ID = ProjectId.make("sync-project");
