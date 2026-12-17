@@ -24,7 +24,7 @@ import {
   starKey,
 } from "./order.ts";
 import { useMinuteClock } from "./PanelView.tsx";
-import { setLimitsShowAll } from "../limits/shelf.ts";
+import { limitsHiddenProviders, setLimitsShowAll } from "../limits/shelf.ts";
 import {
   openShelf,
   SHELF_ICONS,
@@ -86,6 +86,10 @@ export function TrayShelves() {
   const { files } = useSyncExternalStore(openExplorerFiles.subscribe, openExplorerFiles.get);
   const limits = useSyncExternalStore(limitsStore.subscribe, limitsStore.get);
   const weekend = useSyncExternalStore(limitsWeekend.subscribe, limitsWeekend.get);
+  const hiddenProviders = useSyncExternalStore(
+    limitsHiddenProviders.subscribe,
+    limitsHiddenProviders.get,
+  );
   const selection = useSyncExternalStore(onDidSelectThread, selectionSnapshot);
   const now = useMinuteClock();
   const remembered = useSyncExternalStore(projectDrafts.subscribe, projectDrafts.get);
@@ -173,7 +177,7 @@ export function TrayShelves() {
           title: `${label} · ${state.settled.count + settledRows}`,
         };
       case "limits": {
-        const shelfShown = limitsShelf(limits.accounts, now, false, weekend);
+        const shelfShown = limitsShelf(limits.accounts, now, false, weekend, hiddenProviders);
         return {
           badge: shelfShown !== null && shelfShown.warnings > 0 ? shelfShown.warnings : undefined,
           empty: shelfShown === null,

@@ -72,8 +72,9 @@ export function warns(
   return share !== null && window.usedPercent - share * 100 > PACE_TOLERANCE_PERCENT;
 }
 
-/** What the shelf needs of an account: its windows (`LimitAccount` from `@t3tools/shared/usageLimits`). */
+/** What the shelf needs of an account: its provider's driver and its windows (`LimitAccount` from `@t3tools/shared/usageLimits`). */
 interface AccountRef {
+  readonly driver: string;
   readonly limits: { readonly windows: ReadonlyArray<ServerProviderUsageWindow> };
 }
 
@@ -104,15 +105,18 @@ export interface LimitsShelf<Account extends AccountRef> {
  * window that shows. A spent window (100% used) is no warning: it neither
  * counts in `warnings` nor by itself narrows the shelf. An account shows
  * while it has a window to show. The pace counts no time on the `weekend`
- * (`paceShare`).
+ * (`paceShare`). An account of a `hidden` provider, unchecked in the shelf's
+ * menu, is left out before anything is counted.
  */
 export function limitsShelf<Account extends AccountRef>(
   accounts: ReadonlyArray<Account>,
   now: number,
   showAll: boolean,
   weekend: ReadonlySet<number>,
+  hidden: ReadonlySet<string>,
 ): LimitsShelf<Account> | null {
   const all = accounts
+    .filter((account) => !hidden.has(account.driver))
     .map((account) => ({
       account,
       windows: account.limits.windows.filter(showsWindow).map((window) => {

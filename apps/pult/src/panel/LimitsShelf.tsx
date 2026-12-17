@@ -1,4 +1,4 @@
-import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
+import { Separator, toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import type { LimitAccount } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useRef, useSyncExternalStore } from "react";
@@ -10,7 +10,12 @@ import {
 } from "../../view/usageProviders.tsx";
 import { limitsShelf, paceShare, type ShelfWindow } from "../limits/limits.ts";
 import { type LimitsState, limitsStore, refreshLimits } from "../limits/model.ts";
-import { limitsShowAll, setLimitsShowAll } from "../limits/shelf.ts";
+import {
+  limitsHiddenProviders,
+  limitsShowAll,
+  setLimitsProviderShown,
+  setLimitsShowAll,
+} from "../limits/shelf.ts";
 import { limitsWeekend } from "../limits/weekend.ts";
 import { EnvironmentChip } from "./DraftCard.tsx";
 import { closeShelf, ShelfHeader, ShelfToggle, useReveal } from "./shelves.tsx";
@@ -32,15 +37,18 @@ const refreshAction = toAction({
  * its right-click, its tooltip when each environment's limits were last
  * checked and the notices. The rows are no jump targets and do nothing on
  * click. `now` is the panel's minute clock, which the pace moves with, but
- * on the weekend (`pult.limits.weekend`, `paceShare`).
+ * on the weekend (`pult.limits.weekend`, `paceShare`). Its right-click lists
+ * each provider with an account, checked while the shelf shows it
+ * (`limitsHiddenProviders`).
  */
 export function LimitsShelf({ now }: { now: number }) {
   const limits = useSyncExternalStore(limitsStore.subscribe, limitsStore.get);
   const showAll = useSyncExternalStore(limitsShowAll.subscribe, limitsShowAll.get);
   const weekend = useSyncExternalStore(limitsWeekend.subscribe, limitsWeekend.get);
+  const hidden = useSyncExternalStore(limitsHiddenProviders.subscribe, limitsHiddenProviders.get);
   const element = useRef<HTMLLIElement>(null);
   useReveal("limits", element);
-  const shelf = limitsShelf(limits.accounts, now, showAll, weekend);
+  const shelf = limitsShelf(limits.accounts, now, showAll, weekend, hidden);
   if (shelf === null) return null;
   const several = limits.checks.length > 1;
   return (
@@ -49,7 +57,18 @@ export function LimitsShelf({ now }: { now: number }) {
         shelf="limits"
         label="Limits"
         title={headerTooltip(limits, now)}
-        menu={[refreshAction]}
+        menu={[
+          refreshAction,
+          new Separator(),
+          ...[...new Set(limits.accounts.map((account) => account.driver))].map((driver) =>
+            toAction({
+              id: `pult-shell.limitsProvider.${driver}`,
+              label: usageProvider(driver)?.label ?? String(driver),
+              checked: !hidden.has(driver),
+              run: () => setLimitsProviderShown(driver, hidden.has(driver)),
+            }),
+          ),
+        ]}
         onClose={() => {
           setLimitsShowAll(false);
           closeShelf("limits");

@@ -12,6 +12,8 @@ const HOUR = 60 * 60_000;
 const NONE: ReadonlySet<number> = new Set();
 /** Saturday and Sunday, the setting's default. */
 const SAT_SUN: ReadonlySet<number> = new Set([6, 0]);
+/** No provider unchecked in the shelf's menu. */
+const ALL: ReadonlySet<string> = new Set();
 
 /** A window `elapsed` of the way through its `hours`, with `usedPercent` spent; no reset clock with `elapsed` null. */
 function window(
@@ -34,8 +36,10 @@ function window(
   };
 }
 
+/** An account whose provider's driver is its key. */
 const account = (key: string, ...windows: ServerProviderUsageWindow[]) => ({
   key,
+  driver: key,
   limits: { windows },
 });
 
@@ -119,7 +123,7 @@ NodeTest.describe("limitsShelf", () => {
   NodeTest.test(
     "while any window warns, shows the warning windows alone, with Show more while others would show",
     () => {
-      NodeAssert.deepEqual(shape(limitsShelf(accounts, NOW, false, NONE)), {
+      NodeAssert.deepEqual(shape(limitsShelf(accounts, NOW, false, NONE, ALL)), {
         accounts: [["claude", ["session!"]]],
         warnings: 1,
         toggle: "all",
@@ -128,7 +132,7 @@ NodeTest.describe("limitsShelf", () => {
   );
 
   NodeTest.test("Show more shows every window with something spent, with Show less", () => {
-    NodeAssert.deepEqual(shape(limitsShelf(accounts, NOW, true, NONE)), {
+    NodeAssert.deepEqual(shape(limitsShelf(accounts, NOW, true, NONE, ALL)), {
       accounts: [
         ["claude", ["session!", "weekly"]],
         ["codex", ["weekly"]],
@@ -140,8 +144,8 @@ NodeTest.describe("limitsShelf", () => {
 
   NodeTest.test("with every shown window warning offers no Show more", () => {
     const warning = [account("claude", window("session", 99), window("weekly", 0))];
-    NodeAssert.equal(limitsShelf(warning, NOW, false, NONE)?.toggle, null);
-    NodeAssert.equal(limitsShelf(warning, NOW, true, NONE)?.toggle, null);
+    NodeAssert.equal(limitsShelf(warning, NOW, false, NONE, ALL)?.toggle, null);
+    NodeAssert.equal(limitsShelf(warning, NOW, true, NONE, ALL)?.toggle, null);
   });
 
   NodeTest.test(
@@ -149,7 +153,7 @@ NodeTest.describe("limitsShelf", () => {
     () => {
       const quiet = [accounts[1]!, accounts[2]!, account("claude", window("weekly", 20, 0.5))];
       for (const showAll of [false, true]) {
-        NodeAssert.deepEqual(shape(limitsShelf(quiet, NOW, showAll, NONE)), {
+        NodeAssert.deepEqual(shape(limitsShelf(quiet, NOW, showAll, NONE, ALL)), {
           accounts: [
             ["codex", ["weekly"]],
             ["claude", ["weekly"]],
@@ -163,11 +167,14 @@ NodeTest.describe("limitsShelf", () => {
 
   NodeTest.test("a window at 100% is spent, no warning; 96% to 99% still warns", () => {
     const windows = [100, 99, 96].map((used) => window(`w${used}`, used, 0.99));
-    NodeAssert.deepEqual(shape(limitsShelf([account("claude", ...windows)], NOW, false, NONE)), {
-      accounts: [["claude", ["w100~", "w99!", "w96!"]]],
-      warnings: 2,
-      toggle: null,
-    });
+    NodeAssert.deepEqual(
+      shape(limitsShelf([account("claude", ...windows)], NOW, false, NONE, ALL)),
+      {
+        accounts: [["claude", ["w100~", "w99!", "w96!"]]],
+        warnings: 2,
+        toggle: null,
+      },
+    );
   });
 
   NodeTest.test(
@@ -176,12 +183,12 @@ NodeTest.describe("limitsShelf", () => {
       const spent = [account("claude", window("weekly", 100, 0.5))];
       const quiet = [account("claude", window("weekly", 100, 0.5), window("session", 20, 0.5))];
       for (const showAll of [false, true]) {
-        NodeAssert.deepEqual(shape(limitsShelf(spent, NOW, showAll, NONE)), {
+        NodeAssert.deepEqual(shape(limitsShelf(spent, NOW, showAll, NONE, ALL)), {
           accounts: [["claude", ["weekly~"]]],
           warnings: 0,
           toggle: null,
         });
-        NodeAssert.deepEqual(shape(limitsShelf(quiet, NOW, showAll, NONE)), {
+        NodeAssert.deepEqual(shape(limitsShelf(quiet, NOW, showAll, NONE, ALL)), {
           accounts: [["claude", ["weekly~", "session"]]],
           warnings: 0,
           toggle: null,
@@ -194,7 +201,7 @@ NodeTest.describe("limitsShelf", () => {
     "beside a warning window, a spent one is listed with it, the others behind Show more",
     () => {
       const mixed = [...accounts, account("other", window("weekly", 100, 0.5))];
-      NodeAssert.deepEqual(shape(limitsShelf(mixed, NOW, false, NONE)), {
+      NodeAssert.deepEqual(shape(limitsShelf(mixed, NOW, false, NONE, ALL)), {
         accounts: [
           ["claude", ["session!"]],
           ["other", ["weekly~"]],
@@ -205,8 +212,20 @@ NodeTest.describe("limitsShelf", () => {
     },
   );
 
+  NodeTest.test(
+    "leaves an unchecked provider's accounts out, from the warnings and from whether there is a shelf",
+    () => {
+      NodeAssert.deepEqual(shape(limitsShelf(accounts, NOW, false, NONE, new Set(["claude"]))), {
+        accounts: [["codex", ["weekly"]]],
+        warnings: 0,
+        toggle: null,
+      });
+      NodeAssert.equal(limitsShelf(accounts, NOW, true, NONE, new Set(["claude", "codex"])), null);
+    },
+  );
+
   NodeTest.test("with nothing spent is no shelf, whatever is asked for", () => {
-    NodeAssert.equal(limitsShelf([accounts[2]!], NOW, false, NONE), null);
-    NodeAssert.equal(limitsShelf([accounts[2]!], NOW, true, NONE), null);
+    NodeAssert.equal(limitsShelf([accounts[2]!], NOW, false, NONE, ALL), null);
+    NodeAssert.equal(limitsShelf([accounts[2]!], NOW, true, NONE, ALL), null);
   });
 });

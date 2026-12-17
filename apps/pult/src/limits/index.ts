@@ -8,7 +8,7 @@ import { ConnectedContext } from "../connection/index.ts";
 import { showThreads } from "../panel/explorer.ts";
 import { limitsShelf } from "./limits.ts";
 import { limitsStore, refreshLimits, startLimitsModel } from "./model.ts";
-import { revealLimits } from "./shelf.ts";
+import { limitsHiddenProviders, revealLimits } from "./shelf.ts";
 import { limitsWeekend, registerLimitsWeekend, startLimitsWeekend } from "./weekend.ts";
 
 /**
@@ -34,7 +34,13 @@ export function registerLimits(): void {
       async run(accessor: ServicesAccessor): Promise<void> {
         const notifications = accessor.get(INotificationService);
         if (
-          limitsShelf(limitsStore.get().accounts, Date.now(), true, limitsWeekend.get()) === null
+          limitsShelf(
+            limitsStore.get().accounts,
+            Date.now(),
+            true,
+            limitsWeekend.get(),
+            limitsHiddenProviders.get(),
+          ) === null
         ) {
           notifications.info("Pult: no provider reports any usage of its limits.");
           return;
