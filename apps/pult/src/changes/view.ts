@@ -609,6 +609,13 @@ function isCopy(entry: Entry): boolean {
   return entry.checkout.worktree !== null && entry.sync?.monore != null;
 }
 
+/** The checkout's source control's name, by its environment too while several share it; the Source Control shelf's row's too. */
+function sourceControlName(entry: Entry): string {
+  const name = checkoutName(entry.checkout, isCopy(entry));
+  const environment = threadStore.distinguishing(entry.checkout.environmentId);
+  return environment === undefined ? name : `${name} (${environment})`;
+}
+
 /**
  * The source control of one checkout: its history on a server with the
  * fork's log, the server's two groups, of which one at most holds files,
@@ -760,6 +767,8 @@ class ChangesView {
   /** The thread the filter follows: the selection's, a Star's its current conversation, or the one `show` last named, until the selection changes. */
   private selection: ThreadSelection | null = null;
   private visible: boolean;
+  /** Whether the Source Control shelf is open, whose minimized list names every checkout with changes (`src/panel/SourceControlShelf.tsx`). */
+  private shelfOpen = false;
   /** Each thread's latest run's end, by `scopedKey`, as last seen. */
   private finished = new Map<string, string | null>();
   /** The decorated files, by `decorationKey`: what the view shows. */
@@ -880,10 +889,11 @@ class ChangesView {
           (target !== undefined && extUri.isEqualOrParent(target.resource, root)),
       ),
     );
-    // What changed while the page was away (a terminal, another editor, a commit) shows on its return, in what the view shows, or in the filter's checkout, which the badge counts alone; the other checkouts wait for their next read (a run's end, a watched file, Refresh Changes, the view shown).
+    // What changed while the page was away (a terminal, another editor, a commit) shows on its return, in what the view shows, in every checkout while the Source Control shelf is open, whose list names those with changes, or in the filter's checkout, which the badge counts alone; the other checkouts wait for their next read (a run's end, a watched file, Refresh Changes, the view shown).
     host.onDidChangeFocus((focused) => {
       if (focused) {
-        if (view.visible || view.filterThread() !== undefined) view.refreshScope(false);
+        if (view.visible || view.shelfOpen || view.filterThread() !== undefined)
+          view.refreshListed(false);
         rereadKept();
       }
     });
@@ -996,6 +1006,13 @@ class ChangesView {
     if (visible) this.refreshScope(false);
   }
 
+  /** The Source Control shelf opened, which reads every checkout its list may name, or closed. */
+  setShelfOpen(open: boolean): void {
+    if (open === this.shelfOpen) return;
+    this.shelfOpen = open;
+    if (open) this.readOutsideScope(false);
+  }
+
   /** Marks the checkouts whose root `touches` names as stale, reading them again once writes settle. */
   private filesChanged(touches: (root: URI) => boolean): void {
     this.markStale(
@@ -1024,6 +1041,18 @@ class ChangesView {
   /** Reads what the view shows again; `force` asks anew even for a checkout already being read, and for its status within its interval. */
   refreshScope(force: boolean): void {
     for (const entry of this.scope()) void this.refresh(entry, force, force);
+  }
+
+  /** Reads what the view shows again and, while the Source Control shelf is open, every other checkout's changes, which its list names those with changes of: the window's return and Refresh Changes. */
+  refreshListed(force: boolean): void {
+    this.refreshScope(force);
+    if (this.shelfOpen) this.readOutsideScope(force);
+  }
+
+  /** The changes of the checkouts the view does not show, which the Source Control shelf's rows count: their diffs alone, not their status, whose read fetches the upstream. */
+  private readOutsideScope(force: boolean): void {
+    const scope = new Set(this.scope());
+    for (const entry of this.entries.values()) if (!scope.has(entry)) void entry.reads.read(force);
   }
 
   /**
@@ -1227,6 +1256,21 @@ class ChangesView {
         ),
       );
     this.uncommitted = uncommitted;
+    setChanged(
+      [...this.entries.values()].flatMap((entry) =>
+        (entry.shown?.changes.length ?? 0) === 0
+          ? []
+          : [
+              {
+                key: entry.key,
+                environmentId: entry.checkout.environmentId,
+                root: entry.checkout.root,
+                name: sourceControlName(entry),
+                files: entry.shown?.changes.length ?? 0,
+              },
+            ],
+      ),
+    );
     setChangesCard(
       thread === undefined
         ? undefined
@@ -1251,15 +1295,10 @@ class ChangesView {
       URI.from({ scheme: "pult-scm-input", path: `/${++inputs}` }),
     );
     const copy = isCopy(entry);
-    const environment = threadStore.distinguishing(checkout.environmentId);
-    const name =
-      environment === undefined
-        ? checkoutName(checkout, copy)
-        : `${checkoutName(checkout, copy)} (${environment})`;
     const provider = new ChangesProvider(
       checkout,
       pultUri(checkout.environmentId, checkout.root),
-      name,
+      sourceControlName(entry),
       input,
       extUri,
     );
@@ -1860,11 +1899,24 @@ class ChangesView {
     await this.reveal();
   }
 
-  /** Source Control shown as the view now stands, read again if it showed already; showing it reads it otherwise. */
-  private async reveal(): Promise<void> {
+  /** Every checkout's changes, the filter dropped, `key`'s message box revealed and focused: a row of the Source Control shelf. */
+  async showCheckout(key: string): Promise<void> {
+    this.filtered = false;
+    // Opened without focus: the Changes pane's own focus lands in the first checkout's box, from which Focus Previous Input would move on to the one before it.
+    await this.reveal(false);
+    // A checkout whose changes went between the row's drawing and its click shows none revealed.
+    const repository = this.entries.get(key)?.registered?.repository;
+    if (repository === undefined) return;
+    this.services.scmView.focus(repository);
+    await this.services.commands.executeCommand("workbench.scm.action.focusPreviousInput");
+  }
+
+  /** Source Control shown as the view now stands, focused unless `focus` is false, read again if it showed already; showing it reads it otherwise. */
+  private async reveal(focus = true): Promise<void> {
     const shown = this.visible;
     this.render();
-    await this.services.commands.executeCommand("workbench.view.scm");
+    if (focus) await this.services.commands.executeCommand("workbench.view.scm");
+    else await this.views.openViewContainer(SCM_CONTAINER, false);
     if (shown) this.refreshScope(false);
   }
 
@@ -1942,6 +1994,7 @@ class ChangesView {
           ? null
           : { environmentId: thread.environmentId, threadId: thread.id, root: thread.checkoutRoot },
       visible: this.visible,
+      shelfOpen: this.shelfOpen,
       checkouts: [...this.entries.values()].map((entry) => ({
         environmentId: entry.checkout.environmentId,
         root: entry.checkout.root,
@@ -2170,6 +2223,48 @@ export function subscribeCheckoutSummaries(listener: () => void): () => void {
   return () => summaryListeners.delete(listener);
 }
 
+/** A checkout with changes, as the Source Control shelf lists it minimized (`src/panel/SourceControlShelf.tsx`). */
+export interface ChangedCheckout {
+  /** Its `checkoutKey`. */
+  readonly key: string;
+  readonly environmentId: string;
+  readonly root: string;
+  /** Its source control's name. */
+  readonly name: string;
+  /** The changes Source Control shows of it, as the Changes shelf counts them. */
+  readonly files: number;
+}
+
+let changed: ReadonlyArray<ChangedCheckout> = [];
+const changedListeners = new Set<() => void>();
+
+function setChanged(next: ReadonlyArray<ChangedCheckout>): void {
+  if (JSON.stringify(next) === JSON.stringify(changed)) return;
+  changed = next;
+  for (const listener of changedListeners) listener();
+}
+
+/** The checkouts with changes, in the store's order, as the changes view last rendered them. */
+export const changedCheckouts = {
+  get: () => changed,
+  subscribe(listener: () => void): () => void {
+    changedListeners.add(listener);
+    return () => changedListeners.delete(listener);
+  },
+};
+
+/** The Source Control shelf opened or closed: open, its list's checkouts are read on its opening, the window's return and Refresh Changes. */
+export function setChangesShelfOpen(open: boolean): void {
+  if (started === undefined)
+    throw new Error("Pult: the Source Control shelf was followed before the changes view started.");
+  void started.then((view) => view.setShelfOpen(open));
+}
+
+/** Every checkout's changes with `key`'s revealed (`ChangesView.showCheckout`). */
+export async function showCheckoutChanges(key: string): Promise<void> {
+  await (await started)?.showCheckout(key);
+}
+
 /** Runs the checkout's button as the Changes shelf does, while it still reads `shown` (`ChangesView.runButton`). */
 export async function runCheckoutButton(
   environmentId: string,
@@ -2374,7 +2469,7 @@ export function registerChanges(): void {
       }
 
       async run(): Promise<void> {
-        (await started)?.refreshScope(true);
+        (await started)?.refreshListed(true);
       }
     },
   );

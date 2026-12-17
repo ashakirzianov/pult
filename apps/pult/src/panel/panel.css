@@ -1313,9 +1313,9 @@
   opacity: 0.55;
 }
 
-/* A shelf's header over a stock container (`filesShelf.tsx`), in the sidebar part's header slot, which the part
+/* A shelf's header over a stock container (`filesShelf.tsx`, `SourceControlShelf.tsx`), in the sidebar part's header slot, which the part
    prepends before its title: ordered under the title, the top row, its header where a maximized shelf's is in the
-   Pult tab (`.pult-panel-cards`); the container's own toolbar in the top row hidden while it shows. */
+   Pult tab (`.pult-panel-cards`). */
 .part.sidebar:has(> .pult-shelf-slot) {
   display: flex;
   flex-direction: column;
@@ -1334,9 +1334,23 @@
   order: 2;
 }
 
+/* Files' toolbar alone, its actions in the header's menu; Source Control's stays as the tab has it, holding the Changes
+   view's own actions while that view shows alone, merged into the container. */
 .monaco-workbench:not(.pult-mode-vscode)
-  .part.sidebar:has(> .pult-shelf-slot)
+  .part.sidebar:has(> .pult-shelf-slot:not(.pult-shelf-slot-source-control))
   > .composite.title
   > .title-actions {
   visibility: hidden;
+}
+
+/* The Source Control shelf minimized (`SourceControlShelf.tsx`): its rows the Files shelf's, each checkout's count at its end; with none, a muted line. */
+.pult-source-control-count {
+  text-align: right;
+}
+
+.pult-source-control-none {
+  margin: 0;
+  padding: 4px calc(var(--pult-panel-inset) - 8px);
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
 }

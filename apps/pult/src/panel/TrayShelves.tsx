@@ -1,5 +1,7 @@
+import { getService, ICommandService } from "@codingame/monaco-vscode-api";
 import { useSyncExternalStore } from "react";
 
+import { changedCheckouts } from "../changes/view.ts";
 import { extensionRows } from "../extensions/index.ts";
 import { rowRef, shownRows } from "../extensions/ui.ts";
 import { shownPosted } from "./poster.ts";
@@ -54,10 +56,11 @@ const threadsSnapshot = () => threadStore.get();
  * The closed shelves' icons at the tray's left end (`rows.tsx`) in remembered
  * panel order, top group first, the Stars' none while Show Star is off; a
  * click opens the shelf in its remembered place and brings it into view, the Files shelf's maximized on Tree, as
- * its own maximize (`showTree`), closing again if it lists no file when Tree gives way. Each carries its shelf's count as
+ * its own maximize (`showTree`), closing again if it lists no file when Tree gives way, and Source Control's
+ * maximized on every checkout's changes (`pult-shell.showAllChanges`). Each carries its shelf's count as
  * an outlined badge in the icon’s colour, as Source Control's tab does (Inbox's
  * counting its rows, the secrets and posted asks among them), but Stars, whose asks
- * Inbox counts, Settled, whose count is in its tooltip, and Limits,
+ * Inbox counts, Source Control, whose tab counts, Settled, whose count is in its tooltip, and Limits,
  * whose badge is the count of warning windows, none while nothing warns;
  * dimmed with no badge while the shelf holds nothing; highlighted as the
  * open tab is while the shelf holds the selected card, the Stars' while a
@@ -96,6 +99,7 @@ export function TrayShelves() {
   const remembered = useSyncExternalStore(projectDrafts.subscribe, projectDrafts.get);
   const snoozed = useSyncExternalStore(snoozedDrafts.subscribe, snoozedDrafts.get);
   const dragging = useSyncExternalStore(shelfDrag.subscribe, shelfDrag.get) !== null;
+  const changed = useSyncExternalStore(changedCheckouts.subscribe, changedCheckouts.get);
   // Empty, the run shows only while a shelf is dragged, a place to drop it.
   if (closed.length === 0 && !dragging) return null;
   // Read on the selection's change, which re-renders the tray.
@@ -130,6 +134,14 @@ export function TrayShelves() {
           badge: undefined,
           empty: state.environments.length === 0 && files.length === 0,
           selected: selection === "explorer",
+          title: label,
+        };
+      case "sourceControl":
+        // No count: the stock tab's badge counts.
+        return {
+          badge: undefined,
+          empty: changed.length === 0,
+          selected: false,
           title: label,
         };
       case "inbox": {
@@ -210,10 +222,15 @@ export function TrayShelves() {
             aria-label={`Open the ${SHELF_ICONS[shelf].label} shelf`}
             className={`pult-panel-tab${selected ? " pult-panel-tab-active" : ""}${empty ? " pult-tray-shelf-empty" : ""}`}
             onClick={() => {
-              if (shelf !== "explorer") return void showThreads().then(() => openShelf(shelf));
-              // Opened here too, since in VS Code mode no Tree opens it.
+              if (shelf !== "explorer" && shelf !== "sourceControl")
+                return void showThreads().then(() => openShelf(shelf));
+              // Opened here too, since in VS Code mode no header opens it.
               openShelf(shelf);
-              void showTree({ byHand: false });
+              if (shelf === "explorer") void showTree({ byHand: false });
+              else
+                void getService(ICommandService).then((commands) =>
+                  commands.executeCommand("pult-shell.showAllChanges"),
+                );
             }}
           >
             <ShelfIcon icon={SHELF_ICONS[shelf].icon} />

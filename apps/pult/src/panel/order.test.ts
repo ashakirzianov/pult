@@ -4,6 +4,7 @@ import * as NodeTest from "node:test";
 
 import type { ShelfName } from "../threads/store.ts";
 import {
+  addSourceControl,
   closedShelves,
   closeIn,
   DEFAULT_SHELF_ORDER,
@@ -189,7 +190,7 @@ NodeTest.describe("jumpTargets", () => {
 
 NodeTest.describe("shelf order", () => {
   NodeTest.test("keeps a shelf's place when closed and reopened, including after restart", () => {
-    const docked = moveIn(DEFAULT_SHELF_ORDER, "working", "bottom");
+    const docked = moveIn(openIn(DEFAULT_SHELF_ORDER, "sourceControl"), "working", "bottom");
     const closed = closeIn(closeIn(docked, "working"), "explorer");
     const restored = parseShelfOrder(JSON.parse(JSON.stringify(closed)), PANEL_SHELVES);
     NodeAssert.ok(restored);
@@ -223,9 +224,9 @@ NodeTest.describe("shelf order", () => {
     "docks Working, Snoozed and Limits at the bottom, by default and once in a saved order, which gains Channels after Inbox",
     () => {
       NodeAssert.deepEqual(DEFAULT_SHELF_ORDER, {
-        top: ["stars", "explorer", "inbox", "channels", "settled"],
+        top: ["stars", "explorer", "sourceControl", "inbox", "channels", "settled"],
         bottom: ["working", "snoozed", "limits"],
-        closed: [],
+        closed: ["sourceControl"],
         maximized: null,
       });
       const saved = {
@@ -246,8 +247,29 @@ NodeTest.describe("shelf order", () => {
       const raised = moveIn(restored, "working", "top", "inbox");
       NodeAssert.deepEqual(
         parseShelfOrder(JSON.parse(JSON.stringify(raised)), PANEL_SHELVES)?.top,
-        ["working", "inbox", "channels", "stars", "settled"],
+        ["working", "inbox", "channels", "stars", "sourceControl", "settled"],
       );
+    },
+  );
+
+  NodeTest.test(
+    "gives an order kept before Source Control the shelf closed at its default place, after Files",
+    () => {
+      // The left panel's order as v4 kept it.
+      const v4 = {
+        top: ["stars", "explorer", "inbox", "channels", "settled"],
+        bottom: ["working", "snoozed", "limits"],
+        closed: ["limits"],
+        maximized: "inbox",
+      };
+      const parsed = parseShelfOrder(v4, PANEL_SHELVES);
+      NodeAssert.ok(parsed);
+      NodeAssert.deepEqual(addSourceControl(parsed), {
+        top: ["stars", "explorer", "sourceControl", "inbox", "channels", "settled"],
+        bottom: ["working", "snoozed", "limits"],
+        closed: ["limits", "sourceControl"],
+        maximized: "inbox",
+      });
     },
   );
 

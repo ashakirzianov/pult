@@ -11,6 +11,7 @@ import { flatStill } from "../stars/flat/star.ts";
 import markCss from "../stars/flat/star.css?raw";
 
 import {
+  addSourceControl,
   closedShelves,
   closeIn,
   DEFAULT_SHELF_ORDER,
@@ -39,6 +40,7 @@ const starMarkMask = `url("data:image/svg+xml,${encodeURIComponent(
 export const SHELF_ICONS: Record<PanelShelf, { readonly label: string; readonly icon: string }> = {
   stars: { label: "Stars", icon: STAR_MARK },
   explorer: { label: "Files", icon: "files" },
+  sourceControl: { label: "Source Control", icon: "source-control" },
   inbox: { label: "Inbox", icon: "inbox" },
   channels: { label: "Channels", icon: "comment-discussion" },
   working: { label: "Working", icon: "pulse" },
@@ -64,7 +66,8 @@ export function ShelfIcon({ icon, className = "" }: { icon: string; className?: 
 const OLD_ORDER_KEY = "pult-shell.panel.shelves";
 const V2_ORDER_KEY = "pult-shell.panel.shelves.v2";
 const V3_ORDER_KEY = "pult-shell.panel.shelves.v3";
-const ORDER_KEY = "pult-shell.panel.shelves.v4";
+const V4_ORDER_KEY = "pult-shell.panel.shelves.v4";
+const ORDER_KEY = "pult-shell.panel.shelves.v5";
 /** Where each shelf kept whether it was closed before the order, read once as the first closed list. */
 const legacyClosedKey = (shelf: PanelShelf) => `pult-shell.panel.${shelf}-closed`;
 
@@ -85,10 +88,17 @@ export function readShelfOrder<Name extends string>(
 function loadOrder(): ShelfOrder {
   if (localStorage.getItem(ORDER_KEY) !== null)
     return readShelfOrder(ORDER_KEY, PANEL_SHELVES, DEFAULT_SHELF_ORDER);
-  // v4 adds the maximized shelf, none in an order of v3 (`parseShelfOrder`).
-  const migrated = loadV3Order();
+  // v5 adds Source Control, closed, which an older order would take open.
+  const migrated = addSourceControl(loadV4Order());
   localStorage.setItem(ORDER_KEY, JSON.stringify(migrated));
   return migrated;
+}
+
+function loadV4Order(): ShelfOrder {
+  if (localStorage.getItem(V4_ORDER_KEY) !== null)
+    return readShelfOrder(V4_ORDER_KEY, PANEL_SHELVES, DEFAULT_SHELF_ORDER);
+  // v4 adds the maximized shelf, none in an order of v3 (`parseShelfOrder`).
+  return loadV3Order();
 }
 
 function loadV3Order(): ShelfOrder {

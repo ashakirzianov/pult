@@ -44,6 +44,7 @@ import { ExplorerShelf } from "./ExplorerShelf.tsx";
 import { selectionSnapshot, showingSettled } from "./jump.ts";
 import { JumpHint } from "./JumpHint.tsx";
 import { LimitsShelf } from "./LimitsShelf.tsx";
+import { SourceControlShelf } from "./SourceControlShelf.tsx";
 import {
   extensionRowKey,
   draftCards as draftCardsOf,
@@ -329,6 +330,8 @@ export function PanelView() {
         );
       case "explorer":
         return <ExplorerShelf key={name} environments={state.environments} />;
+      case "sourceControl":
+        return <SourceControlShelf key={name} />;
       case "inbox":
         return (
           <Shelf

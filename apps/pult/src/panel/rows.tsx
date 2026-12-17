@@ -23,6 +23,7 @@ import { createRoot } from "react-dom/client";
 import { updateOffer } from "../desktop/updates.ts";
 import { PANEL_ID } from "./explorer.ts";
 import { startFilesTree } from "./filesShelf.tsx";
+import { startSourceControlShelf } from "./SourceControlShelf.tsx";
 import { panelTabStore, PanelTabs, type PanelTabStore, type TabFit } from "./PanelTabs.tsx";
 import { TrayShelves } from "./TrayShelves.tsx";
 
@@ -257,6 +258,7 @@ export async function startPanelRows(): Promise<void> {
   panes.onDidPaneCompositeClose(follow);
   follow();
   await startFilesTree(sideBarPartView);
+  await startSourceControlShelf(sideBarPartView);
 }
 
 /**

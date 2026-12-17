@@ -5,6 +5,7 @@ import { scopedKey, type ShelfName, type ShellThread } from "../threads/store.ts
 export const PANEL_SHELVES = [
   "stars",
   "explorer",
+  "sourceControl",
   "inbox",
   "channels",
   "working",
@@ -41,12 +42,18 @@ export function dockStatusShelves(order: ShelfOrder): ShelfOrder {
   };
 }
 
+/** Source Control, in the top group, starts closed in the tray. */
 export const DEFAULT_SHELF_ORDER: ShelfOrder = dockStatusShelves({
   top: PANEL_SHELVES,
   bottom: [],
-  closed: [],
+  closed: ["sourceControl"],
   maximized: null,
 });
+
+/** An order kept before Source Control was a shelf (v4 and earlier), which `parseShelfOrder` gave it at its default place: closed there, as in the default. */
+export function addSourceControl(order: ShelfOrder): ShelfOrder {
+  return closeIn(order, "sourceControl");
+}
 
 /** Opens `shelf`, or asks it into view while it is open: either way another shelf maximized is minimized. */
 export function openIn<Name extends string>(
@@ -331,7 +338,7 @@ export interface PanelRows<File extends FileRef, Thread extends ThreadRef = Shel
  * rows left out, Inbox's rows (`inboxRows`), and the extensions' rows then the cards
  * of the Working, Snoozed and Settled shelves', the threads none while no
  * environment is held.
- * The Limits shelf's rows are none: they select nothing.
+ * The Source Control and Limits shelves' rows are none: they select nothing.
  */
 export function jumpTargets<File extends FileRef, Thread extends ThreadRef>(
   panel: PanelRows<File, Thread>,
@@ -368,6 +375,7 @@ export function jumpTargets<File extends FileRef, Thread extends ThreadRef>(
           ...extensionsOn("settled"),
           ...settledTail(on("settled"), panel.settledCount, panel.selection).map(threadTarget),
         ];
+      case "sourceControl":
       case "limits":
         return [];
     }
