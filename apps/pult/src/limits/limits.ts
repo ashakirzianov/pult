@@ -106,7 +106,9 @@ export interface LimitsShelf<Account extends AccountRef> {
  * counts in `warnings` nor by itself narrows the shelf. An account shows
  * while it has a window to show. The pace counts no time on the `weekend`
  * (`paceShare`). An account of a `hidden` provider, unchecked in the shelf's
- * menu, is left out before anything is counted.
+ * menu, is not listed and does not warn, but still counts towards the shelf
+ * being there, so its menu stays to check it again: with every spent
+ * provider unchecked the shelf lists no account.
  */
 export function limitsShelf<Account extends AccountRef>(
   accounts: ReadonlyArray<Account>,
@@ -115,8 +117,7 @@ export function limitsShelf<Account extends AccountRef>(
   weekend: ReadonlySet<number>,
   hidden: ReadonlySet<string>,
 ): LimitsShelf<Account> | null {
-  const all = accounts
-    .filter((account) => !hidden.has(account.driver))
+  const reporting = accounts
     .map((account) => ({
       account,
       windows: account.limits.windows.filter(showsWindow).map((window) => {
@@ -125,7 +126,8 @@ export function limitsShelf<Account extends AccountRef>(
       }),
     }))
     .filter((account) => account.windows.length > 0);
-  if (all.length === 0) return null;
+  if (reporting.length === 0) return null;
+  const all = reporting.filter(({ account }) => !hidden.has(account.driver));
   const listed = (window: ShelfWindow) => window.warning || window.spent;
   const shown = all.reduce((count, account) => count + account.windows.length, 0);
   const warnings = all.reduce(

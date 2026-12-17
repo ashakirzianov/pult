@@ -213,14 +213,17 @@ NodeTest.describe("limitsShelf", () => {
   );
 
   NodeTest.test(
-    "leaves an unchecked provider's accounts out, from the warnings and from whether there is a shelf",
+    "leaves an unchecked provider's accounts out and from the warnings, but keeps the shelf while they have something spent",
     () => {
       NodeAssert.deepEqual(shape(limitsShelf(accounts, NOW, false, NONE, new Set(["claude"]))), {
         accounts: [["codex", ["weekly"]]],
         warnings: 0,
         toggle: null,
       });
-      NodeAssert.equal(limitsShelf(accounts, NOW, true, NONE, new Set(["claude", "codex"])), null);
+      NodeAssert.deepEqual(
+        shape(limitsShelf(accounts, NOW, true, NONE, new Set(["claude", "codex"]))),
+        { accounts: [], warnings: 0, toggle: null },
+      );
     },
   );
 
