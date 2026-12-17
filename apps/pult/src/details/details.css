@@ -18,7 +18,8 @@
   box-sizing: border-box;
 }
 
-/* A Star's panel: its shelves, scrolling inside. */
+/* A Star's panel: its shelves, scrolling inside, its box reaching over its card's or column's left inset so a
+   shelf header's grip shows there (`.pult-shelf-grip`). */
 .pult-details-panel {
   display: flex;
   flex-direction: column;
@@ -26,6 +27,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  margin-left: calc(-1 * var(--pult-shelf-inset));
+  padding-left: var(--pult-shelf-inset);
 }
 
 .pult-details-shelves {

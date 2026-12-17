@@ -238,7 +238,7 @@ async function showChannelMenu(
  * conversation as a thread's tab among the Star's
  * (`pult-shell.openStarChannel`); an asleep channel opens its draft. A row's
  * right-click is its menu (`showChannelMenu`). A stale thread below a channel
- * (`isStaleThread`) is left out until the header's Show Inactive Threads.
+ * (`isStaleThread`) is left out until its menu's view option Show Inactive Threads.
  */
 function StarChannels({
   star,
@@ -263,7 +263,7 @@ function StarChannels({
     inactiveThreadsShown.subscribe,
     inactiveThreadsShown.get,
   );
-  const menu = [
+  const viewOptions = [
     toAction({
       id: "pult-shell.showInactiveThreads",
       label: "Show Inactive Threads",
@@ -272,7 +272,7 @@ function StarChannels({
     }),
   ];
   return (
-    <DetailsShelf name="channels" menu={menu}>
+    <DetailsShelf name="channels" viewOptions={viewOptions}>
       <ul className="pult-subagents-list" aria-label="Channels">
         {rows.channels.map(({ slug, thread, children }) => {
           const below = [

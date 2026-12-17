@@ -1,4 +1,5 @@
 import { getService, ICommandService } from "@codingame/monaco-vscode-api";
+import { type IAction, toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { extensionRows } from "../extensions/index.ts";
@@ -64,7 +65,6 @@ import {
   shelfDropHandlers,
   ShelfHeader,
   shelfOrder,
-  ShelfToggle,
   useReveal,
 } from "./shelves.tsx";
 import { SecretCard } from "./SecretCard.tsx";
@@ -314,16 +314,15 @@ export function PanelView() {
             key={name}
             name={name}
             empty={stars.length === 0}
-            actions={
-              <>
-                <ShelfToggle
-                  label={showSleeping ? "Hide sleeping" : "Show sleeping"}
-                  icon={showSleeping ? "eye-closed" : "eye"}
-                  onToggle={() => setSleepingStarsShown(!showSleeping)}
-                />
-                <NewAction title="New Star" command="pult-shell.createStar" />
-              </>
-            }
+            actions={[newAction("New Star", "pult-shell.createStar")]}
+            viewOptions={[
+              toAction({
+                id: "pult-shell.showSleepingStars",
+                label: "Show sleeping",
+                checked: showSleeping,
+                run: () => setSleepingStarsShown(!showSleeping),
+              }),
+            ]}
           >
             {starsOnShelf(stars).map(starCard)}
           </Shelf>
@@ -336,7 +335,7 @@ export function PanelView() {
             key={name}
             name={name}
             empty={inbox.length === 0}
-            actions={<NewAction title="New Thread" command="pult-shell.newThread" />}
+            actions={[newAction("New Thread", "pult-shell.newThread")]}
           >
             {inbox}
           </Shelf>
@@ -427,17 +426,19 @@ export function PanelView() {
  * cards (`children`) always all shown; closed, it leaves the panel, its icon
  * in the tray (`TrayShelves.tsx`), which is highlighted while the shelf
  * holds the selected card. Where it is persists in localStorage
- * (`shelves.tsx`). `actions` sit in its header before Close.
+ * (`shelves.tsx`). `actions` and `viewOptions` are its header's menu's.
  */
 function Shelf({
   name,
   empty,
   actions,
+  viewOptions,
   children,
 }: {
   name: "stars" | "inbox" | "channels" | "working" | "snoozed" | "settled";
   empty: boolean;
-  actions?: React.ReactNode;
+  actions?: ReadonlyArray<IAction>;
+  viewOptions?: ReadonlyArray<IAction>;
   children: React.ReactNode;
 }) {
   const element = useRef<HTMLLIElement>(null);
@@ -446,25 +447,20 @@ function Shelf({
   if (empty) return null;
   return (
     <li ref={element} className={`pult-shelf pult-shelf-${name}`} data-shelf={name}>
-      <ShelfHeader shelf={name} label={SHELF_ICONS[name].label} actions={actions} />
+      <ShelfHeader
+        shelf={name}
+        label={SHELF_ICONS[name].label}
+        actions={actions}
+        viewOptions={viewOptions}
+      />
       <ul className="pult-shelf-cards">{children}</ul>
     </li>
   );
 }
 
-/** A shelf header's plus, running `command`: the Stars' New Star, the Inbox's New Thread. */
-function NewAction({ title, command }: { title: string; command: string }) {
-  return (
-    <button
-      type="button"
-      className="pult-shelf-action"
-      title={title}
-      aria-label={title}
-      onClick={() => run(command)}
-    >
-      <i className="codicon codicon-add" aria-hidden />
-    </button>
-  );
+/** A shelf menu's action running `command`: the Stars' New Star, the Inbox's New Thread. */
+function newAction(label: string, command: string): IAction {
+  return toAction({ id: command, label, run: () => run(command) });
 }
 
 /**

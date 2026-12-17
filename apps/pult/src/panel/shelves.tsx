@@ -16,6 +16,7 @@ import {
   DEFAULT_SHELF_ORDER,
   dockStatusShelves,
   groupOf,
+  maximizeIn,
   moveIn,
   openIn,
   openShelves,
@@ -62,7 +63,8 @@ export function ShelfIcon({ icon, className = "" }: { icon: string; className?: 
 /** Where the shelves' order is kept, as upstream keeps its shelves' state. */
 const OLD_ORDER_KEY = "pult-shell.panel.shelves";
 const V2_ORDER_KEY = "pult-shell.panel.shelves.v2";
-const ORDER_KEY = "pult-shell.panel.shelves.v3";
+const V3_ORDER_KEY = "pult-shell.panel.shelves.v3";
+const ORDER_KEY = "pult-shell.panel.shelves.v4";
 /** Where each shelf kept whether it was closed before the order, read once as the first closed list. */
 const legacyClosedKey = (shelf: PanelShelf) => `pult-shell.panel.${shelf}-closed`;
 
@@ -83,9 +85,16 @@ export function readShelfOrder<Name extends string>(
 function loadOrder(): ShelfOrder {
   if (localStorage.getItem(ORDER_KEY) !== null)
     return readShelfOrder(ORDER_KEY, PANEL_SHELVES, DEFAULT_SHELF_ORDER);
-  const migrated = dockStatusShelves(loadV2Order());
+  // v4 adds the maximized shelf, none in an order of v3 (`parseShelfOrder`).
+  const migrated = loadV3Order();
   localStorage.setItem(ORDER_KEY, JSON.stringify(migrated));
   return migrated;
+}
+
+function loadV3Order(): ShelfOrder {
+  if (localStorage.getItem(V3_ORDER_KEY) !== null)
+    return readShelfOrder(V3_ORDER_KEY, PANEL_SHELVES, DEFAULT_SHELF_ORDER);
+  return dockStatusShelves(loadV2Order());
 }
 
 /** The order as v2 kept it, or as v2 migrated it from what came before; v3 docks its status shelves once. */
@@ -208,7 +217,7 @@ export function createShelves<Name extends string>(key: string, initial: ShelfOr
       const relativeTo = inGap ? (beforeBottom ? order.bottom[0] : undefined) : anchor?.name;
       const after = !inGap && anchor !== undefined && pointer > (anchor.start + anchor.end) / 2;
       const moved = moveIn(order, shelf, group, relativeTo ?? null, after);
-      next = vertical ? openIn(moved, shelf) : moved;
+      next = vertical && fromTray ? openIn(moved, shelf) : moved;
     }
     if (next === order) return null;
     const placed = vertical ? openShelves(next, group) : closedShelves(next);
@@ -239,6 +248,10 @@ export function createShelves<Name extends string>(key: string, initial: ShelfOr
     shelfOrder,
     shelfDrag,
     stickAction,
+    /** Draws `shelf` alone over the panel's shelves, or with null the panel as it was. */
+    maximizeShelf(shelf: Name | null): void {
+      update(maximizeIn(order, shelf));
+    },
     trayMenu(shelf: Name) {
       return (event: React.MouseEvent) => {
         event.preventDefault();
@@ -248,7 +261,7 @@ export function createShelves<Name extends string>(key: string, initial: ShelfOr
     closeShelf(shelf: Name): void {
       update(closeIn(order, shelf));
     },
-    /** Opens the shelf in its remembered place and brings it into view. */
+    /** Opens the shelf in its remembered place and brings it into view, minimizing another maximized. */
     openShelf(shelf: Name): void {
       reveal = { shelf, serial: (reveal?.serial ?? 0) + 1 };
       update(openIn(order, shelf));
@@ -326,6 +339,7 @@ export const {
   shelfDrag,
   closeShelf,
   openShelf,
+  maximizeShelf,
   trayMenu,
   shelfDragHandlers,
   shelfDropHandlers,
@@ -333,7 +347,7 @@ export const {
   useReveal,
 } = panelShelves;
 
-/** A left panel shelf's header (`ShelfHeaderFrame`), its icon its tray icon's and its Close and drag the Pult tab's. */
+/** A left panel shelf's header (`ShelfHeaderFrame`), its icon its tray icon's and its Close, maximize and drag the Pult tab's. */
 export function ShelfHeader({
   shelf,
   onClose = () => closeShelf(shelf),
@@ -341,122 +355,104 @@ export function ShelfHeader({
   ...rest
 }: Omit<
   ComponentProps<typeof ShelfHeaderFrame>,
-  "id" | "drag" | "onClose" | "icon" | "stickAction"
+  "drag" | "onClose" | "icon" | "stickAction" | "maximized" | "onMaximize"
 > & {
   shelf: PanelShelf;
   onClose?: () => void;
   /** A codicon before the label, the shelf's own by default. */
   icon?: string;
 }) {
+  const maximized = useSyncExternalStore(shelfOrder.subscribe, shelfOrder.get).maximized === shelf;
   return (
     <ShelfHeaderFrame
-      id={shelf}
       icon={icon}
       onClose={onClose}
       drag={shelfDragHandlers(shelf)}
       stickAction={() => panelShelves.stickAction(shelf)}
+      maximized={maximized}
+      onMaximize={() => maximizeShelf(maximized ? null : shelf)}
       {...rest}
     />
   );
 }
 
-/** A text action that shows its icon when the shelf is too narrow for the label. */
-export function ShelfToggle({
-  label,
-  icon,
-  onToggle,
-}: {
-  label: string;
-  icon: string;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="pult-shelf-action pult-shelf-action-text"
-      aria-label={label}
-      title={label}
-      onClick={onToggle}
-    >
-      <i className={`codicon codicon-${icon}`} aria-hidden />
-      <span>{label}</span>
-    </button>
-  );
-}
-
 /**
- * A shelf's header in either panel: its label,
- * its `actions` and Close, shown on hover or keyboard focus; its right-click
- * its `menu`, then placement and Close Shelf. `title` is its tooltip. `icon` leads the
- * label. With `onOpen`, the label is a button running it, `openTitle` its
- * tooltip, highlighted while `selected`: the Explorer shelf's, opening the
- * Explorer tab. Dragged, it moves the shelf (`drag`, `shelfDragHandlers`).
+ * A shelf's header in either panel: the `::` grip, its icon and its label,
+ * then `status`, then Maximize (or Minimize while `maximized`) and Close; the
+ * grip and the buttons show on hover or keyboard focus. A click on the label
+ * opens the shelf's menu under it: Stick to top or bottom, then the shelf's
+ * `actions`, then its `viewOptions`, checkable (`checked`). `title` is its
+ * tooltip; highlighted while `selected`. Dragged anywhere, it moves the shelf
+ * (`drag`, `shelfDragHandlers`).
  */
 export function ShelfHeaderFrame({
-  id,
   label,
   title,
-  actions = null,
-  menu = [],
+  status = null,
+  actions = [],
+  viewOptions = [],
   onClose,
   stickAction,
+  maximized,
+  onMaximize,
   icon,
   drag,
-  onOpen,
-  openTitle,
   selected = false,
 }: {
-  id: string;
   label: string;
   title?: string | undefined;
-  actions?: React.ReactNode;
-  menu?: ReadonlyArray<IAction>;
+  /** Text after the label, never a button. */
+  status?: React.ReactNode;
+  actions?: ReadonlyArray<IAction>;
+  viewOptions?: ReadonlyArray<IAction>;
   onClose: () => void;
   stickAction: () => IAction;
+  maximized: boolean;
+  onMaximize: () => void;
   icon: string;
   drag: { draggable: boolean; onDragStart(event: React.DragEvent): void; onDragEnd(): void };
-  onOpen?: (() => void) | undefined;
-  openTitle?: string | undefined;
   selected?: boolean;
 }) {
-  const heading = (
-    <>
-      <ShelfIcon icon={icon} className="pult-shelf-icon" />
-      <span className="pult-shelf-label">{label}</span>
-    </>
-  );
+  const openMenu = (anchor: HTMLElement) => {
+    const groups = [[stickAction()], actions, viewOptions].filter((group) => group.length > 0);
+    void showShelfMenu(
+      anchor,
+      groups.flatMap((group, index) => (index === 0 ? group : [new Separator(), ...group])),
+    );
+  };
+  const maximize = maximized ? "Minimize" : "Maximize";
   return (
     <div
-      className={`pult-shelf-header pult-shelf-header-closable${selected ? " pult-shelf-header-selected" : ""}`}
+      className={`pult-shelf-header${selected ? " pult-shelf-header-selected" : ""}${maximized ? " pult-shelf-header-maximized" : ""}`}
       title={title}
       {...drag}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        void showShelfMenu({ x: event.clientX, y: event.clientY }, [
-          ...menu,
-          ...(menu.length > 0 ? [new Separator()] : []),
-          stickAction(),
-          toAction({ id: `pult-shell.closeShelf.${id}`, label: "Close Shelf", run: onClose }),
-        ]);
-      }}
     >
-      {onOpen === undefined ? (
-        <>
-          {heading}
-          <span className="pult-shelf-spacer" aria-hidden />
-        </>
-      ) : (
-        <button
-          type="button"
-          className="pult-shelf-open"
-          title={openTitle}
-          aria-current={selected || undefined}
-          onClick={onOpen}
-        >
-          {heading}
-        </button>
-      )}
-      {actions}
+      <i className="codicon codicon-gripper pult-shelf-grip" aria-hidden />
+      <ShelfIcon icon={icon} className="pult-shelf-icon" />
+      <button
+        type="button"
+        className="pult-shelf-label"
+        aria-haspopup="menu"
+        aria-label={`${label} shelf menu`}
+        aria-current={selected || undefined}
+        onClick={(event) => openMenu(event.currentTarget)}
+      >
+        {label}
+      </button>
+      <span className="pult-shelf-spacer" aria-hidden />
+      {status}
+      <button
+        type="button"
+        className="pult-shelf-action"
+        title={maximize}
+        aria-label={`${maximize} the ${label} shelf`}
+        onClick={onMaximize}
+      >
+        <i
+          className={`codicon codicon-${maximized ? "screen-normal" : "screen-full"}`}
+          aria-hidden
+        />
+      </button>
       <button
         type="button"
         className="pult-shelf-action"
@@ -471,7 +467,7 @@ export function ShelfHeaderFrame({
 }
 
 async function showShelfMenu(
-  anchor: { x: number; y: number },
+  anchor: { x: number; y: number } | HTMLElement,
   actions: ReadonlyArray<IAction>,
 ): Promise<void> {
   const menus = await getService(IContextMenuService);

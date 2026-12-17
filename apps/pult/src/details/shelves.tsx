@@ -1,5 +1,5 @@
 import type { IAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
-import { useRef } from "react";
+import { useRef, useSyncExternalStore } from "react";
 
 import { createShelves, readShelfOrder, ShelfHeaderFrame } from "../panel/shelves.tsx";
 
@@ -68,44 +68,50 @@ export const DETAILS_SHELF_ICONS: Record<
 /** The right panel's shelves, one order for every subject, as the left panel's (`createShelves`). */
 export const detailsShelves = createShelves(
   SHELVES_KEY,
-  readShelfOrder(SHELVES_KEY, DETAILS_SHELVES, { top: DETAILS_SHELVES, bottom: [], closed: [] }),
+  readShelfOrder(SHELVES_KEY, DETAILS_SHELVES, {
+    top: DETAILS_SHELVES,
+    bottom: [],
+    closed: [],
+    maximized: null,
+  }),
 );
 
-/** An open shelf of the right panel: its header, with `status` before its Close and `onOpen` its click, over its rows. */
+/** An open shelf of the right panel: its header, with `status` after its label and `actions` and then
+ * `viewOptions` in its menu, over its rows. */
 export function DetailsShelf({
   name,
   status = null,
   className = "",
-  onOpen,
-  openTitle,
-  menu,
+  actions,
+  viewOptions,
   children,
 }: {
   name: DetailsShelfName;
   status?: React.ReactNode;
-  /** Its header's right-click items, before placement and Close Shelf. */
-  menu?: ReadonlyArray<IAction>;
   className?: string;
-  onOpen?: () => void;
-  openTitle?: string;
+  actions?: ReadonlyArray<IAction>;
+  viewOptions?: ReadonlyArray<IAction>;
   children: React.ReactNode;
 }) {
   const element = useRef<HTMLLIElement>(null);
   detailsShelves.useReveal(name, element);
+  const maximized =
+    useSyncExternalStore(detailsShelves.shelfOrder.subscribe, detailsShelves.shelfOrder.get)
+      .maximized === name;
   const { label, icon } = DETAILS_SHELF_ICONS[name];
   return (
     <li ref={element} className={`pult-shelf pult-details-shelf ${className}`} data-shelf={name}>
       <ShelfHeaderFrame
-        id={`details.${name}`}
         label={label}
         icon={icon}
-        actions={status}
-        menu={menu}
+        status={status}
+        actions={actions}
+        viewOptions={viewOptions}
         drag={detailsShelves.shelfDragHandlers(name)}
         stickAction={() => detailsShelves.stickAction(name)}
         onClose={() => detailsShelves.closeShelf(name)}
-        onOpen={onOpen}
-        openTitle={openTitle}
+        maximized={maximized}
+        onMaximize={() => detailsShelves.maximizeShelf(maximized ? null : name)}
       />
       {children}
     </li>

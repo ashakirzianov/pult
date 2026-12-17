@@ -1,4 +1,4 @@
-import { Separator, toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
+import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import type { LimitAccount } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useRef, useSyncExternalStore } from "react";
@@ -18,28 +18,21 @@ import {
 } from "../limits/shelf.ts";
 import { limitsWeekend } from "../limits/weekend.ts";
 import { EnvironmentChip } from "./DraftCard.tsx";
-import { closeShelf, ShelfHeader, ShelfToggle, useReveal } from "./shelves.tsx";
-
-const refreshAction = toAction({
-  id: "pult-shell.refreshUsageLimits",
-  label: "Refresh Usage Limits",
-  run: () => refreshLimits(),
-});
+import { closeShelf, ShelfHeader, useReveal } from "./shelves.tsx";
 
 /**
  * The Limits shelf (monore `pult/tasks/provider-limits-page.task`):
  * the provider accounts' usage windows with something spent, open until
  * closed, when its icon goes to the tray (`TrayShelves.tsx`), badged with the
  * count of warning windows; while any warns the warning and the spent windows
- * alone, with Show more in the header, else every window with something
+ * alone, with Show more a view option of its header's menu, else every window with something
  * spent, and gone while none has (`limitsShelf`). A spent window, at 100%,
- * is no warning: its row is dimmed, not in the warning colour. Refresh is the header's hover action and in
- * its right-click, its tooltip when each environment's limits were last
- * checked and the notices. The rows are no jump targets and do nothing on
- * click. `now` is the panel's minute clock, which the pace moves with, but
- * on the weekend (`pult.limits.weekend`, `paceShare`). Its right-click lists
- * each provider with an account, checked while the shelf shows it
- * (`limitsHiddenProviders`).
+ * is no warning: its row is dimmed, not in the warning colour. Refresh is the menu's action,
+ * spinning in the header while it runs; the menu's view options are each provider with an
+ * account, checked while the shelf shows it (`limitsHiddenProviders`), then Show more. The
+ * header's tooltip says when each environment's limits were last checked and the notices.
+ * The rows are no jump targets and do nothing on click. `now` is the panel's minute clock,
+ * which the pace moves with, but on the weekend (`pult.limits.weekend`, `paceShare`).
  */
 export function LimitsShelf({ now }: { now: number }) {
   const limits = useSyncExternalStore(limitsStore.subscribe, limitsStore.get);
@@ -57,9 +50,28 @@ export function LimitsShelf({ now }: { now: number }) {
         shelf="limits"
         label="Limits"
         title={headerTooltip(limits, now)}
-        menu={[
-          refreshAction,
-          new Separator(),
+        status={
+          limits.refreshing ? (
+            <i
+              className="codicon codicon-refresh codicon-modifier-spin pult-limits-refreshing"
+              role="status"
+              aria-label="Refreshing usage limits"
+            />
+          ) : undefined
+        }
+        onClose={() => {
+          setLimitsShowAll(false);
+          closeShelf("limits");
+        }}
+        actions={[
+          toAction({
+            id: "pult-shell.refreshUsageLimits",
+            label: "Refresh Usage Limits",
+            enabled: !limits.refreshing,
+            run: () => refreshLimits(),
+          }),
+        ]}
+        viewOptions={[
           ...[...new Set(limits.accounts.map((account) => account.driver))].map((driver) =>
             toAction({
               id: `pult-shell.limitsProvider.${driver}`,
@@ -68,35 +80,17 @@ export function LimitsShelf({ now }: { now: number }) {
               run: () => setLimitsProviderShown(driver, hidden.has(driver)),
             }),
           ),
+          ...(shelf.toggle === null
+            ? []
+            : [
+                toAction({
+                  id: "pult-shell.showMoreLimits",
+                  label: "Show more",
+                  checked: showAll,
+                  run: () => setLimitsShowAll(!showAll),
+                }),
+              ]),
         ]}
-        onClose={() => {
-          setLimitsShowAll(false);
-          closeShelf("limits");
-        }}
-        actions={
-          <>
-            {shelf.toggle === null ? null : (
-              <ShelfToggle
-                label={shelf.toggle === "all" ? "Show more" : "Show less"}
-                icon={showAll ? "chevron-up" : "chevron-down"}
-                onToggle={() => setLimitsShowAll(!showAll)}
-              />
-            )}
-            <button
-              type="button"
-              className="pult-shelf-action pult-limits-refresh"
-              title="Refresh Usage Limits"
-              aria-label="Refresh usage limits"
-              disabled={limits.refreshing}
-              onClick={() => void refreshLimits()}
-            >
-              <i
-                className={`codicon codicon-refresh${limits.refreshing ? " codicon-modifier-spin" : ""}`}
-                aria-hidden
-              />
-            </button>
-          </>
-        }
       />
       <ul className="pult-shelf-cards pult-limits">
         {shelf.accounts.map(({ account, windows }) => (

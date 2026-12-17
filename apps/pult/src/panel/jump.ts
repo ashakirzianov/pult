@@ -35,10 +35,11 @@ import {
   jumpTargets,
   type JumpTarget,
   openShelves,
+  type PanelShelf,
   SETTLED_TAIL_INITIAL_COUNT,
   starKey,
 } from "./order.ts";
-import { shelfOrder } from "./shelves.tsx";
+import { maximizeShelf, shelfOrder } from "./shelves.tsx";
 import { sleepingStarsShown, starsOnShelf } from "./starShelf.ts";
 
 /** What the editor part shows, as a stable snapshot: a thread's key, a project's draft's (`draftKey`), a Star's (`starKey`), `explorer` for the Explorer workspace, or nothing. */
@@ -78,8 +79,13 @@ export function showingSettled(count: number): void {
   settledCount = count;
 }
 
-/** The panel's rows Cmd+1 to Cmd+9 reach, read from the stores the panel renders, whether or not it shows. */
-function currentTargets(): JumpTarget<URI>[] {
+/** The panel's rows Cmd+1 to Cmd+9 reach, read from the stores the panel renders, whether or not it shows; with `open`, those shelves' alone. */
+function currentTargets(
+  open: ReadonlyArray<PanelShelf> = [
+    ...openShelves(shelfOrder.get(), "top"),
+    ...openShelves(shelfOrder.get(), "bottom"),
+  ],
+): JumpTarget<URI>[] {
   const { environments, threads } = threadStore.get();
   const environmentIds = environments.map((environment) => environment.id);
   return jumpTargets({
@@ -96,7 +102,7 @@ function currentTargets(): JumpTarget<URI>[] {
     ),
     threads,
     selection: selectedCardKey(),
-    open: [...openShelves(shelfOrder.get(), "top"), ...openShelves(shelfOrder.get(), "bottom")],
+    open,
     settledCount,
   });
 }
@@ -175,7 +181,7 @@ function followJumpKeys(): void {
     if (digit === undefined) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) void jump(currentTargets()[Number(digit) - 1]);
+    if (!event.repeat) void jumpTo(Number(digit) - 1);
   };
   // Capturing on the window, ahead of the workbench and the thread view, which stop some keys.
   window.addEventListener("keydown", onKey, true);
@@ -190,6 +196,19 @@ function followJumpKeys(): void {
   starEnabled.subscribe(refreshHints);
   sleepingStarsShown.subscribe(refreshHints);
   secretStore.subscribe(refreshHints);
+}
+
+/** The Nth row's jump; a row of a shelf behind the maximized one minimizes it first. */
+function jumpTo(index: number): Promise<void> {
+  const target = currentTargets()[index];
+  const { maximized } = shelfOrder.get();
+  if (
+    target !== undefined &&
+    maximized !== null &&
+    !currentTargets([maximized]).some((each) => each.key === target.key)
+  )
+    maximizeShelf(null);
+  return jump(target);
 }
 
 function jump(target: JumpTarget<URI> | undefined): Promise<void> {
@@ -247,7 +266,7 @@ export function registerJumps(): void {
         }
 
         run(): Promise<void> {
-          return jump(currentTargets()[index]);
+          return jumpTo(index);
         }
       },
     );

@@ -166,7 +166,7 @@ let provisional: { dispose(): void } | undefined;
  * every environment's folder with it; the shelf closed again if the sidebar
  * switches from the tab while the Explorer workspace has no open file, so a
  * look at the folders leaves the panel and the tray as they were, its icon
- * back in its place.
+ * back in its place, save a maximized shelf, which the opening minimized.
  */
 export async function openExplorerShelf(): Promise<void> {
   provisional?.dispose();

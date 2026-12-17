@@ -1,4 +1,5 @@
 import { getService, ICommandService } from "@codingame/monaco-vscode-api";
+import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import { useSyncExternalStore } from "react";
 
 import {
@@ -319,8 +320,8 @@ function changesLine(summary: CheckoutSummary): string {
 }
 
 /**
- * The thread's checkout, while it is a repository: its header opening the
- * changes view narrowed to the thread (`pult-shell.showChanges`), its Branch
+ * The thread's checkout, while it is a repository: its menu's Show Changes
+ * opening the changes view narrowed to the thread (`pult-shell.showChanges`), its Branch
  * as a word, its Changes, a click opening that view too, and the one button
  * Source Control shows for the checkout (`checkoutSummary`), its message the
  * server's.
@@ -348,7 +349,10 @@ function ThreadChanges({
       : [{ key: "changes", icon: "diff", label: changesLine(summary), open: show }]),
   ];
   return (
-    <DetailsShelf name="changes" onOpen={show} openTitle="Show the thread's changes">
+    <DetailsShelf
+      name="changes"
+      actions={[toAction({ id: "pult-shell.showChangesShelf", label: "Show Changes", run: show })]}
+    >
       <DetailsRows label="Changes" rows={rows} />
       {summary === undefined ? null : (
         <div className="pult-details-button-row">

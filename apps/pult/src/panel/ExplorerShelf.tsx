@@ -1,4 +1,5 @@
 import { getService, ICommandService } from "@codingame/monaco-vscode-api";
+import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import type { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { useRef, useSyncExternalStore } from "react";
 
@@ -29,10 +30,10 @@ function run(command: string, ...args: unknown[]): void {
  * hover shows (`closeExplorerFile`); files of no held environment
  * last (`explorerEntries`). While the workspace is selected, its active file's row is
  * highlighted, or with none listed the environment's explored last. The
- * files' rows are among the jumps (`jump.ts`). The header and the
+ * files' rows are among the jumps (`jump.ts`). The header's menu and the
  * environments' rows are the way to the Explorer tab, which has no button in
- * the tray in Pult's mode: the header opens it at every environment's folder,
- * and is highlighted while the workspace is selected and no row is. With one
+ * the tray in Pult's mode: its Open Explorer opens it at every environment's folder,
+ * and the header is highlighted while the workspace is selected and no row is. With one
  * environment held, the header is that environment's row, its name and
  * icon, its files nested under it (`explorerEntries`).
  */
@@ -58,12 +59,13 @@ export function ExplorerShelf({ environments }: { environments: ReadonlyArray<Sh
         shelf="explorer"
         label={only === undefined ? "Explorer" : only.name}
         icon={only === undefined ? undefined : "root-folder"}
-        onOpen={() => void exploreEnvironment(undefined)}
-        openTitle={
-          only === undefined
-            ? "Explore every environment's projects"
-            : `Explore ${only.name}'s projects`
-        }
+        actions={[
+          toAction({
+            id: "pult-shell.showExplorer",
+            label: "Open Explorer",
+            run: () => exploreEnvironment(undefined),
+          }),
+        ]}
         selected={
           explorerSelected() &&
           (highlighted === undefined || !entries.some((entry) => entry.key === highlighted))

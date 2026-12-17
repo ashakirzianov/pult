@@ -17,11 +17,12 @@ export type PanelShelf = (typeof PANEL_SHELVES)[number];
 
 export type ShelfGroup = "top" | "bottom";
 
-/** The panel's order, with closed shelves keeping their place in their group. */
+/** The panel's order, with closed shelves keeping their place in their group, and the open shelf it draws alone, if any. */
 export interface ShelfOrder<Name extends string = PanelShelf> {
   readonly top: ReadonlyArray<Name>;
   readonly bottom: ReadonlyArray<Name>;
   readonly closed: ReadonlyArray<Name>;
+  readonly maximized: Name | null;
 }
 
 /** The shelves of the threads' and the limits' status, which sit in the bottom group by default. */
@@ -44,22 +45,41 @@ export const DEFAULT_SHELF_ORDER: ShelfOrder = dockStatusShelves({
   top: PANEL_SHELVES,
   bottom: [],
   closed: [],
+  maximized: null,
 });
 
+/** Opens `shelf`, or asks it into view while it is open: either way another shelf maximized is minimized. */
 export function openIn<Name extends string>(
   order: ShelfOrder<Name>,
   shelf: Name,
 ): ShelfOrder<Name> {
-  if (!order.closed.includes(shelf)) return order;
-  return { ...order, closed: order.closed.filter((each) => each !== shelf) };
+  const minimized =
+    order.maximized === null || order.maximized === shelf ? order : { ...order, maximized: null };
+  if (!minimized.closed.includes(shelf)) return minimized;
+  return { ...minimized, closed: minimized.closed.filter((each) => each !== shelf) };
 }
 
+/** Closes `shelf`; the maximized one closed, the others return. */
 export function closeIn<Name extends string>(
   order: ShelfOrder<Name>,
   shelf: Name,
 ): ShelfOrder<Name> {
   if (order.closed.includes(shelf)) return order;
-  return { ...order, closed: [...order.closed, shelf] };
+  return {
+    ...order,
+    closed: [...order.closed, shelf],
+    maximized: order.maximized === shelf ? null : order.maximized,
+  };
+}
+
+/** Draws the open `shelf` alone over the panel's shelves, or with null the panel as it was. */
+export function maximizeIn<Name extends string>(
+  order: ShelfOrder<Name>,
+  shelf: Name | null,
+): ShelfOrder<Name> {
+  if (shelf !== null && order.closed.includes(shelf))
+    throw new Error(`Pult: maximizing the closed shelf ${shelf}.`);
+  return order.maximized === shelf ? order : { ...order, maximized: shelf };
 }
 
 export function openShelves<Name extends string>(
@@ -98,17 +118,18 @@ export function moveIn<Name extends string>(
 }
 
 /**
- * Read the current or immediately preceding storage format, a shelf it lacks
+ * Read the current or a preceding storage format, a shelf it lacks
  * (one added since it was saved) at its default place in the top group, the
  * default one: after the nearest shelf before it in `names`, the default
- * order, that the top group holds, else first.
+ * order, that the top group holds, else first. An order saved before
+ * shelves maximized (the left panel's v3) has none maximized.
  */
 export function parseShelfOrder<Name extends string>(
   stored: unknown,
   names: ReadonlyArray<Name>,
 ): ShelfOrder<Name> | null {
   if (typeof stored !== "object" || stored === null) return null;
-  const { top, bottom, open, closed } = stored as Record<string, unknown>;
+  const { top, bottom, open, closed, maximized = null } = stored as Record<string, unknown>;
   if (!Array.isArray(closed)) return null;
   const groups =
     Array.isArray(top) && Array.isArray(bottom)
@@ -123,7 +144,8 @@ export function parseShelfOrder<Name extends string>(
     new Set(all).size === all.length &&
     all.every((shelf) => names.includes(shelf as Name)) &&
     new Set(closed).size === closed.length &&
-    closed.every((shelf) => all.includes(shelf));
+    closed.every((shelf) => all.includes(shelf)) &&
+    (maximized === null || (all.includes(maximized) && !closed.includes(maximized)));
   if (!valid) return null;
   const order = { top: [...(groups.top as Name[])], bottom: [...(groups.bottom as Name[])] };
   for (const [index, shelf] of names.entries()) {
@@ -131,7 +153,7 @@ export function parseShelfOrder<Name extends string>(
     const before = names.slice(0, index).findLast((each) => order.top.includes(each));
     order.top.splice(before === undefined ? 0 : order.top.indexOf(before) + 1, 0, shelf);
   }
-  return { ...order, closed: closed as Name[] };
+  return { ...order, closed: closed as Name[], maximized: maximized as Name | null };
 }
 
 /** Upstream's settled tail: this many settled threads at first, then a page more per click. */

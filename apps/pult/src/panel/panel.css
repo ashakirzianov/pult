@@ -25,7 +25,8 @@
   font-size: 13px;
 }
 
-/* The gap between shelf groups fills the room the shelves leave. */
+/* The gap between shelf groups fills the room the shelves leave. Inset by padding, not margin, so a header's grip
+   shows in the inset, inside the scrolling box. */
 .pult-panel-cards {
   /* For the drop line (`ShelfDropLine`). */
   position: relative;
@@ -35,8 +36,8 @@
   box-sizing: border-box;
   min-height: 0;
   overflow-y: auto;
-  margin: 0 var(--pult-shelf-inset) 4px;
-  padding: 0;
+  margin: 0 0 4px;
+  padding: 0 var(--pult-shelf-inset);
   list-style: none;
 }
 
@@ -368,6 +369,18 @@
   flex: 1 0 0;
 }
 
+/* A maximized shelf (`ShelfHeaderFrame`) drawn alone over the panel's room for shelves; while it draws nothing the
+   panel is drawn as it was. */
+:is(.pult-panel-cards, .pult-details-shelves):has(> .pult-shelf > .pult-shelf-header-maximized)
+  > :not(.pult-shelf:has(> .pult-shelf-header-maximized)) {
+  display: none;
+}
+
+:is(.pult-panel-cards, .pult-details-shelves) > .pult-shelf:has(> .pult-shelf-header-maximized) {
+  flex: 1 0 auto;
+  margin-top: 0;
+}
+
 /* Keep both sides of the boundary reachable even when open shelves fill the panel. */
 .pult-shelf-dragging > .pult-shelf-gap {
   min-height: 28px;
@@ -378,56 +391,37 @@
   margin-top: 6px;
 }
 
+/* A shelf's header: the grip in the inset left of its icon, the icon, the label (its menu's button), then its
+   status, Maximize and Close; the grip and the buttons show on hover or keyboard focus. */
 .pult-shelf-header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   height: 28px;
-  /* Its icon at the panel's inset, past the cards' 8px. */
-  padding: 0 8px 0 calc(var(--pult-panel-inset) - 8px);
-  border: none;
+  /* Its icon at the panel's inset, past the cards' 8px; its last button as far from the edge as an open file's
+     Close (`.pult-explorer-file-close`). */
+  padding: 0 4px 0 calc(var(--pult-panel-inset) - 8px);
   border-radius: var(--pult-radius);
-  background: none;
   color: var(--vscode-descriptionForeground);
-  font: inherit;
   font-size: 12px;
   font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  outline: none;
-}
-
-.pult-shelf-header:hover {
-  background: var(--vscode-list-hoverBackground);
-}
-
-/* A closable shelf's header does nothing on a click; its actions and Close show on hover or keyboard focus. */
-.pult-shelf-header-closable {
-  /* Its last action as far from the edge as an open file's Close (`.pult-explorer-file-close`). */
-  padding-right: 4px;
   cursor: default;
 }
 
-.pult-shelf-header-closable:hover {
-  background: none;
+/* The `::` grip, its dots in the inset left of the icon, the scrolling box's padding (`.pult-panel-cards`,
+   `.pult-details-panel`). */
+.pult-shelf-header > .pult-shelf-grip {
+  position: absolute;
+  left: -9px;
+  opacity: 0;
+  cursor: grab;
 }
 
-/* The Explorer shelf's label, opening the Explorer tab: the header's room up to its actions, hovered and selected as a row. */
-.pult-shelf-open {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.pult-shelf-header:hover > .pult-shelf-grip,
+.pult-shelf-header:focus-within > .pult-shelf-grip {
+  opacity: 1;
 }
 
 /* A shelf's icon, its label where the environment row's is, over the nested files' (`.pult-explorer-entry-nested`). */
@@ -448,16 +442,34 @@
   mask-size: contain;
 }
 
-.pult-shelf-header-closable:has(.pult-shelf-open:hover) {
-  background: var(--vscode-list-hoverBackground);
-}
-
-.pult-shelf-header-selected,
-.pult-shelf-header-selected:hover {
+.pult-shelf-header-selected {
   background: var(--vscode-list-inactiveSelectionBackground, var(--vscode-list-hoverBackground));
 }
 
-.pult-shelf-open:focus-visible {
+/* The label, the button of the shelf's menu; its text where a plain label's would be. */
+.pult-shelf-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  margin-left: -4px;
+  padding: 0 4px;
+  overflow: hidden;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pult-shelf-label:hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-foreground);
+}
+
+.pult-shelf-label:focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
 }
@@ -479,42 +491,9 @@
   opacity: 0;
 }
 
-.pult-shelf-action-text {
-  width: auto;
-  padding-inline: 5px;
-  font: inherit;
-  white-space: nowrap;
-}
-
-.pult-shelf-action.pult-shelf-action-text > .codicon {
-  display: none;
-}
-
-.pult-shelf:has(> .pult-shelf-header > .pult-shelf-action-text) {
-  container-type: inline-size;
-}
-
-@container (max-width: 230px) {
-  .pult-shelf-header:has(> .pult-shelf-action-text) {
-    column-gap: 4px;
-
-    > .pult-shelf-spacer {
-      min-width: 0;
-    }
-  }
-
-  .pult-shelf-action-text {
-    width: 20px;
-    padding-inline: 0;
-  }
-
-  .pult-shelf-action-text > span {
-    display: none;
-  }
-
-  .pult-shelf-action.pult-shelf-action-text > .codicon {
-    display: inline-block;
-  }
+/* Close sits right after Maximize. */
+.pult-shelf-action + .pult-shelf-action {
+  margin-left: -6px;
 }
 
 .pult-shelf-header:hover .pult-shelf-action,
@@ -535,15 +514,6 @@
 /* The workbench rings every focused button in its parts; in the panel, only keyboard focus shows. */
 .pult-panel button:focus:not(:focus-visible) {
   outline: none;
-}
-
-.pult-shelf-header:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: -1px;
-}
-
-.pult-shelf-label {
-  flex: none;
 }
 
 .pult-shelf-spacer {
@@ -1098,7 +1068,7 @@
   cursor: grab;
 }
 
-.pult-shelf-header[draggable="true"]:active .pult-shelf-icon,
+.pult-shelf-header[draggable="true"]:active :is(.pult-shelf-icon, .pult-shelf-grip),
 .pult-tray-shelves [draggable="true"]:active {
   cursor: grabbing;
 }
@@ -1124,6 +1094,18 @@
   list-style: none;
   pointer-events: none;
   background: var(--vscode-focusBorder);
+}
+
+/* The left panel's list pads its inset in, for the grip; the line keeps to the shelves. */
+.pult-panel-cards > .pult-shelf-drop-line {
+  left: calc(var(--pult-shelf-inset) + 4px);
+  right: calc(var(--pult-shelf-inset) + 4px);
+}
+
+/* Refresh Usage Limits running, in the Limits header's status. */
+.pult-limits-refreshing {
+  margin-right: 4px;
+  color: var(--vscode-descriptionForeground);
 }
 
 .pult-shelf-drop-line-tray {
@@ -1198,12 +1180,6 @@
   top: 6px;
   right: 8px;
   transform: none;
-}
-
-/* The Limits shelf (LimitsShelf.tsx): Refresh on its header's hover, before Close, and while it refreshes. */
-.pult-limits-refresh:disabled {
-  opacity: 1;
-  cursor: default;
 }
 
 /* An account: a compact line, then a line per window over its bar. */

@@ -11,6 +11,7 @@ import {
   draftCards,
   explorerEntries,
   jumpTargets,
+  maximizeIn,
   moveIn,
   openIn,
   openShelves,
@@ -203,11 +204,13 @@ NodeTest.describe("shelf order", () => {
       top: ["stars", "inbox", "explorer"],
       bottom: ["working", "settled"],
       closed: ["explorer", "working"],
+      maximized: null,
     };
     NodeAssert.deepEqual(moveIn(order, "stars", "bottom", "working", true), {
       top: ["inbox", "explorer"],
       bottom: ["working", "stars", "settled"],
       closed: order.closed,
+      maximized: null,
     });
     NodeAssert.deepEqual(closedShelves(moveIn(order, "working", "top", "explorer")), [
       "working",
@@ -223,17 +226,20 @@ NodeTest.describe("shelf order", () => {
         top: ["stars", "explorer", "inbox", "channels", "settled"],
         bottom: ["working", "snoozed", "limits"],
         closed: [],
+        maximized: null,
       });
       const saved = {
         top: ["limits", "inbox", "stars", "working", "settled"],
         bottom: ["explorer", "snoozed"],
         closed: ["limits", "stars"],
+        maximized: null,
       } as const;
       const docked = dockStatusShelves(saved);
       NodeAssert.deepEqual(docked, {
         top: ["inbox", "stars", "settled"],
         bottom: ["explorer", "snoozed", "working", "limits"],
         closed: saved.closed,
+        maximized: null,
       });
       const restored = parseShelfOrder(JSON.parse(JSON.stringify(docked)), PANEL_SHELVES);
       NodeAssert.ok(restored);
@@ -257,6 +263,7 @@ NodeTest.describe("shelf order", () => {
         top: ["channels", "schedules", "settings", "asks"],
         bottom: [],
         closed: ["schedules", "asks"],
+        maximized: null,
       },
     );
     // The right panel's order as 0.0.32 saved it, a Star's shelves alone, takes a thread's at their default places.
@@ -293,6 +300,7 @@ NodeTest.describe("shelf order", () => {
         ],
         bottom: ["schedules", "settings"],
         closed: ["asks"],
+        maximized: null,
       },
     );
     // A shelf before them stuck to the bottom leaves them in the top group, their default one.
@@ -309,6 +317,7 @@ NodeTest.describe("shelf order", () => {
         top: ["asks", "channels", "thread", "changes"],
         bottom: ["channel", "settings"],
         closed: [],
+        maximized: null,
       },
     );
     NodeAssert.equal(
@@ -320,6 +329,37 @@ NodeTest.describe("shelf order", () => {
       null,
     );
   });
+
+  NodeTest.test(
+    "keeps the maximized shelf, minimized by another opened or by its close, none in a v3 order",
+    () => {
+      const maximized = maximizeIn(DEFAULT_SHELF_ORDER, "inbox");
+      NodeAssert.equal(
+        parseShelfOrder(JSON.parse(JSON.stringify(maximized)), PANEL_SHELVES)?.maximized,
+        "inbox",
+      );
+      // An order v3 saved, before shelves maximized.
+      NodeAssert.equal(
+        parseShelfOrder({ top: ["stars"], bottom: ["working"], closed: [] }, PANEL_SHELVES)
+          ?.maximized,
+        null,
+      );
+      NodeAssert.equal(
+        parseShelfOrder({ top: ["stars"], bottom: [], closed: ["stars"], maximized: "stars" }, [
+          "stars",
+        ]),
+        null,
+      );
+      NodeAssert.equal(openIn(maximized, "inbox"), maximized);
+      NodeAssert.equal(openIn(maximized, "working").maximized, null);
+      const closed = closeIn(maximized, "settled");
+      NodeAssert.equal(openIn(closed, "settled").maximized, null);
+      NodeAssert.equal(closed.maximized, "inbox");
+      NodeAssert.equal(closeIn(maximized, "inbox").maximized, null);
+      NodeAssert.equal(maximizeIn(maximized, null).maximized, null);
+      NodeAssert.throws(() => maximizeIn(closed, "settled"));
+    },
+  );
 });
 
 NodeTest.describe("draftCards", () => {
