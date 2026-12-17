@@ -333,6 +333,28 @@ export function cardRows<Thread extends StarThread & Pick<ShellThread, "tags" | 
   };
 }
 
+const DAY = 24 * 60 * 60_000;
+
+/**
+ * Whether a thread below a channel's row, a child or a subagent, is stale,
+ * left off the Channels shelf until Show Inactive Threads: inactive, neither
+ * working nor Waiting (`activity`), awaiting the user nor stopped by a usage
+ * limit it will resume from, and its last activity, the age its row shows
+ * (`ageFrom`, else `updatedAt`), more than a day before `now`.
+ */
+export function isStaleThread(
+  thread: Pick<ShellThread, "ageFrom" | "updatedAt" | "awaitsUser" | "pendingCard" | "usageLimit">,
+  activity: "working" | "waiting" | null,
+  now: number,
+): boolean {
+  const inactive =
+    activity === null &&
+    !thread.awaitsUser &&
+    thread.pendingCard === null &&
+    thread.usageLimit === null;
+  return inactive && now - Date.parse(thread.ageFrom ?? thread.updatedAt) > DAY;
+}
+
 /**
  * The channels among `rows` (`cardRows`) that work, by slug: a channel's
  * conversation works, or a thread below it does (`lineageWorks`), or one of

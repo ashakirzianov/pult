@@ -11,6 +11,7 @@ import {
   type EnvironmentReading,
   findStarOfThread,
   isEarlierConversation,
+  isStaleThread,
   newTranscripts,
   starsOf,
   starsSignature,
@@ -423,6 +424,40 @@ NodeTest.describe("cardRows", () => {
       ]);
       const idle = threads.map((each) => ({ ...each, working: false }));
       NodeAssert.equal(workingChannels(cardRows(star, idle), idle).size, 0);
+    },
+  );
+});
+
+NodeTest.describe("isStaleThread", () => {
+  NodeTest.test(
+    "a thread inactive for more than a day is stale; one working, waiting, awaiting the user or stopped by a usage limit is not",
+    () => {
+      const now = Date.parse("2026-11-03T00:00:00.000Z");
+      const idle = {
+        ageFrom: "2026-11-01T23:59:00.000Z",
+        updatedAt: "2026-11-02T12:00:00.000Z",
+        awaitsUser: false,
+        pendingCard: null,
+        usageLimit: null,
+      };
+      NodeAssert.equal(isStaleThread(idle, null, now), true);
+      // Its last activity is the age its row shows, `ageFrom`, else `updatedAt`.
+      NodeAssert.equal(
+        isStaleThread({ ...idle, ageFrom: "2026-11-02T00:01:00.000Z" }, null, now),
+        false,
+      );
+      NodeAssert.equal(isStaleThread({ ...idle, ageFrom: null }, null, now), false);
+      NodeAssert.equal(isStaleThread(idle, "working", now), false);
+      NodeAssert.equal(isStaleThread(idle, "waiting", now), false);
+      NodeAssert.equal(isStaleThread({ ...idle, awaitsUser: true }, null, now), false);
+      NodeAssert.equal(
+        isStaleThread({ ...idle, pendingCard: { id: "card", since: idle.ageFrom } }, null, now),
+        false,
+      );
+      NodeAssert.equal(
+        isStaleThread({ ...idle, usageLimit: { resetsAt: null } }, null, now),
+        false,
+      );
     },
   );
 });

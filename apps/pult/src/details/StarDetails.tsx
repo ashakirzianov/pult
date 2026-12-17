@@ -12,11 +12,12 @@ import { StarSchedules } from "../panel/StarSchedules.tsx";
 import { starLook } from "../stars/look.ts";
 import { lookStillUrl, starMarks } from "../stars/mark.ts";
 import { canSleepChannel } from "../stars/model.ts";
-import { type CardRows, type Star, workingChannels } from "../stars/stars.ts";
+import { type CardRows, isStaleThread, type Star, workingChannels } from "../stars/stars.ts";
 import type { ShellThread } from "../threads/store.ts";
 import { hasUsageProviderIcon, UsageProviderIcon } from "../../view/usageProviders.tsx";
 import { detailsCards } from "./cards.ts";
 import { ChannelDetails } from "./ChannelDetails.tsx";
+import { inactiveThreadsShown, setInactiveThreadsShown } from "./inactiveThreads.ts";
 import { StarSettings } from "./StarSettings.tsx";
 import { DetailsShelf, type DetailsShelfName, detailsShelves } from "./shelves.tsx";
 
@@ -236,7 +237,8 @@ async function showChannelMenu(
  * is that channel's, awake or asleep; another open channel's opens its
  * conversation as a thread's tab among the Star's
  * (`pult-shell.openStarChannel`); an asleep channel opens its draft. A row's
- * right-click is its menu (`showChannelMenu`).
+ * right-click is its menu (`showChannelMenu`). A stale thread below a channel
+ * (`isStaleThread`) is left out until the header's Show Inactive Threads.
  */
 function StarChannels({
   star,
@@ -257,14 +259,29 @@ function StarChannels({
   const subject = useSyncExternalStore(detailsCards.subscribe, detailsCards.get)?.subject;
   const selected = subject?.kind === "star" ? subject.channel : null;
   const working = workingChannels(rows, threads);
+  const showInactive = useSyncExternalStore(
+    inactiveThreadsShown.subscribe,
+    inactiveThreadsShown.get,
+  );
+  const menu = [
+    toAction({
+      id: "pult-shell.showInactiveThreads",
+      label: "Show Inactive Threads",
+      checked: showInactive,
+      run: () => setInactiveThreadsShown(!showInactive),
+    }),
+  ];
   return (
-    <DetailsShelf name="channels">
+    <DetailsShelf name="channels" menu={menu}>
       <ul className="pult-subagents-list" aria-label="Channels">
         {rows.channels.map(({ slug, thread, children }) => {
           const below = [
             ...children,
             ...(thread === null ? [] : (subagentsOf.get(keyOf(thread)) ?? [])),
-          ];
+          ].filter(
+            (each) =>
+              showInactive || !isStaleThread(each, activities.get(keyOf(each)) ?? null, now),
+          );
           const content = (
             <>
               <ChannelMark

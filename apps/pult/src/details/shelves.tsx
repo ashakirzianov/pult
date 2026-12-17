@@ -1,3 +1,4 @@
+import type { IAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import { useRef } from "react";
 
 import { createShelves, readShelfOrder, ShelfHeaderFrame } from "../panel/shelves.tsx";
@@ -77,10 +78,13 @@ export function DetailsShelf({
   className = "",
   onOpen,
   openTitle,
+  menu,
   children,
 }: {
   name: DetailsShelfName;
   status?: React.ReactNode;
+  /** Its header's right-click items, before placement and Close Shelf. */
+  menu?: ReadonlyArray<IAction>;
   className?: string;
   onOpen?: () => void;
   openTitle?: string;
@@ -96,6 +100,7 @@ export function DetailsShelf({
         label={label}
         icon={icon}
         actions={status}
+        menu={menu}
         drag={detailsShelves.shelfDragHandlers(name)}
         stickAction={() => detailsShelves.stickAction(name)}
         onClose={() => detailsShelves.closeShelf(name)}
