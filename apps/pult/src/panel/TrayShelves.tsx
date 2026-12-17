@@ -11,7 +11,8 @@ import { starStore } from "../stars/model.ts";
 import { starEnabled } from "../stars/settings.ts";
 import { onDidSelectThread, openExplorerFiles, selectedDraft } from "../threads/selection.ts";
 import { type ShelfName, threadStore } from "../threads/store.ts";
-import { openExplorerShelf, showThreads } from "./explorer.ts";
+import { showThreads } from "./explorer.ts";
+import { showTree } from "./filesShelf.tsx";
 import { selectedCardKey, selectionSnapshot } from "./jump.ts";
 import { hasNoDraftCard, projectDrafts, snoozedDrafts } from "./drafts.ts";
 import {
@@ -52,8 +53,8 @@ const threadsSnapshot = () => threadStore.get();
 /**
  * The closed shelves' icons at the tray's left end (`rows.tsx`) in remembered
  * panel order, top group first, the Stars' none while Show Star is off; a
- * click opens the shelf in its remembered place and brings it into view, the Explorer shelf's the Explorer tab with
- * it, provisionally (`openExplorerShelf`). Each carries its shelf's count as
+ * click opens the shelf in its remembered place and brings it into view, the Files shelf's maximized on Tree, as
+ * its own maximize (`showTree`), closing again if it lists no file when Tree gives way. Each carries its shelf's count as
  * an outlined badge in the icon’s colour, as Source Control's tab does (Inbox's
  * counting its rows, the secrets and posted asks among them), but Stars, whose asks
  * Inbox counts, Settled, whose count is in its tooltip, and Limits,
@@ -208,11 +209,12 @@ export function TrayShelves() {
             title={title}
             aria-label={`Open the ${SHELF_ICONS[shelf].label} shelf`}
             className={`pult-panel-tab${selected ? " pult-panel-tab-active" : ""}${empty ? " pult-tray-shelf-empty" : ""}`}
-            onClick={() =>
-              void (shelf === "explorer"
-                ? openExplorerShelf()
-                : showThreads().then(() => openShelf(shelf)))
-            }
+            onClick={() => {
+              if (shelf !== "explorer") return void showThreads().then(() => openShelf(shelf));
+              // Opened here too, since in VS Code mode no Tree opens it.
+              openShelf(shelf);
+              void showTree({ byHand: false });
+            }}
           >
             <ShelfIcon icon={SHELF_ICONS[shelf].icon} />
             {badge === undefined ? null : <span className="pult-panel-tab-badge">{badge}</span>}

@@ -55,17 +55,16 @@ import {
   type DraftSelection,
   explorerSelected,
   onDidSelectThread,
-  openExplorerFiles,
   selectionTarget,
   selectExplorer,
   type ThreadSelection,
 } from "../threads/selection.ts";
 import { type ShellThread, threadStore } from "../threads/store.ts";
-import { closeShelf, openShelf, shelfOrder } from "./shelves.tsx";
 
 /** The panel's own view container, and its one view, in the sidebar: the Pult tab. */
 export const PANEL_ID = "pult.panel";
-const EXPLORER_ID = "workbench.view.explorer";
+/** The stock explorer's container: the Files shelf's Tree in Pult mode (`filesShelf.tsx`). */
+export const EXPLORER_ID = "workbench.view.explorer";
 const EXPLORER_HEADER_ACTIONS = [
   "workbench.files.action.createFileFromExplorer",
   "workbench.files.action.createFolderFromExplorer",
@@ -150,47 +149,17 @@ function narrowedEnvironment(): string | undefined {
 
 /**
  * The Explorer workspace with the Explorer tab at `environmentId`'s folder, or
- * at every environment's without one: the Explorer shelf's header and environment entries.
+ * at every environment's without one: the Files shelf's Tree (`filesShelf.tsx`) and its environments' rows.
+ * Resolves once the folders are re-rooted, so a file of theirs can be revealed.
  */
 export async function exploreEnvironment(environmentId: string | undefined): Promise<void> {
   setExplored(environmentId);
   // The selection re-roots the folders.
   await selectExplorer(true);
+  await reroot();
 }
 
-/** The wait for the Explorer tab to give way after the Explorer shelf's tray icon opened it (`openExplorerShelf`). */
-let provisional: { dispose(): void } | undefined;
-
-/**
- * The Explorer shelf's tray icon: the shelf opened, and the Explorer tab at
- * every environment's folder with it; the shelf closed again if the sidebar
- * switches from the tab while the Explorer workspace has no open file, so a
- * look at the folders leaves the panel and the tray as they were, its icon
- * back in its place, save a maximized shelf, which the opening minimized.
- */
-export async function openExplorerShelf(): Promise<void> {
-  provisional?.dispose();
-  if (!shelfOrder.get().closed.includes("explorer"))
-    throw new Error("Pult: the Explorer shelf's tray icon opened a shelf that is not closed.");
-  openShelf("explorer");
-  await exploreEnvironment(undefined);
-  const panes = await getService(IPaneCompositePartService);
-  const listener = panes.onDidPaneCompositeOpen(() => {
-    if (panes.getActivePaneComposite(ViewContainerLocation.Sidebar)?.getId() === EXPLORER_ID)
-      return;
-    wait.dispose();
-    if (openExplorerFiles.get().files.length === 0) closeShelf("explorer");
-  });
-  const wait = {
-    dispose() {
-      listener.dispose();
-      if (provisional === wait) provisional = undefined;
-    },
-  };
-  provisional = wait;
-}
-
-/** The Pult tab, the threads' and the Explorer shelf's. */
+/** The Pult tab, the threads' and the Files shelf's Opened files. */
 export async function showThreads(): Promise<void> {
   await (
     await getService(IPaneCompositePartService)
@@ -278,7 +247,7 @@ function threadFolder(thread: ShellThread): Folder | undefined {
  * path outside it, or while the page holds several by the environment's
  * name, as the cards' chips name it.
  */
-async function environmentFolder(environmentId: string): Promise<Folder> {
+export async function environmentFolder(environmentId: string): Promise<Folder> {
   const home = await environmentHome(environmentId).then(toUriPath, (error: unknown) => {
     if (knownRoots(environmentId).length === 0) throw error;
     return undefined;

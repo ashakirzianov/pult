@@ -201,22 +201,23 @@ export const secretKey = (secret: SecretRef) =>
 /** What the panel's order needs of a thread. */
 type ThreadRef = Pick<ShellThread, "environmentId" | "id" | "shelf">;
 
-/** What the Explorer shelf needs of a file's URI. */
+/** What the Files shelf needs of a file's URI. */
 export interface FileRef {
   readonly scheme: string;
   readonly authority: string;
   toString(): string;
 }
 
-/** A row of the Explorer shelf: an environment, or an open file, `nested` under its environment's row. */
+/** A row of the Files shelf's Opened files: an environment, or an open file, `nested` under its environment's row. */
 export type ExplorerEntry<File extends FileRef> =
   | { readonly kind: "environment"; readonly key: string; readonly environmentId: string }
   | { readonly kind: "file"; readonly key: string; readonly file: File; readonly nested: boolean };
 
 /**
- * The Explorer shelf's rows: each environment's, its open files under it,
- * then the files of no held environment. With one environment held it has no
- * row, the shelf's header standing for it, its files still nested under it.
+ * The Files shelf's Opened files: each environment's row, its open files
+ * nested under it, then the files of no held environment. With one
+ * environment held it has no row, and its files are not nested, as the
+ * header, "Files", names no environment.
  */
 export function explorerEntries<File extends FileRef>(
   environmentIds: ReadonlyArray<string>,
@@ -238,7 +239,7 @@ export function explorerEntries<File extends FileRef>(
         : []),
       ...files
         .filter((file) => ofEnvironment(file, environmentId))
-        .map((file) => fileEntry(file, true)),
+        .map((file) => fileEntry(file, several)),
     ]),
     ...files
       .filter((file) => !environmentIds.some((environmentId) => ofEnvironment(file, environmentId)))

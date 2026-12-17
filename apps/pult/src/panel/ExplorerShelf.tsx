@@ -1,9 +1,10 @@
 import { getService, ICommandService } from "@codingame/monaco-vscode-api";
-import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
+import { type IAction, toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import type { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { useRef, useSyncExternalStore } from "react";
 
-import { toHostPath } from "../files/paths.ts";
+import { PULT_SCHEME, toHostPath } from "../files/paths.ts";
+import { localFileManager, REVEAL_COMMAND } from "../files/reveal.ts";
 import {
   closeExplorerFile,
   explorerSelected,
@@ -11,31 +12,42 @@ import {
   openExplorerFiles,
 } from "../threads/selection.ts";
 import type { ShellEnvironment } from "../threads/store.ts";
-import { exploredEnvironment, exploreEnvironment } from "./explorer.ts";
+import { environmentFolder, exploredEnvironment } from "./explorer.ts";
+import { filesViewOptions, showTreeByHand } from "./filesShelf.tsx";
 import { explorerHighlight } from "./jump.ts";
 import { JumpHint } from "./JumpHint.tsx";
 import { explorerEntries } from "./order.ts";
-import { ShelfHeader, useReveal } from "./shelves.tsx";
+import {
+  closeShelf,
+  maximizeShelf,
+  SHELF_ICONS,
+  ShelfHeader,
+  showShelfMenu,
+  useReveal,
+} from "./shelves.tsx";
 
 function run(command: string, ...args: unknown[]): void {
   void getService(ICommandService).then((commands) => commands.executeCommand(command, ...args));
 }
 
 /**
- * The Explorer shelf: the Explorer workspace, files opened
- * under no thread, under its header with no count, open until closed, when
- * its icon goes to the header's tray (`TrayShelves.tsx`). A row per held environment, selecting the workspace with the Explorer tab at
- * its folder above its projects (`pult-shell.exploreEnvironment`), its open files under it,
- * each selecting the workspace at its tab and closing it with the Close its
- * hover shows (`closeExplorerFile`); files of no held environment
- * last (`explorerEntries`). While the workspace is selected, its active file's row is
- * highlighted, or with none listed the environment's explored last. The
- * files' rows are among the jumps (`jump.ts`). The header's menu and the
- * environments' rows are the way to the Explorer tab, which has no button in
- * the tray in Pult's mode: its Open Explorer opens it at every environment's folder,
- * and the header is highlighted while the workspace is selected and no row is. With one
- * environment held, the header is that environment's row, its name and
- * icon, its files nested under it (`explorerEntries`).
+ * The Files shelf (storage's `explorer`) on Opened files: the Explorer
+ * workspace, files opened under no thread, under its header with no count,
+ * open until closed, when its icon goes to the header's tray
+ * (`TrayShelves.tsx`). While several environments are held, a row per
+ * environment, opening Tree at its folder as the shelf's own maximize
+ * (`pult-shell.exploreEnvironment`), its open files nested under it; each
+ * file's row selects the workspace at its tab and closes it with the Close
+ * its hover shows (`closeExplorerFile`); files of no held environment last
+ * (`explorerEntries`). A row's right-click menu: a file's Copy Path, Copy
+ * Relative Path, Reveal in the file manager (this machine's files alone,
+ * `localFileManager`) and Close; an environment's Copy Path, its folder's.
+ * While the workspace is selected, its active file's row is highlighted, or
+ * with none listed the environment explored last, and the header while no
+ * row is. The files' rows are among the jumps (`jump.ts`). Its view options
+ * are Tree and Opened files (`filesViewOptions`): Maximize, or Tree, shows
+ * Tree by hand, the highlighted file revealed (`filesShelf.tsx`); maximized
+ * on Opened files, Minimize closes the shelf while it lists no file.
  */
 export function ExplorerShelf({ environments }: { environments: ReadonlyArray<ShellEnvironment> }) {
   const { files } = useSyncExternalStore(openExplorerFiles.subscribe, openExplorerFiles.get);
@@ -47,25 +59,58 @@ export function ExplorerShelf({ environments }: { environments: ReadonlyArray<Sh
   // Read on a change of the selection, the files or the environment explored, each of which re-renders the shelf.
   const highlighted = explorerHighlight();
   const names = new Map(environments.map((environment) => [environment.id, environment.name]));
-  // The one environment held, which the header names in place of its row.
-  const only = environments.length === 1 ? environments[0] : undefined;
   const entries = explorerEntries(
     environments.map((environment) => environment.id),
     files,
   );
+  const fileMenu = (file: URI) => (event: React.MouseEvent) => {
+    event.preventDefault();
+    const local = localFileManager.get();
+    const revealed =
+      local !== undefined &&
+      file.scheme === PULT_SCHEME &&
+      file.authority.toLowerCase() === local.environmentId.toLowerCase();
+    const actions: IAction[] = [
+      toAction({ id: "copyFilePath", label: "Copy Path", run: () => run("copyFilePath", file) }),
+      toAction({
+        id: "copyRelativeFilePath",
+        label: "Copy Relative Path",
+        run: () => run("copyRelativeFilePath", file),
+      }),
+      ...(revealed
+        ? [
+            toAction({
+              id: REVEAL_COMMAND,
+              label: local.revealTitle,
+              run: () => run(REVEAL_COMMAND, file),
+            }),
+          ]
+        : []),
+      toAction({ id: "closeExplorerFile", label: "Close", run: () => closeExplorerFile(file) }),
+    ];
+    void showShelfMenu({ x: event.clientX, y: event.clientY }, actions);
+  };
+  const environmentMenu = (environmentId: string) => (event: React.MouseEvent) => {
+    event.preventDefault();
+    void showShelfMenu({ x: event.clientX, y: event.clientY }, [
+      toAction({
+        id: "copyFilePath",
+        label: "Copy Path",
+        run: async () => run("copyFilePath", (await environmentFolder(environmentId)).uri),
+      }),
+    ]);
+  };
   return (
     <li ref={element} className="pult-shelf pult-shelf-explorer" data-shelf={"explorer"}>
       <ShelfHeader
         shelf="explorer"
-        label={only === undefined ? "Explorer" : only.name}
-        icon={only === undefined ? undefined : "root-folder"}
-        actions={[
-          toAction({
-            id: "pult-shell.showExplorer",
-            label: "Open Explorer",
-            run: () => exploreEnvironment(undefined),
-          }),
-        ]}
+        label={SHELF_ICONS.explorer.label}
+        viewOptions={filesViewOptions(false)}
+        onMaximize={(maximized) => {
+          if (!maximized) return void showTreeByHand();
+          if (files.length === 0) closeShelf("explorer");
+          else maximizeShelf(null);
+        }}
         selected={
           explorerSelected() &&
           (highlighted === undefined || !entries.some((entry) => entry.key === highlighted))
@@ -86,6 +131,7 @@ export function ExplorerShelf({ environments }: { environments: ReadonlyArray<Sh
                   nested={false}
                   selected={entry.key === highlighted}
                   onClick={() => run("pult-shell.exploreEnvironment", entry.environmentId)}
+                  onContextMenu={environmentMenu(entry.environmentId)}
                 />
               ) : (
                 <EntryButton
@@ -101,6 +147,7 @@ export function ExplorerShelf({ environments }: { environments: ReadonlyArray<Sh
                   selected={entry.key === highlighted}
                   jumpKey={entry.key}
                   onClick={() => run("pult-shell.selectExplorer", entry.key)}
+                  onContextMenu={fileMenu(entry.file)}
                 />
               )}
               {entry.kind === "file" ? (
@@ -131,6 +178,7 @@ function EntryButton({
   selected,
   jumpKey,
   onClick,
+  onContextMenu,
 }: {
   icon: string;
   label: string;
@@ -141,6 +189,7 @@ function EntryButton({
   /** The row's key among the jumps, for a row they reach. */
   jumpKey?: string;
   onClick: () => void;
+  onContextMenu: (event: React.MouseEvent) => void;
 }) {
   return (
     <button
@@ -149,6 +198,7 @@ function EntryButton({
       aria-current={selected || undefined}
       title={title}
       onClick={onClick}
+      onContextMenu={onContextMenu}
     >
       <i className={`codicon codicon-${icon}`} aria-hidden />
       <span className="pult-explorer-entry-name">{label}</span>

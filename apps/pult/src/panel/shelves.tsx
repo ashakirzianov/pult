@@ -38,7 +38,7 @@ const starMarkMask = `url("data:image/svg+xml,${encodeURIComponent(
 /** Each shelf's label and icon, a codicon or `STAR_MARK`, its header's and its tray icon's (`TrayShelves.tsx`). */
 export const SHELF_ICONS: Record<PanelShelf, { readonly label: string; readonly icon: string }> = {
   stars: { label: "Stars", icon: STAR_MARK },
-  explorer: { label: "Explorer", icon: "files" },
+  explorer: { label: "Files", icon: "files" },
   inbox: { label: "Inbox", icon: "inbox" },
   channels: { label: "Channels", icon: "comment-discussion" },
   working: { label: "Working", icon: "pulse" },
@@ -340,6 +340,7 @@ export const {
   closeShelf,
   openShelf,
   maximizeShelf,
+  stickAction,
   trayMenu,
   shelfDragHandlers,
   shelfDropHandlers,
@@ -352,6 +353,7 @@ export function ShelfHeader({
   shelf,
   onClose = () => closeShelf(shelf),
   icon = SHELF_ICONS[shelf].icon,
+  onMaximize,
   ...rest
 }: Omit<
   ComponentProps<typeof ShelfHeaderFrame>,
@@ -361,6 +363,8 @@ export function ShelfHeader({
   onClose?: () => void;
   /** A codicon before the label, the shelf's own by default. */
   icon?: string;
+  /** Maximize or Minimize, given whether the shelf is maximized; by default the field's (`maximizeShelf`). */
+  onMaximize?: (maximized: boolean) => void;
 }) {
   const maximized = useSyncExternalStore(shelfOrder.subscribe, shelfOrder.get).maximized === shelf;
   return (
@@ -370,7 +374,9 @@ export function ShelfHeader({
       drag={shelfDragHandlers(shelf)}
       stickAction={() => panelShelves.stickAction(shelf)}
       maximized={maximized}
-      onMaximize={() => maximizeShelf(maximized ? null : shelf)}
+      onMaximize={() =>
+        onMaximize === undefined ? maximizeShelf(maximized ? null : shelf) : onMaximize(maximized)
+      }
       {...rest}
     />
   );
@@ -466,7 +472,8 @@ export function ShelfHeaderFrame({
   );
 }
 
-async function showShelfMenu(
+/** A menu of `actions` at `anchor`: a shelf's title's, its tray icon's, a row's right-click. */
+export async function showShelfMenu(
   anchor: { x: number; y: number } | HTMLElement,
   actions: ReadonlyArray<IAction>,
 ): Promise<void> {

@@ -10,7 +10,11 @@
 .pult-panel,
 .pult-panel *,
 .pult-panel *::before,
-.pult-panel *::after {
+.pult-panel *::after,
+.pult-shelf-slot,
+.pult-shelf-slot *,
+.pult-shelf-slot *::before,
+.pult-shelf-slot *::after {
   box-sizing: border-box;
 }
 
@@ -511,8 +515,8 @@
   outline-offset: -1px;
 }
 
-/* The workbench rings every focused button in its parts; in the panel, only keyboard focus shows. */
-.pult-panel button:focus:not(:focus-visible) {
+/* The workbench rings every focused button in its parts; in the panels, only keyboard focus shows. */
+:is(.pult-panel, .pult-shelf-slot, .pult-details-panel) button:focus:not(:focus-visible) {
   outline: none;
 }
 
@@ -1307,4 +1311,32 @@
 /* A spent window, out until its reset: dimmed as a spent schedule is; its bar stays full. */
 .pult-limits-window-spent .pult-limits-window-text {
   opacity: 0.55;
+}
+
+/* A shelf's header over a stock container (`filesShelf.tsx`), in the sidebar part's header slot, which the part
+   prepends before its title: ordered under the title, the top row, its header where a maximized shelf's is in the
+   Pult tab (`.pult-panel-cards`); the container's own toolbar in the top row hidden while it shows. */
+.part.sidebar:has(> .pult-shelf-slot) {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Over the workbench's own for the slot (`.header-or-footer.header`): its padding, and the activity bar's border and background. */
+.monaco-workbench .part.sidebar > .pult-shelf-slot.header {
+  order: 1;
+  flex: none;
+  padding: 0 var(--pult-shelf-inset);
+  border: none;
+  background: none;
+}
+
+.part.sidebar:has(> .pult-shelf-slot) > .content {
+  order: 2;
+}
+
+.monaco-workbench:not(.pult-mode-vscode)
+  .part.sidebar:has(> .pult-shelf-slot)
+  > .composite.title
+  > .title-actions {
+  visibility: hidden;
 }

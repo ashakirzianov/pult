@@ -19,7 +19,8 @@ import { connection } from "../connection/index.ts";
 import { followServerConfig } from "../connection/serverConfig.ts";
 import { PULT_SCHEME, toHostPath } from "./paths.ts";
 
-const REVEAL_COMMAND = "pult-shell.revealInFileManager";
+/** Reveal in Finder (File Explorer, Files) on a `pult:` resource of this machine's server, registered while it reveals (`localFileManager`). */
+export const REVEAL_COMMAND = "pult-shell.revealInFileManager";
 
 /** Upstream's words per kind (`apps/web/src/components/preview/fileExplorerLabel.ts`), duplicated rather than imported. */
 const WORDS: Record<FileManagerRevealKind, string> = {
@@ -34,6 +35,8 @@ export interface LocalFileManager {
   readonly kind: FileManagerRevealKind;
   /** `Open in Finder` (File Explorer, Files), a folder's own action. */
   readonly openTitle: string;
+  /** `Reveal in Finder` (File Explorer, Files), an item's (`REVEAL_COMMAND`). */
+  readonly revealTitle: string;
 }
 
 /** The kind of file manager a server reveals in, undefined while it does not reveal. */
@@ -68,7 +71,12 @@ function followLocalFileManager(): void {
     const next =
       environmentId === undefined || kind === undefined
         ? undefined
-        : { environmentId, kind, openTitle: `Open in ${WORDS[kind]}` };
+        : {
+            environmentId,
+            kind,
+            openTitle: `Open in ${WORDS[kind]}`,
+            revealTitle: `Reveal in ${WORDS[kind]}`,
+          };
     if (next?.environmentId === local?.environmentId && next?.kind === local?.kind) return;
     local = next;
     for (const listener of listeners) listener();
