@@ -55,8 +55,8 @@ import { scopedKey, type ShellThread, type ThreadFeatures, threadStore } from ".
  * (`src/panel/PanelView.tsx`) and the palette, on the selected thread. Each
  * runs upstream's command through `@t3tools/client-runtime/operations` on the
  * thread's environment, as pult-extension's `src/threads/commands.ts` did; the
- * shell moves the selection on when the selected thread is parked, as
- * upstream's sidebar does.
+ * shell moves the selection to the next card when the selected thread is
+ * parked, as upstream's sidebar does, and with none makes no draft.
  */
 
 /** A snooze's wake that asks the user for a custom one. */
@@ -186,14 +186,13 @@ function nextCard(parked: ThreadRef): ShellThread | null {
  * Settles or snoozes a thread: `wake` an ISO time, `custom` for the user's
  * own, or undefined for settling. When it was the selected thread and still
  * is once parked, the selection moves to the next card after it, chosen
- * before the list changes, or with none to a new thread in its project;
- * parking another thread leaves the selection alone. True once the server
- * took it.
+ * before the list changes; with none it stays on the parked thread, and no
+ * draft is made (`pult/decisions`, `thread-parking`). Parking another thread
+ * leaves the selection alone. True once the server took it.
  */
 async function park(target: ThreadRef, wake?: string): Promise<boolean> {
   const key = scopedKey(target.environmentId, target.id);
   if (parking.has(key)) return false;
-  const parked = thread(target);
   const next = isSelected(target) ? nextCard(target) : undefined;
   parking.add(key);
   let done = false;
@@ -211,9 +210,8 @@ async function park(target: ThreadRef, wake?: string): Promise<boolean> {
   } finally {
     parking.delete(key);
   }
-  if (!done || next === undefined || !isSelected(target)) return done;
-  if (next !== null) await selectThread(next.environmentId, next.id);
-  else if (parked !== undefined) newThreadIn(parked.environmentId, parked.projectId);
+  if (!done || next == null || !isSelected(target)) return done;
+  await selectThread(next.environmentId, next.id);
   return done;
 }
 

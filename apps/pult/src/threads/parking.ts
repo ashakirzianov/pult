@@ -38,7 +38,7 @@ export function parkActions(
  * The card to select once the selected thread `parked` is settled or
  * snoozed, as upstream's `planForwardNavigation`: the next pinned or active
  * thread after it in the store's order, wrapping, skipping threads being
- * parked; null when there is none, and a new thread is due instead.
+ * parked; null when there is none.
  */
 export function nextAfterParking(
   threads: ReadonlyArray<Pick<ShellThread, "id" | "shelf">>,
