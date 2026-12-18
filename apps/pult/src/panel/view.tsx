@@ -4,7 +4,6 @@ import {
   IPaneCompositePartService,
   IWorkbenchLayoutService,
 } from "@codingame/monaco-vscode-api";
-import type { IToolBarResponsiveBehaviorOptions } from "@codingame/monaco-vscode-api/vscode/vs/base/browser/ui/toolbar/toolbar";
 import { Codicon } from "@codingame/monaco-vscode-api/vscode/vs/base/common/codicons";
 import { KeyCode } from "@codingame/monaco-vscode-api/vscode/vs/base/common/keyCodes";
 import {
@@ -16,7 +15,6 @@ import {
 } from "@codingame/monaco-vscode-api/vscode/vs/platform/actions/common/actions";
 import { ContextKeyExpr } from "@codingame/monaco-vscode-api/vscode/vs/platform/contextkey/common/contextkey";
 import { KeybindingWeight } from "@codingame/monaco-vscode-api/vscode/vs/platform/keybinding/common/keybindingsRegistry";
-import { SidebarPart } from "@codingame/monaco-vscode-api/vscode/vs/workbench/browser/parts/sidebar/sidebarPart";
 import { Parts } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/layout/browser/layoutService";
 import {
   LifecyclePhase,
@@ -29,13 +27,12 @@ import {
 import { createRoot } from "react-dom/client";
 
 import markUrl from "../../assets/pult/mark.svg?no-inline";
-import { modeChoice, VSCODE_MODE_CLASS, VSCodeModeContext } from "../mode.ts";
+import { modeChoice, VSCodeModeContext } from "../mode.ts";
 import { allowNativeScroll } from "../nativeScroll.ts";
 import {
   followExplorerScope,
   PANEL_ID,
   registerExplorerCommands,
-  registerExplorerHeaderActions,
   showThreads,
 } from "./explorer.ts";
 import { mountFilterCard } from "./filterCard.tsx";
@@ -52,9 +49,8 @@ import "./panel.css";
 const THREADS_ORDER = -1;
 
 /**
- * Pult's sidebar container, with one React view. In Pult mode the shared header
- * switches containers and shows the active container's toolbar (`rows.tsx`).
- * Escape from another sidebar tab returns to Pult. Cmd+1 to Cmd+9 jump to rows
+ * Pult's sidebar container, with one React view, under the panel's top row
+ * (`rows.tsx`). Escape from another sidebar tab returns to Pult. Cmd+1 to Cmd+9 jump to rows
  * in Pult's view (`jump.ts`). Registered before the workbench starts.
  */
 export function registerPanel(): void {
@@ -77,12 +73,10 @@ export function registerPanel(): void {
     },
   });
   void showPultTabOnStart();
-  responsiveSidebarToolbar();
   registerNewMenu();
   hideUndesignedTabs();
   registerCloseTabAction();
   registerExplorerCommands();
-  registerExplorerHeaderActions();
   registerJumps();
   void followExplorerScope();
   void mountFilterCard();
@@ -112,29 +106,10 @@ async function showPultTabOnStart(): Promise<void> {
 }
 
 /**
- * The sidebar title's toolbar, the active tab's actions, puts what does not
- * fit under its own "..." in Pult mode, after the header's tabs have taken
- * their room (`rows.tsx`): the workbench's responsive toolbar, as the
- * secondary side bar's part configures it. The part reads this once, as it
- * creates its title, so it is set before the workbench starts.
+ * VS Code mode's Pult tab's New, a menu of New Thread and New Star (while
+ * Create Star is offered), first in its toolbar; Pult mode's top row has a
+ * New Thread of its own (`rows.tsx`), New Star the Stars shelf's menu's.
  */
-function responsiveSidebarToolbar(): void {
-  const part = SidebarPart.prototype as unknown as {
-    getToolbarResponsiveBehavior?: () => IToolBarResponsiveBehaviorOptions | undefined;
-  };
-  if (part.getToolbarResponsiveBehavior === undefined)
-    throw new Error("Pult: the sidebar part has no toolbar behaviour to configure.");
-  part.getToolbarResponsiveBehavior = () => ({
-    enabled: true,
-    kind: "all",
-    minItems: 0,
-    actionMinWidth: 22,
-    allowOverflow: () =>
-      document.querySelector(".monaco-workbench")?.classList.contains(VSCODE_MODE_CLASS) !== true,
-  });
-}
-
-/** The Pult tab's New, a menu of New Thread and New Star (while Create Star is offered), first in its toolbar. */
 function registerNewMenu(): void {
   const menu = new MenuId("pult.panel.new");
   MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
@@ -143,7 +118,7 @@ function registerNewMenu(): void {
     icon: Codicon.add,
     group: "navigation",
     order: -1,
-    when: ContextKeyExpr.equals("viewContainer", PANEL_ID),
+    when: ContextKeyExpr.and(ContextKeyExpr.equals("viewContainer", PANEL_ID), VSCodeModeContext),
   });
   MenuRegistry.appendMenuItems([
     { id: menu, item: { command: { id: "pult-shell.newThread", title: "New Thread" }, order: 1 } },

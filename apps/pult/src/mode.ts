@@ -45,8 +45,8 @@ export type Mode = (typeof MODES)[number]["mode"];
  * buttons, held in both modes.
  */
 export const VSCodeModeContext = new RawContextKey<boolean>("pult.vscodeMode", false);
-/** On the workbench's element in VS Code mode, for the rules of `style.css`, and read where a context key cannot be. */
-export const VSCODE_MODE_CLASS = "pult-mode-vscode";
+/** On the workbench's element in VS Code mode, for the rules of `style.css`. */
+const VSCODE_MODE_CLASS = "pult-mode-vscode";
 /** Held in VS Code mode too in the desktop app, whose windows deny the auxiliary window a dragged-out tab opens (`src/editorMenus.ts`). */
 const DESKTOP_HELD_SETTINGS = new Set(["workbench.editor.dragToOpenWindow"]);
 /** Held in both modes, since the tab sets are Pult's in both: the stock history steps within the active editor alone, and the mouse's back and forward buttons run Pult's Go Back and Go Forward, which cross tab sets (`src/threads/selection.ts`; `pult/decisions`, `back-and-forward`). */

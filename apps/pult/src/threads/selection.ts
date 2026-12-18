@@ -960,7 +960,8 @@ export async function restoreThreadSelection(): Promise<void> {
  * palette's "Pult: Open Star", the page's Star, picked while it holds
  * several. `pult-shell.selectSettings`, the palette's "Pult: Show
  * Settings", on Cmd+, over the workbench's own binding, opens the Pult
- * settings page among the thread's tabs; the left panel's gear runs it
+ * settings page among the thread's tabs; the left panel's Pult menu, and
+ * VS Code mode's tray gear, run it
  * too (`src/panel/rows.tsx`). `pult-shell.newThread`, a project's draft;
  * a draft's promotion selects its thread.
  */

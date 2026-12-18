@@ -11,19 +11,10 @@ import { DisposableStore } from "@codingame/monaco-vscode-api/vscode/vs/base/com
 import { FileAccess } from "@codingame/monaco-vscode-api/vscode/vs/base/common/network";
 import { ThemeIcon } from "@codingame/monaco-vscode-api/vscode/vs/base/common/themables";
 import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
-import {
-  MenuId,
-  MenuRegistry,
-} from "@codingame/monaco-vscode-api/vscode/vs/platform/actions/common/actions";
-import { CommandsRegistry } from "@codingame/monaco-vscode-api/vscode/vs/platform/commands/common/commands";
-import { ContextKeyExpr } from "@codingame/monaco-vscode-api/vscode/vs/platform/contextkey/common/contextkey";
 import { StorageScope } from "@codingame/monaco-vscode-api/vscode/vs/platform/storage/common/storage";
 import { ViewContainerLocation } from "@codingame/monaco-vscode-api/vscode/vs/workbench/common/views";
 import { NumberBadge } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/activity/common/activity";
-import { useEffect, useSyncExternalStore } from "react";
-
-import { modeChoice, VSCodeModeContext } from "../mode.ts";
-import { fitTabs } from "./fitTabs.ts";
+import { useSyncExternalStore } from "react";
 
 /** The stock activity bar's pins, which it keeps while shown, the user's own: unset, every tab is pinned, Search and Extensions too, and the mode leaves them alone. */
 const PINNED_KEY = "workbench.activity.pinnedViewlets2";
@@ -31,12 +22,13 @@ const PINNED_KEY = "workbench.activity.pinnedViewlets2";
 const SCM_CONTAINER = "workbench.view.scm";
 
 /**
- * The sidebar tabs Pult mode hides until they are designed (monore
- * `pult/tasks/search-tab.task`, `pult/tasks/extensions-tab.task`), each with
- * the palette's commands into it, which Pult mode hides too: no tab in the
- * header, and opened any other way (a key, the settings page's Manage menu,
- * an extension's command), the Pult tab instead (`view.tsx`). VS Code mode
- * shows them. Remove an entry to bring its tab back.
+ * The sidebar containers Pult mode leaves unreachable until they are
+ * designed as shelves (monore `pult/tasks/search-tab.task`,
+ * `pult/tasks/extensions-tab.task`), each with the palette's commands into
+ * it, which Pult mode hides: opened any other way (a key, the settings page's
+ * Manage menu, an extension's command), the Pult tab instead (`view.tsx`).
+ * VS Code mode shows them, its tray's tabs among them. Remove an entry to
+ * reach it in Pult mode again.
  */
 export const UNDESIGNED_TABS = new Map<string, (command: string) => boolean>([
   [
@@ -76,30 +68,27 @@ interface PanelTab {
 }
 
 /**
- * The sidebar's view containers as the left panel lists them:
+ * The sidebar's view containers as VS Code mode's tray lists them:
  * those the stock activity bar would show (a container that is not hidden when
  * empty, Extensions among them, or one with a view to show), the user's
- * unpinned ones left out unless open, and in Pult mode `UNDESIGNED_TABS`,
- * in their order, each with its title, icon, whether it is open and its
+ * unpinned ones left out unless open, in their order, each with its title, icon, whether it is open and its
  * number badge (Source Control's count). Any container counts, an
  * extension's as much as VS Code's, as the stock activity bar would list it.
  * A store, read again on any change of the containers, their views, the
  * open one or the badges.
  */
 export async function panelTabStore() {
-  const [views, viewsService, panes, activities, storage, commands, mode] = await Promise.all([
+  const [views, viewsService, panes, activities, storage, commands] = await Promise.all([
     getService(IViewDescriptorService),
     getService(IViewsService),
     getService(IPaneCompositePartService),
     getService(IActivityService),
     getService(IStorageService),
     getService(ICommandService),
-    modeChoice(),
   ]);
 
   const read = (): PanelTab[] => {
     const active = panes.getActivePaneComposite(ViewContainerLocation.Sidebar)?.getId();
-    const pultMode = mode.current() === "pult";
     const stored = new Map<string, { pinned?: boolean; order?: number }>();
     try {
       for (const entry of JSON.parse(storage.get(PINNED_KEY, StorageScope.PROFILE) ?? "[]") as {
@@ -124,7 +113,6 @@ export async function panelTabStore() {
       .filter(
         ({ container }) =>
           viewsService.isViewContainerActive(container.id) &&
-          !(pultMode && UNDESIGNED_TABS.has(container.id)) &&
           (stored.get(container.id)?.pinned !== false || container.id === active),
       )
       .sort((a, b) => order(a.container) - order(b.container) || a.index - b.index)
@@ -169,7 +157,6 @@ export async function panelTabStore() {
   panes.onDidPaneCompositeOpen(refresh);
   panes.onDidPaneCompositeClose(refresh);
   activities.onDidChangeActivity(refresh);
-  mode.onDidChange(refresh);
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -185,25 +172,12 @@ export async function panelTabStore() {
 
 export type PanelTabStore = Awaited<ReturnType<typeof panelTabStore>>;
 
-/** The room the header gives its tabs and each one's width with its gap, measured (`rows.tsx`). */
-export interface TabFit {
-  readonly room: number;
-  readonly step: number;
-}
-
-/**
- * Panel tabs in Pult's header or, in VS Code mode, in the tray. Source Control
- * opens on all checkouts. Given a `fit`, those that do not fit go under the
- * active tab's toolbar's "..." (`fitTabs`, `useOverflowTabs`).
- */
-export function PanelTabs({ store, fit }: { store: PanelTabStore; fit?: TabFit }) {
+/** The tabs in VS Code mode's tray, Source Control opening on all checkouts. */
+export function PanelTabs({ store }: { store: PanelTabStore }) {
   const tabs = useSyncExternalStore(store.subscribe, store.get);
-  const { shown, hidden } =
-    fit === undefined ? { shown: tabs, hidden: [] } : fitTabs(tabs, fit.room, fit.step);
-  useOverflowTabs(hidden, store);
   return (
     <div className="pult-panel-tabs" role="tablist" aria-label="Panel tabs">
-      {shown.map((tab) => (
+      {tabs.map((tab) => (
         <button
           key={tab.id}
           type="button"
@@ -233,38 +207,4 @@ export function PanelTabs({ store, fit }: { store: PanelTabStore; fit?: TabFit }
       ))}
     </div>
   );
-}
-
-/**
- * The tabs that do not fit, as a group of the menu under the sidebar title
- * toolbar's "...", after the actions that do not fit: one "..." for the
- * header, the workbench's own (`responsiveSidebarToolbar`, `view.tsx`). Each
- * entry carries its tab's badge's count.
- */
-function useOverflowTabs(hidden: readonly PanelTab[], store: PanelTabStore) {
-  const entries = hidden.map(
-    (tab) => [tab.id, tab.badge === undefined ? tab.title : `${tab.title} (${tab.badge})`] as const,
-  );
-  const key = JSON.stringify(entries);
-  useEffect(() => {
-    const items = (JSON.parse(key) as [string, string][]).map(([id, title], order) => {
-      const command = `pult-shell.openPanelTab.${id}`;
-      if (CommandsRegistry.getCommand(command) === undefined)
-        CommandsRegistry.registerCommand(command, () => store.open(id));
-      return {
-        id: MenuId.ViewContainerTitle,
-        item: {
-          command: { id: command, title },
-          group: "0_pult_tabs",
-          order,
-          when: ContextKeyExpr.and(
-            ContextKeyExpr.equals("viewContainerLocation", "sidebar"),
-            VSCodeModeContext.toNegated(),
-          ),
-        },
-      };
-    });
-    const registered = MenuRegistry.appendMenuItems(items);
-    return () => registered.dispose();
-  }, [key, store]);
 }

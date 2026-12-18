@@ -422,44 +422,18 @@ html.dark[data-theme-id="t3-chat"] {
   display: none;
 }
 
-/* In Pult mode the tab strip names the container. The native toolbar keeps the
-   active container's actions, including per-view actions when VS Code merges a
-   single view into its container. Multi-view sections keep their own controls. */
+/* In Pult mode the sidebar's title is the panel's top row alone (src/panel/rows.tsx), the same
+   whichever container shows: no container's name or toolbar, the shelves' menus holding the
+   toolbars' actions (src/panel/filesShelf.tsx, SourceControlShelf.tsx); multi-view sections keep
+   their own controls. No tabs or gear in the tray. */
 .monaco-workbench:not(.pult-mode-vscode) .part.sidebar > .composite.title > .title-label,
 .monaco-workbench:not(.pult-mode-vscode)
   .part.sidebar
   > .composite.title
   > .composite-bar-container,
-.monaco-workbench:not(.pult-mode-vscode) .pult-panel-tray > .pult-panel-tabs[role="tablist"] {
-  display: none;
-}
-
-/* The active tab's toolbar takes the room the header's tabs leave (src/panel/rows.tsx), its actions at
-   its right end; what does not fit goes under its "..." (src/panel/view.tsx), down to the min-width
-   the toolbar keeps for it. */
-.monaco-workbench:not(.pult-mode-vscode) .part.sidebar > .composite.title > .title-actions {
-  flex: 1 1 0;
-  min-width: 0;
-  padding-left: 0;
-}
-
-.monaco-workbench:not(.pult-mode-vscode)
-  .part.sidebar
-  > .title
-  > .title-actions
-  .actions-container {
-  justify-content: flex-end;
-}
-
-.monaco-workbench:not(.pult-mode-vscode) .part.sidebar > .title > .title-actions .action-item {
-  margin-right: 0;
-}
-
-/* Explorer's file actions: refresh remains available from the palette and tree. */
-.monaco-workbench:not(.pult-mode-vscode)
-  .part.sidebar.preserve-merged-workspace-name-case
-  > .composite.title
-  .action-item:has(> .codicon-refresh) {
+.monaco-workbench:not(.pult-mode-vscode) .part.sidebar > .composite.title > .title-actions,
+.monaco-workbench:not(.pult-mode-vscode) .pult-panel-tray > .pult-panel-tabs[role="tablist"],
+.monaco-workbench:not(.pult-mode-vscode) .pult-panel-vscode-only {
   display: none;
 }
 

@@ -392,6 +392,11 @@ export function ShelfHeader({
   );
 }
 
+/** A shelf's actions, or, read as its menu opens, those it holds then and the context they run in. */
+export type ShelfMenuActions =
+  | ReadonlyArray<IAction>
+  | (() => { readonly actions: ReadonlyArray<IAction>; readonly context: unknown });
+
 /**
  * A shelf's header in either panel: the `::` grip, its icon and its label,
  * then `status`, then Maximize (or Minimize while `maximized`) and Close; the
@@ -419,7 +424,7 @@ export function ShelfHeaderFrame({
   title?: string | undefined;
   /** Text after the label, never a button. */
   status?: React.ReactNode;
-  actions?: ReadonlyArray<IAction>;
+  actions?: ShelfMenuActions;
   viewOptions?: ReadonlyArray<IAction>;
   onClose: () => void;
   stickAction: () => IAction;
@@ -430,10 +435,12 @@ export function ShelfHeaderFrame({
   selected?: boolean;
 }) {
   const openMenu = (anchor: HTMLElement) => {
-    const groups = [[stickAction()], actions, viewOptions].filter((group) => group.length > 0);
+    const menu = typeof actions === "function" ? actions() : { actions, context: undefined };
+    const groups = [[stickAction()], menu.actions, viewOptions].filter((group) => group.length > 0);
     void showShelfMenu(
       anchor,
       groups.flatMap((group, index) => (index === 0 ? group : [new Separator(), ...group])),
+      menu.context,
     );
   };
   const maximize = maximized ? "Minimize" : "Maximize";
@@ -482,11 +489,16 @@ export function ShelfHeaderFrame({
   );
 }
 
-/** A menu of `actions` at `anchor`: a shelf's title's, its tray icon's, a row's right-click. */
+/** A menu of `actions` at `anchor`, run in `context`: a shelf's title's, its tray icon's, a row's right-click, the top row's Pult menu. */
 export async function showShelfMenu(
   anchor: { x: number; y: number } | HTMLElement,
   actions: ReadonlyArray<IAction>,
+  context?: unknown,
 ): Promise<void> {
   const menus = await getService(IContextMenuService);
-  menus.showContextMenu({ getAnchor: () => anchor, getActions: () => actions });
+  menus.showContextMenu({
+    getAnchor: () => anchor,
+    getActions: () => actions,
+    getActionsContext: () => context,
+  });
 }

@@ -10,12 +10,7 @@ import { IEditorService } from "@codingame/monaco-vscode-api/vscode/vs/workbench
 import { createRoot } from "react-dom/client";
 
 import { modeChoice } from "../mode.ts";
-import {
-  explorerSelected,
-  isSwitchingThread,
-  onDidSelectThread,
-  openExplorerFiles,
-} from "../threads/selection.ts";
+import { explorerSelected, isSwitchingThread, openExplorerFiles } from "../threads/selection.ts";
 import {
   EXPLORER_ID,
   exploredEnvironment,
@@ -42,9 +37,13 @@ const TREE_ACTIONS = [
   ["Collapse Folders in Explorer", "workbench.files.action.collapseExplorerFolders"],
 ] as const;
 
-/** Whether Tree shows: the stock explorer in the sidebar in Pult mode with the Explorer workspace selected, under the Files shelf's header. */
+/** Whether Tree shows: the stock explorer in the sidebar in Pult mode, under the Files shelf's header. */
 let treeShown = false;
-/** Whether the user maximized the Tree showing (Maximize, or Tree in the menu); a maximize of the shelf's own minimizes when a file is selected. */
+/**
+ * Whether the user maximized the Tree showing (Maximize, or Tree in the
+ * menu); a maximize of the shelf's own minimizes when a file is selected. A
+ * thread's or Star's checkout in the tree is by hand whatever opened it.
+ */
 let byHand = false;
 /**
  * Why Tree is giving way, where it matters to the Pult tab it gives way to:
@@ -149,16 +148,18 @@ interface PartHeaderSlot {
 }
 
 /**
- * Tree: while the stock explorer shows in the sidebar in Pult mode with the
- * Explorer workspace selected (a thread's checkout in it is the stock
- * Explorer tab's, as before), the Files shelf's header in the sidebar part's header slot, over the whole
+ * Tree: while the stock explorer shows in the sidebar in Pult mode, the
+ * Explorer workspace's folders or a thread's or Star's checkout, the Files
+ * shelf's header in the sidebar part's header slot, over the whole
  * container, `panel.css` ordering it under the top row and hiding the
  * container's own toolbar; the shelf opened, so it is there when Tree gives
  * way. A file selected in the tree (an editor opened while it shows, outside
- * a thread switch) gives way to the Pult tab, unless the user maximized it.
- * Leaving Tree for the Pult tab by Opened files draws the shelf maximized
- * there; leaving it any other way (Minimize, Escape, another tab, the panel
- * collapsed, another selection) minimizes it, and closes it while it lists no file.
+ * a thread switch) gives way to the Pult tab, unless the user maximized it
+ * or it shows a checkout, not the Explorer workspace.
+ * Another selection keeps Tree, at that selection's folders. Leaving Tree
+ * for the Pult tab by Opened files draws the shelf maximized there; leaving
+ * it any other way (Minimize, Escape, another tab, the panel collapsed)
+ * minimizes it, and closes it while it lists no file.
  */
 export async function startFilesTree(part: unknown): Promise<void> {
   const slot = part as PartHeaderSlot;
@@ -175,7 +176,6 @@ export async function startFilesTree(part: unknown): Promise<void> {
   const follow = () => {
     const shown =
       mode.current() === "pult" &&
-      explorerSelected() &&
       panes.getActivePaneComposite(ViewContainerLocation.Sidebar)?.getId() === EXPLORER_ID;
     if (shown === treeShown) return;
     if (shown && slot.headerArea !== undefined)
@@ -199,9 +199,15 @@ export async function startFilesTree(part: unknown): Promise<void> {
   panes.onDidPaneCompositeOpen(follow);
   panes.onDidPaneCompositeClose(follow);
   mode.onDidChange(follow);
-  onDidSelectThread(follow);
   editors.onWillOpenEditor(({ editor }) => {
-    if (!treeShown || byHand || isSwitchingThread() || editor.resource === undefined) return;
+    if (
+      !treeShown ||
+      byHand ||
+      !explorerSelected() ||
+      isSwitchingThread() ||
+      editor.resource === undefined
+    )
+      return;
     leaving = "file selected";
     // Without the focus, which the editor's opening places.
     void panes.openPaneComposite(PANEL_ID, ViewContainerLocation.Sidebar, false);

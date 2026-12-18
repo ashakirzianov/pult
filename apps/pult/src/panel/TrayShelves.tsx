@@ -58,12 +58,11 @@ const threadsSnapshot = () => threadStore.get();
  * click opens the shelf in its remembered place and brings it into view, the Files shelf's maximized on Tree, as
  * its own maximize (`showTree`), closing again if it lists no file when Tree gives way, and Source Control's
  * maximized on every checkout's changes (`pult-shell.showAllChanges`). Each carries its shelf's count as
- * an outlined badge in the icon’s colour, as Source Control's tab does (Inbox's
+ * an outlined badge in the icon’s colour (Inbox's
  * counting its rows, the secrets and posted asks among them), but Stars, whose asks
- * Inbox counts, Source Control, whose tab counts, Settled, whose count is in its tooltip, and Limits,
+ * Inbox counts, Source Control, Settled, whose count is in its tooltip, and Limits,
  * whose badge is the count of warning windows, none while nothing warns;
- * dimmed with no badge while the shelf holds nothing; highlighted as the
- * open tab is while the shelf holds the selected card, the Stars' while a
+ * dimmed with no badge while the shelf holds nothing; highlighted while the shelf holds the selected card, the Stars' while a
  * Star is selected, the Explorer shelf's while the Explorer workspace is.
  * An icon dragged moves it in the run, or into the panel, opening its shelf
  * where it drops; while a shelf is dragged the run takes its row's free room,
@@ -137,7 +136,7 @@ export function TrayShelves() {
           title: label,
         };
       case "sourceControl":
-        // No count: the stock tab's badge counts.
+        // No count, as the design has it.
         return {
           badge: undefined,
           empty: changed.length === 0,

@@ -3,7 +3,11 @@ import {
   ICommandService,
   IPaneCompositePartService,
 } from "@codingame/monaco-vscode-api";
-import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
+import {
+  type IAction,
+  Separator,
+  toAction,
+} from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import { ViewContainerLocation } from "@codingame/monaco-vscode-api/vscode/vs/workbench/common/views";
 import { useRef, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
@@ -96,8 +100,51 @@ export function SourceControlShelf() {
   );
 }
 
-/** The Source Control shelf's header over the stock view, maximized: its Minimize and Close go back to the Pult tab. */
-function MaximizedHeader() {
+/** The stock container's toolbar as the workbench builds it (`PaneComposite`), merged views' actions included, and the context it runs them in. */
+interface ContainerToolbar {
+  getActions(): readonly IAction[];
+  getSecondaryActions(): readonly IAction[];
+  getActionsContext(): unknown;
+}
+
+/**
+ * What the stock Source Control container's toolbar holds as the menu opens,
+ * which Pult mode does not draw (`src/style.css`): Views, which brings Graph
+ * back, View as Tree or List, View & Sort, and while Changes is the only
+ * view, merged into the container, that view's own actions, its Refresh
+ * Changes left out for the shelf's own. Read off the open container, so
+ * nothing of the stock view is called.
+ */
+function containerActions(panes: IPaneCompositePartService): {
+  actions: IAction[];
+  context: unknown;
+} {
+  const composite = panes.getActivePaneComposite(ViewContainerLocation.Sidebar);
+  if (composite?.getId() !== SCM_ID)
+    throw new Error("Pult: the Source Control shelf's header shows over another container.");
+  const toolbar = composite as unknown as Partial<ContainerToolbar>;
+  if (
+    typeof toolbar.getActions !== "function" ||
+    typeof toolbar.getSecondaryActions !== "function" ||
+    typeof toolbar.getActionsContext !== "function"
+  )
+    throw new Error("Pult: the Source Control container lists no toolbar actions.");
+  const own = refreshAction().id;
+  return {
+    actions: Separator.join(
+      toolbar.getActions().filter((action) => action.id !== own),
+      [...toolbar.getSecondaryActions()],
+    ),
+    context: toolbar.getActionsContext(),
+  };
+}
+
+/**
+ * The Source Control shelf's header over the stock view, maximized: its
+ * Minimize and Close go back to the Pult tab; its menu holds Refresh Changes
+ * and the container's toolbar (`containerActions`).
+ */
+function MaximizedHeader({ panes }: { panes: IPaneCompositePartService }) {
   const { label, icon } = SHELF_ICONS.sourceControl;
   return (
     <ShelfHeaderFrame
@@ -110,7 +157,13 @@ function MaximizedHeader() {
         void showThreads();
       }}
       stickAction={() => stickAction("sourceControl")}
-      actions={[refreshAction()]}
+      actions={() => {
+        const container = containerActions(panes);
+        return {
+          actions: Separator.join([refreshAction()], container.actions),
+          context: container.context,
+        };
+      }}
       drag={{ draggable: false, onDragStart() {}, onDragEnd() {} }}
     />
   );
@@ -126,7 +179,7 @@ interface PartHeaderSlot {
 /**
  * The Source Control shelf maximized: while the stock Source Control shows
  * in the sidebar in Pult mode, however it was opened (the tray, Show All
- * Changes, a thread's Changes shelf, Cmd+Shift+G), the shelf's header in the
+ * Changes, a thread's Changes shelf, Show Source Control), the shelf's header in the
  * sidebar part's header slot over the whole container, as the Files shelf's
  * Tree has it (`panel.css`), and the shelf opened, so it is there when the
  * view gives way. The view gives way by Minimize, Escape, another tab or
@@ -142,9 +195,8 @@ export async function startSourceControlShelf(part: unknown): Promise<void> {
     throw new Error("Pult: the sidebar part has no header slot.");
   const [panes, mode] = await Promise.all([getService(IPaneCompositePartService), modeChoice()]);
   const host = document.createElement("div");
-  // Marked so the container's toolbar stays in the top row, unlike under Files' header (`panel.css`).
-  host.className = "pult-shelf-slot pult-shelf-slot-source-control";
-  createRoot(host).render(<MaximizedHeader />);
+  host.className = "pult-shelf-slot";
+  createRoot(host).render(<MaximizedHeader panes={panes} />);
   let shown = false;
   const follow = () => {
     const showing =
