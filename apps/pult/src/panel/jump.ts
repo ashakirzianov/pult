@@ -74,7 +74,7 @@ export function explorerHighlight(): string | undefined {
 
 let settledCount = SETTLED_TAIL_INITIAL_COUNT;
 
-/** Tells the jumps how many settled threads the settled shelf's tail shows, back to its first page when it unmounts. */
+/** Tells the jumps how many rows the settled shelf's tail shows, back to its first page when it unmounts. */
 export function showingSettled(count: number): void {
   settledCount = count;
 }
@@ -86,7 +86,7 @@ function currentTargets(
     ...openShelves(shelfOrder.get(), "bottom"),
   ],
 ): JumpTarget<URI>[] {
-  const { environments, threads } = threadStore.get();
+  const { environments, threads, settled } = threadStore.get();
   const environmentIds = environments.map((environment) => environment.id);
   return jumpTargets({
     stars: starsOnShelf(starStore.get()).map((star) => star.id),
@@ -104,6 +104,7 @@ function currentTargets(
     selection: selectedCardKey(),
     open,
     settledCount,
+    settledFrontier: settled.frontier,
   });
 }
 

@@ -33,6 +33,7 @@ export const rowRef = ({ environmentId, extension, row }: PageRow) => ({
   key: row.key,
   shelf: row.shelf,
   inbox: row.inbox === true,
+  at: row.status.time?.at ?? null,
 });
 
 /** The RPCs an action and a send go by, on the row's environment. */

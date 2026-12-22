@@ -1,5 +1,10 @@
 import type { ProjectDraft } from "../../view/drafts.ts";
-import { scopedKey, type ShelfName, type ShellThread } from "../threads/store.ts";
+import {
+  scopedKey,
+  type SettledFrontier,
+  type ShelfName,
+  type ShellThread,
+} from "../threads/store.ts";
 
 /** The Pult tab's shelves, every one closable, in the panel's default order. */
 export const PANEL_SHELVES = [
@@ -188,6 +193,8 @@ export interface ExtensionRowRef {
   readonly shelf: "inbox" | "channels" | "working" | "snoozed" | "settled";
   /** Drawn in Inbox too, beside its own shelf (a channel's with a message newer than the user's look). */
   readonly inbox: boolean;
+  /** Its status's time, which Settled orders its rows by (`settledRows`); null where it has none. */
+  readonly at: string | null;
 }
 
 export const extensionRowKey = (
@@ -206,7 +213,7 @@ export const secretKey = (secret: SecretRef) =>
   `secret:${secret.environmentId}/${secret.threadId}/${secret.id}`;
 
 /** What the panel's order needs of a thread. */
-type ThreadRef = Pick<ShellThread, "environmentId" | "id" | "shelf">;
+type ThreadRef = Pick<ShellThread, "environmentId" | "id" | "shelf" | "settledAt" | "ageFrom">;
 
 /** What the Files shelf needs of a file's URI. */
 export interface FileRef {
@@ -286,15 +293,69 @@ export function draftCards(
   ];
 }
 
-/** The settled shelf's tail: its first `count` threads, and the `selection`'s even when it lies beyond. */
-export function settledTail<Thread extends ThreadRef>(
-  threads: ReadonlyArray<Thread>,
-  count: number,
-  selection: string | undefined,
-): Thread[] {
-  const visible = threads.slice(0, count);
-  const beyond = threads.slice(count).find((thread) => keyOf(thread) === selection);
-  if (beyond !== undefined) visible.push(beyond);
+/**
+ * The Settled shelf's rows, top to bottom, which the panel draws and jumps to: its extensions' rows
+ * (the settled asks') and its threads in one order, newest first (`pult/decisions`, `inbox-rows`), a
+ * thread by its settlement, else its last activity (`ageFrom`), the threads in the store's order,
+ * a row by its status's time, after a thread of the same time; a row with no time above them, as
+ * published. A row older than the shelf's frontier waits for the older pages to reach it, since a
+ * thread not read yet could sort above it, so a page read adds rows below those shown. Then the
+ * tail: the first `settledCount` rows, and the selected thread even when it lies beyond.
+ */
+export function settledRows<File extends FileRef, Thread extends ThreadRef>(
+  panel: Pick<
+    PanelRows<File, Thread>,
+    "extensions" | "threads" | "environmentIds" | "selection" | "settledCount" | "settledFrontier"
+  >,
+): JumpTarget<File, Thread>[] {
+  const frontier = panel.settledFrontier;
+  const millis = (at: string | null) => (at === null ? 0 : Date.parse(at) || 0);
+  const threads =
+    panel.environmentIds.length === 0
+      ? []
+      : panel.threads.filter((thread) => thread.shelf === "settled");
+  // As upstream's `isListedSettledThread`: the frontier's settle time, then its id, as the server pages.
+  const listedThread = (thread: Thread) =>
+    frontier === null ||
+    thread.settledAt === null ||
+    !(
+      thread.settledAt < frontier.settledAt ||
+      (frontier.threadId !== undefined &&
+        thread.settledAt === frontier.settledAt &&
+        thread.id > frontier.threadId)
+    );
+  const threadTarget = (thread: Thread): JumpTarget<File, Thread> => ({
+    kind: "thread",
+    key: keyOf(thread),
+    thread,
+  });
+  const rowTarget = (row: ExtensionRowRef): JumpTarget<File, Thread> => ({
+    kind: "extension",
+    key: extensionRowKey(row),
+    row,
+  });
+  // A row sorts after the threads of its time, so at a frontier with an id, which unread threads of that time lie below, it waits.
+  const listedRow = (at: number) =>
+    frontier === null ||
+    at > millis(frontier.settledAt) ||
+    (at === millis(frontier.settledAt) && frontier.threadId === undefined);
+  const rows = panel.extensions.filter((row) => row.shelf === "settled");
+  const timed = rows
+    .filter((row) => row.at !== null && listedRow(millis(row.at)))
+    .toSorted((left, right) => millis(right.at) - millis(left.at));
+  const merged = rows.filter((row) => row.at === null).map(rowTarget);
+  let next = 0;
+  for (const thread of threads.filter(listedThread)) {
+    while (next < timed.length && millis(timed[next]!.at) > millis(thread.ageFrom))
+      merged.push(rowTarget(timed[next++]!));
+    merged.push(threadTarget(thread));
+  }
+  merged.push(...timed.slice(next).map(rowTarget));
+  const visible = merged.slice(0, panel.settledCount);
+  if (!visible.some((row) => row.key === panel.selection)) {
+    const selected = threads.find((thread) => keyOf(thread) === panel.selection);
+    if (selected !== undefined) visible.push(threadTarget(selected));
+  }
   return visible;
 }
 
@@ -326,8 +387,10 @@ export interface PanelRows<File extends FileRef, Thread extends ThreadRef = Shel
   readonly selection: string | undefined;
   /** The open shelves, in the panel's order; a closed one's rows none is reached. */
   readonly open: ReadonlyArray<PanelShelf>;
-  /** How many settled threads the settled shelf's tail shows. */
+  /** How many rows the settled shelf's tail shows. */
   readonly settledCount: number;
+  /** Where the Settled shelf stops listing while older pages are unread (`settledRows`). */
+  readonly settledFrontier: SettledFrontier | null;
 }
 
 /**
@@ -335,9 +398,9 @@ export interface PanelRows<File extends FileRef, Thread extends ThreadRef = Shel
  * them (`PanelView.tsx`), as upstream's sidebar jumps reach its visible
  * rows: shelf by shelf in the open shelves' order, a closed shelf reaching
  * none; the Stars' squares, the Explorer shelf's open files, its environments'
- * rows left out, Inbox's rows (`inboxRows`), and the extensions' rows then the cards
- * of the Working, Snoozed and Settled shelves', the threads none while no
- * environment is held.
+ * rows left out, Inbox's rows (`inboxRows`), the extensions' rows then the cards
+ * of the Working and Snoozed shelves', and the Settled shelf's (`settledRows`),
+ * the threads none while no environment is held.
  * The Source Control and Limits shelves' rows are none: they select nothing.
  */
 export function jumpTargets<File extends FileRef, Thread extends ThreadRef>(
@@ -371,10 +434,7 @@ export function jumpTargets<File extends FileRef, Thread extends ThreadRef>(
       case "snoozed":
         return [...extensionsOn(shelf), ...on(shelf).map(threadTarget)];
       case "settled":
-        return [
-          ...extensionsOn("settled"),
-          ...settledTail(on("settled"), panel.settledCount, panel.selection).map(threadTarget),
-        ];
+        return settledRows(panel);
       case "sourceControl":
       case "limits":
         return [];

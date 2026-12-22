@@ -121,9 +121,23 @@ export interface ThreadState {
    * The Settled shelf: how many threads it holds, those the shells leave out
    * among them, which are read in pages as it shows more
    * (`showSettledThreads`, `model.ts`); whether a page is on its way, and
-   * whether one failed.
+   * whether one failed; and where it stops listing while older pages are unread.
    */
-  readonly settled: { readonly count: number; readonly loading: boolean; readonly failed: boolean };
+  readonly settled: {
+    readonly count: number;
+    readonly loading: boolean;
+    readonly failed: boolean;
+    readonly frontier: SettledFrontier | null;
+  };
+}
+
+/**
+ * Where the Settled shelf stops listing (upstream's `settledShelfFrontier`): a row older than it
+ * could sort below a thread whose page is not read yet; null while no older page is unread.
+ */
+export interface SettledFrontier {
+  readonly settledAt: string;
+  readonly threadId?: string;
 }
 
 /** Whether `thread` is a subagent's, which has no card and no shelf of its own. */
@@ -173,7 +187,7 @@ class ThreadStore {
     environments: [],
     threads: [],
     projects: [],
-    settled: { count: 0, loading: false, failed: false },
+    settled: { count: 0, loading: false, failed: false, frontier: null },
   };
   private state: ThreadState = this.presented;
   /**

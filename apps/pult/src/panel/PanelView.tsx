@@ -56,7 +56,7 @@ import {
   SETTLED_TAIL_INITIAL_COUNT,
   SETTLED_TAIL_PAGE_COUNT,
   secretKey,
-  settledTail,
+  settledRows,
   starKey,
 } from "./order.ts";
 import {
@@ -167,7 +167,7 @@ export function subagentsByRoot(
  * then the secrets threads' agents wait for (`SecretCard.tsx`) and the
  * extensions' rows (`ExtensionRow.tsx`), a Star's while Show Star is on, the rows
  * Inbox's order lists (`inboxRows`), a channel's among them while it is unread;
- * then the Channels shelf, every channel's row (`plugins/pult`, `src/channels/`); then the Working, Snoozed and Settled shelves, each led by its extensions' rows. While the page holds
+ * then the Channels shelf, every channel's row (`plugins/pult`, `src/channels/`); then the Working and Snoozed shelves, each led by its extensions' rows, and Settled, its extensions' rows and threads in one order, newest first (`settledRows`). While the page holds
  * several environments, each card names its own. No card expands: a
  * thread's details and its subagents are the right panel's shelves
  * (`src/details/`); a subagent has no card, so while one is selected its
@@ -364,7 +364,29 @@ export function PanelView() {
           </Shelf>
         );
       }
-      case "settled":
+      case "settled": {
+        // Its threads and its extensions' rows in one order, newest first, as many as the tail shows.
+        const settledOf = (count: number) =>
+          settledRows({
+            extensions: extensions.map(rowRef),
+            threads: state.threads,
+            environmentIds: [...environments.keys()],
+            selection: selectedCard,
+            settledCount: count,
+            settledFrontier: state.settled.frontier,
+          }).map((row) => {
+            switch (row.kind) {
+              case "extension":
+                return extensionRow(found(extensionsByKey, row.key));
+              case "thread":
+                return card(row.thread);
+              case "star":
+              case "file":
+              case "draft":
+              case "secret":
+                throw new Error(`Settled has no ${row.kind} row`);
+            }
+          });
         return (
           <Shelf
             key={name}
@@ -375,15 +397,14 @@ export function PanelView() {
               extensionsOn("settled").length === 0
             }
           >
-            {extensionsOn("settled").map(extensionRow)}
             <SettledTail
-              threads={settled}
+              rows={settledOf}
+              total={extensionsOn("settled").length + Math.max(settled.length, state.settled.count)}
               shelf={state.settled}
-              selection={selectedCard}
-              render={card}
             />
           </Shelf>
         );
+      }
       case "limits":
         return <LimitsShelf key={name} now={now} />;
     }
@@ -467,23 +488,22 @@ function newAction(label: string, command: string): IAction {
 }
 
 /**
- * The settled shelf's tail: the first few threads, a page more per "Show
- * more", and the selected thread even when it lies beyond. The shelf holds
+ * The settled shelf's tail: its first few rows (`settledRows`), a page more
+ * per "Show more", and the selected thread even when it lies beyond, of the
+ * `total` rows it holds. The shelf holds
  * more than the model lists while the shells leave older settled threads
  * out: the tail tells the model how many it shows, while it is mounted, and
  * the model reads them (`showSettledThreads`), the button reading Loading…
  * meanwhile, or Retry after a failed read.
  */
 function SettledTail({
-  threads,
+  rows,
+  total,
   shelf,
-  selection,
-  render,
 }: {
-  threads: ReadonlyArray<ShellThread>;
+  rows: (count: number) => ReadonlyArray<React.ReactNode>;
+  total: number;
   shelf: ThreadState["settled"];
-  selection: string | undefined;
-  render: (thread: ShellThread) => React.ReactNode;
 }) {
   const [count, setCount] = useState(SETTLED_TAIL_INITIAL_COUNT);
   useEffect(() => {
@@ -494,11 +514,11 @@ function SettledTail({
       showingSettled(SETTLED_TAIL_INITIAL_COUNT);
     };
   }, [count]);
-  const visible = settledTail(threads, count, selection);
-  const hidden = Math.max(threads.length, shelf.count) - visible.length;
+  const visible = rows(count);
+  const hidden = total - visible.length;
   return (
     <>
-      {visible.map(render)}
+      {visible}
       {hidden > 0 ? (
         <li className="pult-shelf-more">
           <button

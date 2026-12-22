@@ -27,10 +27,17 @@ const file = (environmentId: string, path: string) => ({
   path,
   toString: () => `pult://${environmentId}${path}`,
 });
-const thread = (id: string, shelf: ShelfName | null, environmentId = "env") => ({
+const thread = (
+  id: string,
+  shelf: ShelfName | null,
+  environmentId = "env",
+  settledAt: string | null = null,
+) => ({
   environmentId,
   id,
   shelf,
+  settledAt,
+  ageFrom: settledAt,
 });
 const draft = (projectId: string, environmentId = "env") => ({
   environmentId,
@@ -53,6 +60,7 @@ function panel(
     selection: undefined,
     open: PANEL_SHELVES,
     settledCount: 10,
+    settledFrontier: null,
     ...overrides,
   };
 }
@@ -77,9 +85,24 @@ NodeTest.describe("jumpTargets", () => {
               key: shelf,
               shelf,
               inbox: false,
+              at: null,
             })),
-            { environmentId: "env", extension: "x", key: "read", shelf: "channels", inbox: false },
-            { environmentId: "env", extension: "x", key: "unread", shelf: "channels", inbox: true },
+            {
+              environmentId: "env",
+              extension: "x",
+              key: "read",
+              shelf: "channels",
+              inbox: false,
+              at: null,
+            },
+            {
+              environmentId: "env",
+              extension: "x",
+              key: "unread",
+              shelf: "channels",
+              inbox: true,
+              at: null,
+            },
           ],
           threads: [
             thread("settled", "settled"),
@@ -138,7 +161,14 @@ NodeTest.describe("jumpTargets", () => {
             stars: ["one"],
             files,
             extensions: [
-              { environmentId: "env", extension: "x", key: "row", shelf: "snoozed", inbox: false },
+              {
+                environmentId: "env",
+                extension: "x",
+                key: "row",
+                shelf: "snoozed",
+                inbox: false,
+                at: null,
+              },
             ],
             threads,
             open: [],
@@ -164,17 +194,75 @@ NodeTest.describe("jumpTargets", () => {
     );
   });
 
-  NodeTest.test("reaches the settled tail's shown threads, and the selected one beyond it", () => {
-    const threads = ["a", "b", "c", "d"].map((id) => thread(id, "settled"));
-    NodeAssert.deepEqual(keys(jumpTargets(panel({ threads, settledCount: 2 }))), [
-      "env/a",
-      "env/b",
-    ]);
-    NodeAssert.deepEqual(
-      keys(jumpTargets(panel({ threads, settledCount: 2, selection: "env/d" }))),
-      ["env/a", "env/b", "env/d"],
-    );
-  });
+  NodeTest.test(
+    "reaches the settled tail's rows, threads and asks in one order newest first, then the selected thread beyond it; a page read adds the older ones below",
+    () => {
+      const at = (hour: number) => `2026-12-22T${String(hour).padStart(2, "0")}:00:00.000Z`;
+      // The store's order: newest settlement first.
+      const threads = [
+        thread("t9", "settled", "env", at(9)),
+        thread("t7", "settled", "env", at(7)),
+        thread("t5", "settled", "env", at(5)),
+        thread("t3", "settled", "env", at(3)),
+        thread("t1", "settled", "env", at(1)),
+      ];
+      const ask = (key: string, time: string | null) => ({
+        environmentId: "env",
+        extension: "x",
+        key,
+        shelf: "settled" as const,
+        inbox: false,
+        at: time,
+      });
+      // Published oldest first, as the asks are; one row with no time, and one on Inbox.
+      const extensions = [
+        ask("a2", at(2)),
+        ask("a7", at(7)),
+        ask("a8", at(8)),
+        ask("none", null),
+        { ...ask("inbox", at(10)), shelf: "inbox" as const },
+      ];
+      const row = (key: string) => `extension:${JSON.stringify(["env", "x", key])}`;
+      const settled = (overrides: Parameters<typeof panel>[0]) =>
+        keys(jumpTargets(panel({ threads, extensions, open: ["settled"], ...overrides })));
+      NodeAssert.deepEqual(settled({}), [
+        row("none"),
+        "env/t9",
+        row("a8"),
+        "env/t7",
+        row("a7"),
+        "env/t5",
+        "env/t3",
+        row("a2"),
+        "env/t1",
+      ]);
+      NodeAssert.deepEqual(settled({ settledCount: 3 }), [row("none"), "env/t9", row("a8")]);
+      NodeAssert.deepEqual(settled({ settledCount: 3, selection: "env/t1" }), [
+        row("none"),
+        "env/t9",
+        row("a8"),
+        "env/t1",
+      ]);
+      // Older pages unread below 05:00: what is older waits, then joins below in the same order.
+      const firstPage = settled({ settledFrontier: { settledAt: at(5), threadId: "t5" } });
+      NodeAssert.deepEqual(firstPage, [
+        row("none"),
+        "env/t9",
+        row("a8"),
+        "env/t7",
+        row("a7"),
+        "env/t5",
+      ]);
+      // A row of the frontier's own time waits while threads of that time may lie below it.
+      NodeAssert.ok(
+        !settled({ settledFrontier: { settledAt: at(7), threadId: "t7" } }).includes(row("a7")),
+      );
+      NodeAssert.ok(settled({ settledFrontier: { settledAt: at(7) } }).includes(row("a7")));
+      const nextPage = settled({ settledFrontier: { settledAt: at(2) } });
+      NodeAssert.deepEqual(nextPage.slice(0, firstPage.length), firstPage);
+      NodeAssert.deepEqual(nextPage.slice(firstPage.length), ["env/t3", row("a2")]);
+    },
+  );
 
   NodeTest.test("reaches the Explorer's files alone while no environment is held", () => {
     const targets = jumpTargets(

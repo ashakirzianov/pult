@@ -368,6 +368,7 @@ class ThreadsModel {
       count: listed + unloaded,
       loading: pages.includes("pending"),
       failed: pages.includes("failed"),
+      frontier,
     };
   }
 
