@@ -8,6 +8,7 @@ import { expect, it } from "vite-plus/test";
 
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { act, render } from "../../test/render";
 import {
@@ -144,7 +145,7 @@ it("types into a citation's comment in a scrolled composer without a page error"
     await expect.element(comment).toBeVisible();
     // Scrolled so the comment sits under the probe's first point, near the scroller's top.
     const scroller = page.getByTestId("composer-editor").element() as HTMLElement;
-    // The app's stylesheet caps the composer's height; the tests load none.
+    // A cap of the test's own, so the scroll does not hang on the stylesheet's.
     scroller.style.maxHeight = "120px";
     scroller.style.overflowY = "auto";
     const commentTop =
@@ -179,4 +180,21 @@ it("adds no line on Enter out of a comment when a citation follows", async () =>
 
   await expect.element(first).not.toHaveFocus();
   expect(drafts()?.prompt).toBe(twoCitations);
+});
+
+// Pult: upstream's empty box before a chip, kept for inline chips, would give a citation block an empty line above it.
+it("draws a citation's line no taller than its block", async () => {
+  const editorRef = createRef<ComposerPromptEditorHandle>();
+  const commented = serializeAssistantCitation(withAssistantCitationComment(citation, "one"));
+  await using screen = await render(
+    <Composer question={false} editorRef={editorRef} initialPrompt={`${commented}\nafter`} />,
+  );
+
+  await expect.element(page.getByLabelText("Comment on the quoted text")).toBeVisible();
+  const block = screen.container.querySelector("[data-composer-citation-chip]");
+  const line = block?.closest("p");
+  if (!block || !line) throw new Error("The citation block did not render on a line");
+  expect(line.getBoundingClientRect().height).toBeLessThanOrEqual(
+    block.getBoundingClientRect().height + 0.5,
+  );
 });

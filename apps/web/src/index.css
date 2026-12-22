@@ -2889,6 +2889,16 @@ code {
   display: none !important;
 }
 
+/* Nor the empty box upstream puts before a chip for the caret: before a
+   block it would take a line of its own above it. */
+.composer-tiptap
+  span.react-renderer:is(
+    .node-composer-citation,
+    .node-composer-context-reference:has([data-composer-citation-chip])
+  )::before {
+  content: none;
+}
+
 /* So the caret beside a citation, which those hidden breaks would carry, is
    a blinking bar above or below the block (`ComposerCitationCaretExtension`),
    the editor's own caret hidden meanwhile. */
