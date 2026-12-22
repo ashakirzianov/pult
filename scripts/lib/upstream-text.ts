@@ -94,8 +94,11 @@ export const anyFormOf = (text: string): string =>
     )
     .join("")}${/\w$/u.test(text) ? WHOLE : ""}`;
 
-/** Upstream's source or English text, renamed around its kept pieces. */
-function renameText(to: UpstreamText, text: string): string {
+/**
+ * Upstream's source or English text, renamed around its kept pieces: what the plugin does to a
+ * module, and what a build does to a file it embeds as text, which no plugin reads.
+ */
+export function renameText(to: UpstreamText, text: string): string {
   const kept = to.kept.flatMap(({ text, built }) => (built === undefined ? [text] : [text, built]));
   const pattern = new RegExp(
     `(${kept.map(anyFormOf).join("|")})|(${Object.keys(to.addresses).map(anyFormOf).join("|")})|${NAME.source}`,

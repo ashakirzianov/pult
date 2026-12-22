@@ -18,6 +18,7 @@ import {
   loadUpstreamText,
   NAME,
   renameCatalog,
+  renameText,
   upstreamTextPlugin,
 } from "./upstream-text.ts";
 
@@ -243,6 +244,19 @@ describe("a renamed text", () => {
       ],
     }))
       for (const text of texts) assert.include(built(file), text, file);
+  });
+
+  it("renames the files a build embeds as text, which no plugin reads", () => {
+    for (const [file, text] of Object.entries({
+      "apps/server/src/startup.raw.html": "<title>Starting Pult</title>",
+      "apps/server/src/cloud/cliAuth.raw.html": "finish setting up Hosted Connect.",
+      "packages/provider-pi/src/server/mcpExtension.ts": "was declined in Pult.",
+    }))
+      assert.include(
+        renameText(pult, NodeFS.readFileSync(NodePath.join(ROOT, file), "utf8")),
+        text,
+        file,
+      );
   });
 
   it("has Pult's addresses, and upstream's default server brand", async () => {

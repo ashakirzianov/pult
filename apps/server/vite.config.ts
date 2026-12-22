@@ -9,7 +9,11 @@ import baseConfig from "../../vite.config.ts";
 import { loadDesktopBrand } from "../../scripts/lib/desktop-brand.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
-import { loadUpstreamText, upstreamTextPlugin } from "../../scripts/lib/upstream-text.ts";
+import {
+  loadUpstreamText,
+  renameText,
+  upstreamTextPlugin,
+} from "../../scripts/lib/upstream-text.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
 import packageJson from "./package.json" with { type: "json" };
 import { WeightedShardSequencer } from "./src/testUtils/weightedShardSequencer.ts";
@@ -40,6 +44,10 @@ const repoEnv = loadRepoEnv();
 const desktopBrand = await loadDesktopBrand();
 const { server: serverBrand } = desktopBrand;
 const upstreamText = await loadUpstreamText(desktopBrand);
+// Pult: a `JSON.stringify` replacer that gives the files embedded as text below the brand's names,
+// as its modules take them, since no plugin's transform reads them; an unbranded build's stay upstream's.
+const renameEmbedded = (_key: string, value: unknown) =>
+  upstreamText !== null && typeof value === "string" ? renameText(upstreamText, value) : value;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -173,12 +181,13 @@ export default mergeConfig(
         js: "#!/usr/bin/env node\n",
       },
       define: {
-        __T3CODE_SERVER_ASSETS__: JSON.stringify(serverAssets),
+        __T3CODE_SERVER_ASSETS__: JSON.stringify(serverAssets, renameEmbedded),
         __T3CODE_PI_MCP_EXTENSION__: JSON.stringify(
           NodeFS.readFileSync(
             new URL("../../packages/provider-pi/src/server/mcpExtension.ts", import.meta.url),
             "utf8",
           ),
+          renameEmbedded,
         ),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_SERVER_BRAND__: JSON.stringify(serverBrand),

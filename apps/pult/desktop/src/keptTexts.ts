@@ -490,6 +490,21 @@ const keptTexts: ReadonlyArray<KeptText> = [
   { text: "Ответственность T3 Tools ограничена.", why: "the catalogs' form of the text above" },
   { text: "T3 Tools har begränsat ansvar.", why: "the catalogs' form of the text above" },
   { text: "T3 Tools 的责任有限。", why: "the catalogs' form of the text above" },
+  // German for the `t3_*` tools, which upstream's English calls "T3 tools" and no build renames,
+  // not T3 Tools the company (`de.json`'s `7691b8f075264bbf`, `8da6d26f2524bdc3`,
+  // `0bbbf11cb77ddc50`). Ruled by Omega, 2026-12-22.
+  {
+    // Split at the count, as the catalogs have it, with or without spaces.
+    text: 'T3-Tools ", ["count"], "-mal',
+    why: "the `t3_*` tools searched or tried a number of times",
+  },
+  { text: "Durchsuchen von T3-Tools", why: "the `t3_*` tools' search declined or stopped" },
+  { text: "T3-Tools durchsucht", why: "the `t3_*` tools' search completed" },
+  { text: "T3-Tools werden durchsucht", why: "the `t3_*` tools' search in progress" },
+  {
+    text: "T3-Tools konnten nicht durchsucht werden",
+    why: "the `t3_*` tools' search failed",
+  },
   // Pult's own texts, and others'.
   {
     text: "T3 Connect is not available in Pult.",
