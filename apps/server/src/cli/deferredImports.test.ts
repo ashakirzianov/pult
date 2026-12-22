@@ -56,7 +56,10 @@ for (const args of [
   await Effect.runPromise(runCliWith(args, { version: "0.0.0" }).pipe(Effect.provide(layer)));
 }
 
-process.stdout.write("\\nRESULT:" + JSON.stringify({ binCliLoaded, deferredLoaded }) + "\\n");
+// Pult: shared copy formats outside the tests' GT setup, as it does in the server.
+const { limitsNotice } = await import("@t3tools/shared/usageLimitsCopy");
+const notice = limitsNotice({ checkedAt: "2026-01-01T00:00:00.000Z", windows: [] });
+process.stdout.write("\\nRESULT:" + JSON.stringify({ binCliLoaded, deferredLoaded, notice }) + "\\n");
 `;
 
 it.live("CLI deferred imports: runs commands that do not need them without loading them", () =>
@@ -76,9 +79,11 @@ it.live("CLI deferred imports: runs commands that do not need them without loadi
     const result = JSON.parse(resultLine.slice("RESULT:".length)) as {
       readonly binCliLoaded: boolean;
       readonly deferredLoaded: ReadonlyArray<string>;
+      readonly notice: string;
     };
 
     assert.isTrue(result.binCliLoaded);
     assert.deepStrictEqual(result.deferredLoaded, []);
+    assert.strictEqual(result.notice, "No limits reported.");
   }).pipe(Effect.provide(NodeServices.layer)),
 );

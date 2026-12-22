@@ -110,6 +110,7 @@
     "effect-acp": "workspace:*",
     "effect-codex-app-server": "workspace:*",
     "graphql": "16.14.1",
+    "gt-i18n": "12.0.0-samsara.21",
     "vite-plus": "catalog:"
   },
   "engines": {

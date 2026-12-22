@@ -1,3 +1,5 @@
+// Pult: GT starts for `serve`, `usage` and every full command, before any formats shared copy.
+import "./initializeGT.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
