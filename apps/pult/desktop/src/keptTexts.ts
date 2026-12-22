@@ -447,6 +447,10 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "a policy's help on usage data, true of T3 Code, while Pult's brand sends none (`policyTemplates.ts`, `brand.ts`)",
   },
   {
+    text: "T3 Code's own sidebar thread rows",
+    why: "`t3_theme_set` arranges the served web client's sidebar, not the shell's, which the next words send to the project's files (`orchestrationInstructions.ts`; ruled by Omega, 2026-12-22)",
+  },
+  {
     text: 'Revoke "T3 Code · …" or',
     why: "a peer link made before the rename carries T3 Code's name, one made after Pult's (`LinkedEnvironmentsSettings.tsx`, `PeerLinks.ts`)",
   },

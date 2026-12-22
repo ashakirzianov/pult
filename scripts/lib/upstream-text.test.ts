@@ -237,6 +237,10 @@ describe("a renamed text", () => {
       ],
       "apps/server/src/cli/feedback.ts": ["Send feedback about T3 Code to the T3 team."],
       "apps/server/src/policy/policyTemplates.ts": ["Disabled stops T3 Code from sending"],
+      "packages/provider-core/src/server/orchestrationInstructions.ts": [
+        "change what T3 Code's own sidebar thread rows show",
+        "also arranges T3 Code's own sidebar thread rows.",
+      ],
     }))
       for (const text of texts) assert.include(built(file), text, file);
   });
