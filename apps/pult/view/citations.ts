@@ -5,7 +5,7 @@ import { requestReviewCommentFocus } from "~/components/chat/ComposerCitationBlo
 import { nextFileCommentId } from "~/components/files/fileCommentAnnotations";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { reviewCommentContextReference } from "~/lib/composerContextRecords";
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 import { type ComposerTarget, composerKey } from "./drafts.ts";
 

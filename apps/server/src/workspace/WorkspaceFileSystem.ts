@@ -20,7 +20,9 @@ import type {
   ProjectWriteFileResult,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -40,6 +42,8 @@ import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
+// A file that was opened below the read limit can grow past it while somebody types.
+const SAVE_COMPARE_MAX_BYTES = 8 * PROJECT_READ_FILE_MAX_BYTES;
 // Reading a file whose bytes never arrive (macOS evicted it to iCloud and the sync is stalled) holds a
 // libuv pool thread until the OS answers; no timeout or interruption frees it. Two lanes leave half of
 // the default four-thread pool to the rest of the server.
@@ -70,6 +74,13 @@ const realpathWithFallback = (target: string) =>
       NodeFS.realpath(target, (cause, resolved) => (cause ? reject(cause) : resolve(resolved))),
     );
   });
+
+export const Realpath = Context.Reference<(target: string) => Promise<string>>(
+  "t3/workspace/WorkspaceFileSystem/Realpath",
+  {
+    defaultValue: () => realpathWithFallback,
+  },
+);
 
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
   "WorkspaceFileSystemOperationError",
@@ -196,6 +207,19 @@ export class WorkspaceBinaryFileError extends Schema.TaggedError<WorkspaceBinary
   }
 }
 
+export class WorkspaceFileChangedError extends Schema.TaggedError<WorkspaceFileChangedError>()(
+  "WorkspaceFileChangedError",
+  {
+    workspaceRoot: Schema.String,
+    relativePath: Schema.String,
+    resolvedPath: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Workspace file '${this.relativePath}' in '${this.workspaceRoot}' changed on disk and was not written: ${this.resolvedPath}`;
+  }
+}
+
 export const WorkspaceFileSystemError = Schema.Union([
   WorkspaceFileSystemOperationError,
   WorkspaceFilePathEscapeError,
@@ -244,15 +268,14 @@ export class WorkspaceFileSystem extends Context.Service<
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
     /**
-     * Write a file relative to the workspace root.
-     *
-     * Creates parent directories as needed. With `expectedVersion` it writes
-     * only over that version of an existing file, else fails with
-     * `WorkspaceFileVersionConflictError`.
+     * Write a file relative to the workspace root, creating parent directories. With
+     * `expectedVersion` it writes only over that version of an existing file, else fails with
+     * `WorkspaceFileVersionConflictError`; with `ifRevisions`, only over one of those texts, else
+     * fails with `WorkspaceFileChangedError`.
      */
     readonly writeFile: (
       input: ProjectWriteFileInput,
-    ) => Effect.Effect<ProjectWriteFileResult, WorkspaceMutationError>;
+    ) => Effect.Effect<ProjectWriteFileResult, WorkspaceMutationError | WorkspaceFileChangedError>;
     /**
      * Create a directory and any missing parents relative to the workspace
      * root. An existing directory is success; anything else there fails with
@@ -415,8 +438,9 @@ export const make = Effect.gen(function* () {
     resolvedPath: string,
   ) {
     const root = yield* WorkspacePaths.resolveWorkspaceRootPath(input.cwd, path);
+    const resolveRealpath = yield* Realpath;
     return yield* Effect.tryPromise({
-      try: () => realpathWithFallback(root),
+      try: () => resolveRealpath(root),
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
@@ -537,6 +561,7 @@ export const make = Effect.gen(function* () {
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
     input: ProjectReadFileInput,
   ) {
+    const resolveRealpath = yield* Realpath;
     const requestedPath = input.relativePath;
     const hostPath =
       requestedPath.startsWith("~/") || requestedPath.startsWith("~\\")
@@ -557,7 +582,7 @@ export const make = Effect.gen(function* () {
       // Others keep POSIX `link/..` semantics, which resolving first would change.
       const absolutePath = isNetworkPath(hostPath) ? path.resolve(hostPath) : hostPath;
       const realTargetPath = yield* Effect.tryPromise({
-        try: () => realpathWithFallback(absolutePath),
+        try: () => resolveRealpath(absolutePath),
         catch: (cause) =>
           new WorkspaceFileSystemOperationError({
             workspaceRoot: input.cwd,
@@ -604,7 +629,7 @@ export const make = Effect.gen(function* () {
           try {
             return {
               realTargetPath: path.join(
-                await realpathWithFallback(candidate),
+                await resolveRealpath(candidate),
                 path.relative(candidate, target.absolutePath),
               ),
               exists: candidate === target.absolutePath,
@@ -655,10 +680,11 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
-    "WorkspaceFileSystem.readFile",
-  )(function* (input) {
-    const target = yield* resolveReadTarget(input);
+  const readTarget = Effect.fn("WorkspaceFileSystem.readTarget")(function* (
+    input: ProjectReadFileInput,
+    target: Effect.Success<ReturnType<typeof resolveReadTarget>>,
+    maxBytes: number,
+  ) {
     const absentResult = {
       relativePath: target.relativePath,
       contents: "",
@@ -722,7 +748,7 @@ export const make = Effect.gen(function* () {
             });
           }
 
-          const bytesToRead = Math.min(stat.size, PROJECT_READ_FILE_MAX_BYTES);
+          const bytesToRead = Math.min(stat.size, maxBytes);
           const buffer = Buffer.alloc(bytesToRead);
           let offset = 0;
           while (offset < bytesToRead) {
@@ -742,7 +768,7 @@ export const make = Effect.gen(function* () {
             offset += bytesRead;
           }
           const fileBytes = buffer.subarray(0, offset);
-          const truncated = stat.size > PROJECT_READ_FILE_MAX_BYTES;
+          const truncated = stat.size > maxBytes;
           const binaryFileError = () =>
             new WorkspaceBinaryFileError({
               workspaceRoot: input.cwd,
@@ -798,6 +824,13 @@ export const make = Effect.gen(function* () {
           ),
       }),
     );
+  });
+
+  const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
+    "WorkspaceFileSystem.readFile",
+  )(function* (input) {
+    const target = yield* resolveReadTarget(input);
+    return yield* readTarget(input, target, PROJECT_READ_FILE_MAX_BYTES);
   });
 
   const describeEntry = (
@@ -953,6 +986,8 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  // One at a time per file: two saves made from the same text must not both replace it.
+  const writeLocks = yield* KeyedLock.make<string>();
   const writeFile: WorkspaceFileSystem["Service"]["writeFile"] = Effect.fn(
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
@@ -997,6 +1032,24 @@ export const make = Effect.gen(function* () {
       realTargetPath,
     ]);
     const target = { relativePath: mutationTarget.relativePath, absolutePath: realTargetPath };
+    const save = writeLocks.withLock(target.absolutePath, writeTarget(input, target));
+    // Runs detached, so a client that disconnects does not wait for a disk that hangs. Until the
+    // write starts, its interrupt still stops the save.
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.forkDetach(save).pipe(
+        Effect.flatMap((fiber) =>
+          restore(Fiber.join(fiber)).pipe(
+            Effect.onInterrupt(() => Effect.forkDetach(Fiber.interrupt(fiber))),
+          ),
+        ),
+      ),
+    );
+  });
+
+  const writeTarget = Effect.fn("WorkspaceFileSystem.writeTarget")(function* (
+    input: ProjectWriteFileInput,
+    target: { readonly relativePath: string; readonly absolutePath: string },
+  ) {
     const replacesFile = yield* fileSystem
       .exists(target.absolutePath)
       .pipe(Effect.orElseSucceed(() => false));
@@ -1032,6 +1085,31 @@ export const make = Effect.gen(function* () {
         ...(actualVersion !== undefined ? { actualVersion } : {}),
       });
     const expectedVersion = input.expectedVersion;
+
+    if (input.ifRevisions !== undefined) {
+      // The text to write is fine too: another client, or a save whose answer got lost, wrote it.
+      const accepted = [...input.ifRevisions, fileContentRevision(input.contents)];
+      const expected = yield* readTarget(
+        { ...input, allowMissing: true },
+        { ...target, realTargetPath: target.absolutePath, outsideRoot: false },
+        SAVE_COMPARE_MAX_BYTES,
+      ).pipe(
+        Effect.map(
+          (disk: ProjectReadFileResult) =>
+            disk.exists !== false &&
+            !disk.truncated &&
+            accepted.includes(fileContentRevision(disk.contents)),
+        ),
+        Effect.catchTags({ WorkspaceBinaryFileError: () => Effect.succeed(false) }),
+      );
+      if (!expected) {
+        return yield* new WorkspaceFileChangedError({
+          workspaceRoot: input.cwd,
+          relativePath: input.relativePath,
+          resolvedPath: target.absolutePath,
+        });
+      }
+    }
 
     // A versioned write targets a file that already exists, so its parents do too.
     if (expectedVersion === undefined) {
@@ -1097,7 +1175,8 @@ export const make = Effect.gen(function* () {
           return fileVersion(written);
         }),
       (handle) => fileOperation("close", () => handle.close()),
-    );
+      // An interrupted write goes on in the OS, so the lock is kept until it is done.
+    ).pipe(Effect.uninterruptible);
     // Editor autosave overwrites existing files, which leaves the indexed paths unchanged, and
     // fff's watcher applies the new contents on its own. A forced rescan re-walks the whole
     // workspace, and the save would wait for it.

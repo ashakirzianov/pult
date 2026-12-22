@@ -2,11 +2,27 @@
 // thread view's state runtime over the connection the page owns. The page's
 // runtime (`src/connection/`) is the client runtime's connection over the page's
 // platform, one socket per environment; this adds what the app around the view brings
-// (the snapshot loaders, background activity reports and the browser's
-// Crypto), so the view and the shell share one registry, each
+// (the client's sync engines, the snapshot loaders, background activity reports and the
+// browser's Crypto), so the view and the shell share one registry, each
 // environment's supervisor and its socket.
 // Named in the declarations of `layerApp`, which `ShellConnectionServices` reads.
 import type { EnvironmentRegistry as _EnvironmentRegistry } from "@t3tools/client-runtime/connection";
+import type { Persistence as _Persistence } from "@t3tools/client-runtime/platform";
+import type {
+  AssetUrlMinter as _AssetUrlMinter,
+  ProjectFaviconUrls as _ProjectFaviconUrls,
+} from "@t3tools/client-runtime/state/assets";
+import type { PullRequestRefreshes as _PullRequestRefreshes } from "@t3tools/client-runtime/state/pull-requests";
+import type { EnvironmentServers as _EnvironmentServers } from "@t3tools/client-runtime/state/server";
+import type { EnvironmentSessions as _EnvironmentSessions } from "@t3tools/client-runtime/state/session";
+import type { EnvironmentShells as _EnvironmentShells } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentThreads as _EnvironmentThreads,
+  ThreadCommandQueue as _ThreadCommandQueue,
+} from "@t3tools/client-runtime/state/threads";
+import type { VcsStatuses as _VcsStatuses } from "@t3tools/client-runtime/state/vcs";
+import { ClientCapabilities } from "@t3tools/client-runtime/platform";
+import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
@@ -28,13 +44,14 @@ const layerSnapshotLoader = Layer.mergeAll(
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
+  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
 );
 
 type UpstreamServices =
   typeof Upstream.connectionAtomRuntime extends Atom.AtomRuntime<infer R, infer _E> ? R : never;
 
 const layerApp = BackgroundActivityReporter.layer.pipe(
-  Layer.provideMerge(layerSnapshotLoader),
+  Layer.provideMerge(ClientState.layer().pipe(Layer.provideMerge(layerSnapshotLoader))),
   Layer.provideMerge(
     Layer.mergeAll(
       BackgroundActivityReporter.layerObserver,

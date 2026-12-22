@@ -14,6 +14,7 @@ import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import type * as VcsWorkflow from "./VcsWorkflow.ts";
+import * as VcsProcess from "./VcsProcess.ts";
 
 const DETECTION_CACHE_CAPACITY = 2_048;
 // Cached hits still stat disk, so the TTL bounds only undetectable changes.
@@ -84,7 +85,7 @@ function parseDetectionCacheKey(key: string): {
   };
 }
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projectConfig = yield* VcsProjectConfig.VcsProjectConfig;
@@ -256,7 +257,6 @@ export const make = Effect.gen(function* () {
   const detect: VcsDriverRegistry["Service"]["detect"] = Effect.fn("VcsDriverRegistry.detect")(
     function* (input) {
       const requestedKind = yield* projectConfig.resolveKind(input);
-      // Share cached Git probes across explicit checkpoint checks ("git") and project auto-detection.
       // Pult: while a kind is registered, auto detection is not git's alone (`vcs-detection-nearest`).
       const kind =
         registered === undefined
@@ -264,6 +264,12 @@ export const make = Effect.gen(function* () {
           : requestedKind === "unknown"
             ? "auto"
             : requestedKind;
+      // Submit must never join a speculative probe, which can be cancelled at any time.
+      if (yield* VcsProcess.CheckpointPreparation) {
+        // Pult: through the resolver, which also reads our `auto` (for a plain kind it is `get` and detect).
+        return yield* detectResolvedKind({ cwd: input.cwd, requestedKind: kind });
+      }
+      // Share cached Git probes across explicit checkpoint checks ("git") and project auto-detection.
       const key = detectionCacheKey(input.cwd, kind);
       const cached = yield* Cache.get(detectionCache, key);
       if (cached === null) return null;

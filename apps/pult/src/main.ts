@@ -1,3 +1,4 @@
+import "../view/i18n.ts";
 import "./style.css";
 import "@codingame/monaco-vscode-theme-defaults-default-extension";
 import "@codingame/monaco-vscode-theme-seti-default-extension";

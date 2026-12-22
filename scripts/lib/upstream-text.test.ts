@@ -43,6 +43,14 @@ const bundle = async (modules: Readonly<Record<string, string>>) => {
         resolveId: (id) => (id in modules ? id : null),
         load: (id) => modules[id] ?? null,
       },
+      {
+        // The desktop's preview scripts, which its build loads as text (`apps/desktop/vite.config.ts`).
+        name: "raw",
+        load: (id) =>
+          id.endsWith("?raw")
+            ? { code: NodeFS.readFileSync(id.slice(0, -4), "utf8"), moduleType: "text" }
+            : null,
+      },
       upstreamTextPlugin(pult),
     ],
   });
@@ -223,7 +231,7 @@ describe("a renamed text", () => {
       ],
       "apps/server/src/device/SshDeviceHost.ts": ["run T3 Code on it and connect"],
       "apps/server/src/binCli.ts": ["Run T3 Code in this terminal and open it"],
-      "apps/server/src/cli/server.ts": [
+      "apps/server/src/cli/serverCommand.ts": [
         "Run Pult in this terminal, with no browser.",
         "Run T3 Code in this terminal without opening a browser",
       ],

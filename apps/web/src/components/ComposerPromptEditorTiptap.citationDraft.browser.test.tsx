@@ -38,7 +38,24 @@ function Composer({
   initialPrompt?: string;
 }) {
   const [prompt, setPrompt] = useState(initialPrompt);
+  const [cursor, setCursor] = useState(0);
   const [answer, setAnswer] = useState("");
+  const citeSelection = () => {
+    const citationText = `${serializeAssistantCitation(citation)} `;
+    const boundary = prompt.length > 0 && !/\s$/.test(prompt) ? " " : "";
+    const nextValue = `${prompt}${boundary}${citationText}`;
+    const sourceAnchor = findAssistantCitationSourceAnchor(document, citation);
+    if (!sourceAnchor) throw new Error("Citation source did not resolve");
+    editorRef.current?.requestCitationComment({
+      previousValue: prompt,
+      value: nextValue,
+      citationStart: prompt.length + boundary.length,
+      sourceAnchor,
+      insertedSpaces: { before: boundary !== "", after: true },
+    });
+    setPrompt(nextValue);
+    setCursor(nextValue.length);
+  };
   return (
     <>
       <div data-assistant-citation-viewport="">
@@ -50,16 +67,26 @@ function Composer({
           hello world
         </p>
       </div>
+      <button type="button" onClick={citeSelection}>
+        Cite
+      </button>
       <output data-prompt={prompt} data-answer={answer} />
       <ComposerPromptEditor
         editorRef={editorRef}
         value={question ? answer : prompt}
-        cursor={0}
+        cursor={question ? 0 : cursor}
         contextRecords={new Map()}
         skills={[]}
         disabled={false}
         placeholder=""
-        onChange={(next) => (question ? setAnswer(next) : setPrompt(next))}
+        onChange={(next, nextCursor) => {
+          if (question) {
+            setAnswer(next);
+          } else {
+            setPrompt(next);
+            setCursor(nextCursor);
+          }
+        }}
         onCitationDraftSave={(replacedValue, savedValue) => {
           if (replacedValue === prompt) setPrompt(savedValue);
         }}

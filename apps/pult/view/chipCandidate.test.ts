@@ -13,7 +13,7 @@ NodeTest.test("a bare name with an extension is a chip, its trimmed text", () =>
 NodeTest.test(
   "a word without an extension, with whitespace, or refused by the view's link parser, is none",
   () => {
-    for (const code of ["foo", "a b.md", "design.", "a`b.md", ".env", "x@y.md"])
+    for (const code of ["foo", "a b.md", "design.", "a`b.md", "x@y.md"])
       NodeAssert.equal(chipCandidate(code), null);
   },
 );

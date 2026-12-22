@@ -1,4 +1,6 @@
+import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { Connection, type ConnectionTarget } from "@t3tools/client-runtime/connection";
+import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import {
@@ -6,6 +8,22 @@ import {
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
+// Pult: named in the declarations of this file the shell's view build writes (`apps/pult/view/tsconfig.json`).
+import type { EnvironmentRegistry as _EnvironmentRegistry } from "@t3tools/client-runtime/connection";
+import type { Persistence as _Persistence } from "@t3tools/client-runtime/platform";
+import type {
+  AssetUrlMinter as _AssetUrlMinter,
+  ProjectFaviconUrls as _ProjectFaviconUrls,
+} from "@t3tools/client-runtime/state/assets";
+import type { PullRequestRefreshes as _PullRequestRefreshes } from "@t3tools/client-runtime/state/pull-requests";
+import type { EnvironmentServers as _EnvironmentServers } from "@t3tools/client-runtime/state/server";
+import type { EnvironmentSessions as _EnvironmentSessions } from "@t3tools/client-runtime/state/session";
+import type { EnvironmentShells as _EnvironmentShells } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentThreads as _EnvironmentThreads,
+  ThreadCommandQueue as _ThreadCommandQueue,
+} from "@t3tools/client-runtime/state/threads";
+import type { VcsStatuses as _VcsStatuses } from "@t3tools/client-runtime/state/vcs";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
@@ -42,9 +60,13 @@ const layerSnapshotLoader = Layer.mergeAll(
   ShellSnapshotLoader.layer,
   ThreadHistoryController.layer,
   PullRequestDiffLoader.layer,
+  Layer.succeed(ClientCapabilities.TimelineHistoryGaps, true),
 );
 
+const layerClientState = ClientState.layer();
+
 type ConnectionLayerSource =
+  | typeof layerClientState
   | typeof Connection.layer
   | typeof layerSnapshotLoader
   | typeof Runtime.layer
@@ -52,7 +74,8 @@ type ConnectionLayerSource =
   | typeof BackgroundActivityReporter.layerObserver
   | typeof BackgroundActivityReporter.layer;
 
-const layerProvidedClientConnection = layerSnapshotLoader.pipe(
+const layerProvidedClientConnection = layerClientState.pipe(
+  Layer.provideMerge(layerSnapshotLoader),
   Layer.provideMerge(
     Connection.layerWithOptions({
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,

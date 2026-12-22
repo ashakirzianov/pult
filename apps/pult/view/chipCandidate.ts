@@ -15,7 +15,7 @@ export function chipCandidate(code: string): string | null {
   const bare =
     !/[\s/\\`]/.test(trimmed) &&
     EXTENSION.test(trimmed) &&
-    // The thread view draws a candidate through upstream's link parser, which refuses some (`.env`), so the reader does too.
+    // The thread view draws a candidate through upstream's link parser, which refuses some (`x@y.md`), so the reader does too.
     resolveMarkdownFileLink(trimmed, "/", "/") !== null;
   return inlineCodeFilePathCandidate(code) ?? (bare ? trimmed : null);
 }

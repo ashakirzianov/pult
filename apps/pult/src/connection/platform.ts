@@ -106,6 +106,7 @@ const layerStores = Layer.mergeAll(
     listDisabled: Effect.succeed([]),
     listRemoved: Effect.succeed([]),
     listPinned: Effect.succeed([]),
+    listLastConnectedRoutes: Effect.succeed(new Map()),
   }),
   Layer.succeed(Persistence.ConnectionRegistrationStore, {
     register: () => Effect.void,
@@ -114,6 +115,7 @@ const layerStores = Layer.mergeAll(
     setEnabled: () => Effect.void,
     forgetRemoved: Effect.void,
     setPinned: () => Effect.void,
+    setLastConnectedRoute: () => Effect.void,
   }),
   Layer.succeed(
     TokenStore.RemoteDpopAccessTokenStore,

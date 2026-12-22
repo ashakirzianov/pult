@@ -5,7 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { CheckpointRef } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
-import { CliError, Command } from "effect/cli";
+import { CliError } from "effect/cli";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,7 +38,7 @@ vi.hoisted(() => {
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
-import { cli } from "./binCli.ts";
+import { runCliWith } from "./binCli.ts";
 import { runUpdate } from "./cli/update.ts";
 import * as BootService from "./cloud/bootService.ts";
 import { CLOUD_CLI_DESIRED_LINK_SECRET } from "./cloud/CliState.ts";
@@ -242,7 +242,7 @@ describe("a server built under another brand", () => {
       const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-server-brand-" });
       // No agent to launch.
       vi.stubEnv("PATH", dir);
-      yield* Command.runWith(cli, { version: "0.0.0" })(["triage", "--base-dir", dir]).pipe(
+      yield* runCliWith(["triage", "--base-dir", dir], { version: "0.0.0" }).pipe(
         Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
       );
       assert.include(
@@ -308,7 +308,7 @@ describe("a server built under another brand", () => {
       const t3Home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
         prefix: "t3-server-brand-",
       });
-      const shown = yield* Command.runWith(cli, { version: "0.0.0" })(["connect", "status"]).pipe(
+      const shown = yield* runCliWith(["connect", "status"], { version: "0.0.0" }).pipe(
         Effect.provide(
           Layer.mergeAll(
             ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_HOME: t3Home })),

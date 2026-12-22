@@ -1,8 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { splitFilePathPosition } from "@t3tools/shared/fileLinks";
-import { msg } from "gt-react";
-
-import { m } from "../../i18n/messages";
+import { type M, msg } from "gt-react";
 
 import type { MarkdownFileLinkMeta } from "../../markdown-links";
 import type { RemoteOpenMode } from "../../remoteOpen";
@@ -33,11 +31,14 @@ export function hasMarkdownFilePrimaryAction(input: {
  * Pult: `text` is the chip's text as written, an inline code span's or a link's destination, its
  * "Copy <text>" first, so a chip that names no file copies what it said.
  */
-export function markdownFileCopyMenuItems({
-  targetPath,
-  workspaceRelativePath,
-  text,
-}: Pick<MarkdownFileLinkMeta, "targetPath" | "workspaceRelativePath"> & { text: string }) {
+export function markdownFileCopyMenuItems(
+  {
+    targetPath,
+    workspaceRelativePath,
+    text,
+  }: Pick<MarkdownFileLinkMeta, "targetPath" | "workspaceRelativePath"> & { text: string },
+  m: M,
+) {
   const items = [
     {
       id: "copy-full",

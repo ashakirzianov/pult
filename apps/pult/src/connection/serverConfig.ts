@@ -1,5 +1,5 @@
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
-import { makeEnvironmentServerConfigState } from "@t3tools/client-runtime/state/server";
+import { EnvironmentServers } from "@t3tools/client-runtime/state/server";
 import { EnvironmentId, type ServerConfig } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -28,7 +28,7 @@ export function followServerConfig(
         .followStream(
           EnvironmentId.make(environmentId),
           Stream.unwrap(
-            makeEnvironmentServerConfigState(SERVER_CONFIG_OPTIONS).pipe(
+            EnvironmentServers.makeEnvironmentServerConfigState(SERVER_CONFIG_OPTIONS).pipe(
               Effect.map(SubscriptionRef.changes),
             ),
           ),

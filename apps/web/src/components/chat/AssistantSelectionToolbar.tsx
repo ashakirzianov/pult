@@ -8,6 +8,7 @@ import {
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import {
+  type MouseEvent,
   type RefObject,
   use,
   useEffect,
@@ -29,6 +30,7 @@ import {
   observeSelectionActions,
   resolveSelectionToolbarMaxWidth,
   resolveSelectionToolbarPosition,
+  type SelectionPoint,
 } from "~/lib/selectionActions";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -39,7 +41,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread
 /** Where a selection's actions go: beside `selection`, at `anchorLeft`, inside `bounds`. */
 export type SelectionToolbarPlacement = Pick<
   Parameters<typeof resolveSelectionToolbarPosition>[0],
-  "bounds" | "selection" | "anchorLeft"
+  "bounds" | "selection" | "anchorLeft" | "release"
 >;
 
 export function AssistantSelectionToolbar({
@@ -123,7 +125,7 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    const update = () => {
+    const update = (release: SelectionPoint | null) => {
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -152,8 +154,9 @@ export function AssistantSelectionToolbar({
         placement: {
           bounds: viewportRect,
           selection: rect,
-          // The message's own edge, so every selection in it shows the actions in one column.
+          // The message's own edge, so selections without a release point share one column.
           anchorLeft: captured.source.getBoundingClientRect().left,
+          release,
         },
       });
     };
@@ -183,11 +186,24 @@ export function AssistantSelectionToolbar({
     actionsRef.current?.cancel();
     setSelection(null);
   };
-  const cite = (comment?: string) => {
+  const cite = (comment?: string, event?: MouseEvent<HTMLButtonElement>) => {
     if (!selection || !onCite) return false;
+    let { sourceAnchor } = selection;
+    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger.
+    if (
+      event !== undefined &&
+      event.detail > 0 &&
+      !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
+    ) {
+      const source = sourceAnchor.source.getBoundingClientRect();
+      sourceAnchor = {
+        ...sourceAnchor,
+        clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
+      };
+    }
     // Pult: a typed character starts the citation's comment.
     const citation = comment ? { ...selection.citation, comment } : selection.citation;
-    if (tooLong || !onCite(citation, selection.sourceAnchor)) return false;
+    if (tooLong || !onCite(citation, sourceAnchor)) return false;
     view.getSelection()?.removeAllRanges();
     dismiss();
     return true;
@@ -235,7 +251,9 @@ export function AssistantSelectionToolbar({
       buttonRef={citeButtonRef}
       placement={selection.placement}
       tooLong={tooLong}
-      {...(onCite ? { onCite: () => cite() } : {})}
+      {...(onCite
+        ? { onCite: (event: MouseEvent<HTMLButtonElement>) => cite(undefined, event) }
+        : {})}
       {...(onAskInSideChat ? { onAskInSideChat: askInSideChat } : {})}
       {...(readable ? { onRead: read } : {})}
       onDismiss={dismiss}
@@ -276,7 +294,7 @@ export function SelectionCiteButton({
   buttonRef?: RefObject<HTMLButtonElement | null>;
   placement: SelectionToolbarPlacement;
   tooLong: boolean;
-  onCite?: () => void;
+  onCite?: (event: MouseEvent<HTMLButtonElement>) => void;
   onAskInSideChat?: () => void;
   onRead?: () => void;
   onDismiss: () => void;
@@ -299,6 +317,7 @@ export function SelectionCiteButton({
     toolbar.style.maxWidth = `${resolveSelectionToolbarMaxWidth({ bounds: placement.bounds, viewport })}px`;
     const position = resolveSelectionToolbarPosition({
       ...placement,
+      release: onCite ? (placement.release ?? null) : null,
       size: { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
       viewport,
     });

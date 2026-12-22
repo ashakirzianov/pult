@@ -33,7 +33,7 @@ import { scheduleLabel } from "~/components/settings/scheduledTasksSettings.logi
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useT3ProjectFileState } from "~/hooks/useT3ProjectFileScripts";
-import { m } from "~/i18n/messages";
+import { type MessageResolver, useMessages } from "~/i18n/messages";
 import { useThreadDiscoveredPorts } from "~/portDiscoveryState";
 import { useQuietThreadProjection } from "~/state/entities";
 import { useEnvironment } from "~/state/environments";
@@ -69,7 +69,7 @@ function granted(
   return scopes.every((scope) => readEnvironmentScope(environmentId, scope));
 }
 
-function reportFailure(title: string, error: unknown): void {
+function reportFailure(m: MessageResolver, title: string, error: unknown): void {
   toastManager.add(
     stackedThreadToast({
       type: "error",
@@ -120,10 +120,10 @@ function delegated(
 }
 
 /** A command's failure, told as upstream's rows tell it; an interrupted one is none. */
-function reported(title: string) {
+function reported(m: MessageResolver, title: string) {
   return (result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result))
-      reportFailure(title, squashAtomCommandFailure(result));
+      reportFailure(m, title, squashAtomCommandFailure(result));
   };
 }
 
@@ -144,6 +144,7 @@ export function DetailsViewRowsPublisher(props: {
   readonly onAddProjectScript: (input: NewProjectScriptInput) => Promise<ProjectScriptActionResult>;
 }) {
   const { environmentId, threadId } = props;
+  const m = useMessages();
   const { detailsCards } = threadViewHost();
   const { scripts: fileScripts } = useT3ProjectFileState(
     environmentId,
@@ -227,7 +228,7 @@ export function DetailsViewRowsPublisher(props: {
                 ? (fileScript.autoOpenPreview ?? false)
                 : false,
             })
-            .then(reported(`Failed to import ${fileScript.name}.`)),
+            .then(reported(m, `Failed to import ${fileScript.name}.`)),
       })),
     ],
     servers: servers.map((server) => {
@@ -240,7 +241,7 @@ export function DetailsViewRowsPublisher(props: {
           ? {
               open: () =>
                 void openDiscoveredPort({ threadRef, port: server, openPreview }).then(
-                  reported("Unable to open preview"),
+                  reported(m, "Unable to open preview"),
                 ),
             }
           : {}),
@@ -248,7 +249,7 @@ export function DetailsViewRowsPublisher(props: {
           ? {
               stop: () =>
                 void stopServer({ environmentId, input: { pid, port: server.port } }).then(
-                  reported("Could not stop server"),
+                  reported(m, "Could not stop server"),
                 ),
             }
           : {}),
@@ -273,12 +274,12 @@ export function DetailsViewRowsPublisher(props: {
                 : {
                     runNow: () =>
                       void runTaskNow({ environmentId, input: { id: task.id } }).then(
-                        reported("Could not run automation"),
+                        reported(m, "Could not run automation"),
                       ),
                   }),
               setEnabled: (enabled: boolean) =>
                 void setTaskEnabled({ environmentId, input: { id: task.id, enabled } }).then(
-                  reported("Could not update automation"),
+                  reported(m, "Could not update automation"),
                 ),
             }
           : {}),
@@ -293,7 +294,7 @@ export function DetailsViewRowsPublisher(props: {
                 void interruptTurn({
                   environmentId,
                   input: { threadId: agent.threadId, subagentId: agent.id },
-                }).then(reported("Could not stop subagent")),
+                }).then(reported(m, "Could not stop subagent")),
             },
           ],
     ),

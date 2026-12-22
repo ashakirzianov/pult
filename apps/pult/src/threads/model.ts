@@ -1,10 +1,7 @@
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import { getInitialServerConfig } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  type EnvironmentShellState,
-  makeEnvironmentShellState,
-} from "@t3tools/client-runtime/state/shell";
+import { EnvironmentShells, type EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
 import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   isListedSettledThread,
@@ -91,7 +88,9 @@ const followShellState = Effect.fn("Pult.followShellState")(function* (
   yield* registry
     .followStream(
       environmentId,
-      Stream.unwrap(makeEnvironmentShellState().pipe(Effect.map(SubscriptionRef.changes))),
+      Stream.unwrap(
+        EnvironmentShells.makeEnvironmentShellState().pipe(Effect.map(SubscriptionRef.changes)),
+      ),
     )
     .pipe(Stream.runForEach((state) => Effect.sync(() => publish(held(state)))));
 });

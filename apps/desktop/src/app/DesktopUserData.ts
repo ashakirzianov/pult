@@ -38,12 +38,16 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
     readonly appDataDirectory: string;
     /** Pult: a launch's `--user-data-dir`, taken as is: nothing of the brand's profile is read or adopted. */
     readonly userDataDirectory?: string | undefined;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     if (input.userDataDirectory !== undefined) return path.resolve(input.userDataDirectory);
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     const names = brandFor(desktopBrand.userData, input.isDevelopment);
     const destinationPath = path.join(input.appDataDirectory, names.current);
     if (names.legacy === null) return destinationPath;

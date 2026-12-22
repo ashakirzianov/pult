@@ -279,8 +279,7 @@ const VcsStatusLocalShape = {
   hasPrimaryRemote: Schema.Boolean,
   isDefaultRef: Schema.Boolean,
   refName: Schema.NullOr(GitRefName),
-  /** Pult: the commit HEAD is at; absent before the first commit, or from a server that does not tell it. */
-  headSha: Schema.optional(TrimmedNonEmptyStringSchema),
+  headSha: Schema.optional(TrimmedNonEmptyString),
   hasWorkingTreeChanges: Schema.Boolean,
   workingTree: Schema.Struct({
     // Absolute worktree root on the environment that every files[].path is
@@ -450,6 +449,7 @@ export const GitCommandFailureReason = Schema.Literals([
   // Pult: a pull git refused, told apart from one that could not reach the remote.
   "pull_not_fast_forward",
   "pull_would_overwrite_changes",
+  "push_hook_failed",
   "push_rejected_by_remote",
   "push_rejected_non_fast_forward",
   "ref_name_conflict",
@@ -562,6 +562,7 @@ const GitActionPhaseStartedEvent = Schema.Struct({
   kind: Schema.Literal("phase_started"),
   phase: GitActionProgressPhase,
   label: TrimmedNonEmptyStringSchema,
+  createdBranch: Schema.optional(GitRefName),
 });
 const GitActionHookStartedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,

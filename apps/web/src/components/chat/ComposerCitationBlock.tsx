@@ -26,7 +26,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 
-import { assistantCitationNavigation } from "~/lib/assistantCitationNavigation";
+import { assistantCitationNavigation, sideChatParentId } from "~/lib/assistantCitationNavigation";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
 import { readThreadShell } from "~/state/entities";
 import { ComposerContextActionsContext } from "../composerContextPresentation";
@@ -601,7 +601,7 @@ export function ComposerCitationBlock({
                   const source = readThreadShell(
                     scopeThreadRef(citation.environmentId, citation.threadId),
                   );
-                  void navigate(assistantCitationNavigation(citation, source));
+                  void navigate(assistantCitationNavigation(citation, sideChatParentId(source)));
                 }}
               />
             }

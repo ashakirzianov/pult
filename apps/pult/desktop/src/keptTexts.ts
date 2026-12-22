@@ -84,6 +84,18 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "T3 Code's phone app (`WelcomePage.tsx`)",
   },
   {
+    text: "The next version of the T3 Code phone app",
+    why: "T3 Code's phone app, which draws Home Screen widgets (`TimelineAssistantRows.tsx`)",
+  },
+  {
+    text: "with the T3 Code mobile app",
+    why: "T3 Code's phone app, in `t3_widget_set`'s description (`homeWidgets/tools.ts`)",
+  },
+  {
+    text: "adds the T3 Code widget, and picks this one by title. It updates when the T3 Code app syncs.",
+    why: "T3 Code's phone app, its widget and its sync (`homeWidgets/handlers.ts`)",
+  },
+  {
     text: "· T3 Code ${device.appVersion}",
     built: "· T3 Code ${",
     why: "the phone app's version (`MobileClientsUserProfilePage.logic.ts`)",
@@ -253,6 +265,14 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "the server found on this home may be T3 Code's (`pair.ts`)",
   },
   {
+    text: "a running T3 Code server",
+    why: "the server looked for on this home may be T3 Code's (`usage.ts`)",
+  },
+  {
+    text: "the running T3 Code server",
+    why: "the server found on this home may be T3 Code's (`usage.ts`, `connect.ts`)",
+  },
+  {
     text: "a different T3 Code server",
     why: "the server on that port may be T3 Code's (`pair.ts`)",
   },
@@ -416,7 +436,7 @@ const keptTexts: ReadonlyArray<KeptText> = [
   },
   {
     text: "Run T3 Code in this terminal without opening a browser",
-    why: "`t3 serve --help`, which says the background service runs it too, and that service runs T3 Code's release (`server.ts`)",
+    why: "`t3 serve --help`, which says the background service runs it too, and that service runs T3 Code's release (`serverCommand.ts`)",
   },
   {
     text: "Send feedback about T3 Code to the T3 team",

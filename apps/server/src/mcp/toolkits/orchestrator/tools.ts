@@ -244,7 +244,7 @@ const CreateThreadsTool = Tool.make("create_threads", {
 
 const ThreadListTool = Tool.make("t3_thread_list", {
   description:
-    "List threads newest first, in one project or with `allProjects`. Page with `cursor`. `usageLimit` gives a blocked thread's known reset and any armed continuation; null means not blocked, absent means this server does not report it.",
+    "Newest first by project or `allProjects`. `clientRequestId` finds your active launch (a miss may be in flight). `usageLimit` gives a blocked thread's known reset and any armed continuation; null means not blocked, absent means this server does not report it.",
   parameters: OrchestratorMcpThreadListInput,
   success: OrchestratorMcpThreadListResult,
   failure: OrchestratorMcpFailure,
