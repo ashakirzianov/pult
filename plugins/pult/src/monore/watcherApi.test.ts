@@ -59,16 +59,21 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
     };
     task(
       "a",
-      { "monore-title": "Task A", priority: "low", status: "open", "tag-list": ["x"] },
+      { title: "Task A", priority: "low", status: "open", "tag-list": ["x"] },
       "A's body.\n",
     );
+    // Its title under the old name alone, as `e`'s; `c` holds both names.
     task("b", { "monore-title": "Task B", priority: "urgent", status: "open" }, "B.\n");
-    task("c", { "monore-title": "Task C", priority: "high", status: "done" }, "C.\n");
-    // Edited by hand: a line that is not `key: <JSON>`.
+    task(
+      "c",
+      { "monore-title": "Old C", priority: "high", status: "done", title: "Task C" },
+      "C.\n",
+    );
+    // Edited by hand: a `title` that is no string, and a line that is not `key: <JSON>`.
     NodeFS.mkdirSync(NodePath.join(seed, "tasks", "d.task"), { recursive: true });
     NodeFS.writeFileSync(
       NodePath.join(seed, "tasks", "d.task", "bundle.md"),
-      '---\nmonore-title: "Task D"\nnotes: written by hand\n---\n\nD.\n',
+      '---\nmonore-title: "Old D"\ntitle: 4\nnotes: written by hand\n---\n\nD.\n',
     );
     const comments = NodePath.join(seed, "tasks", "a.task", "comments.conversation");
     NodeFS.mkdirSync(comments);
@@ -189,6 +194,20 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
           all.map((row) => row.title),
           ["Task A"],
         );
+        // The title by either name, `title` winning, and neither among the properties.
+        const titled = yield* Effect.promise(() =>
+          monore.tasks.list({ under: "/acme/proj/tasks", closed: true }),
+        );
+        assert.deepStrictEqual(
+          titled.map((row) => [row.title, row.properties]),
+          [
+            ["Task B", { priority: "urgent", status: "open" }],
+            ["Task C", { priority: "high", status: "done" }],
+            ["Task A", { priority: "low", status: "open", "tag-list": ["x"] }],
+            ["", {}],
+            ["Task E", { status: "done" }],
+          ],
+        );
 
         const notes = yield* Effect.promise(() =>
           monore.files.read({ path: "/acme/proj/notes.md" }),
@@ -239,6 +258,11 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         first.comment!,
         /^\/acme\/proj\/tasks\/b\.task\/comments\.conversation\/\d{4}-\d{2}-\d{2}T\d{6}Z-ann\+omega\.md$/,
       );
+      const landed = yield* Effect.promise(() =>
+        monore.files.read({ path: "/acme/proj/tasks/b.task" }),
+      );
+      assert.include(landed.text, '\ntitle: "Task B, done"\n');
+      assert.notInclude(landed.text, "monore-title");
       // Run again, as a retried handler runs it: nothing new is written.
       const again = yield* Effect.promise(() => monore.tasks.update(update));
       assert.strictEqual(again.comment, first.comment);
@@ -267,10 +291,23 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
         monore.tasks.update({ id: "/acme/proj/tasks/b.task", properties: { status: "open" } }),
       );
       assert.notProperty(reopened.properties, "closed-date");
+      // An update that gives no title moves the old name's to `title`.
+      const moved = yield* Effect.promise(() =>
+        monore.tasks.update({ id: "/acme/proj/tasks/e.task", properties: { priority: "low" } }),
+      );
+      assert.strictEqual(moved.title, "Task E");
+      const movedHead = yield* Effect.promise(() =>
+        monore.files.read({ path: "/acme/proj/tasks/e.task" }),
+      );
+      assert.strictEqual(
+        movedHead.text,
+        '---\npriority: "low"\nstatus: "done"\ntitle: "Task E"\n---\n\nE.\n',
+      );
       // A Star whose name an author cannot spell.
       const slashed = yield* monoreOf("closer", { ...star, name: "A/B" });
       const refused = yield* Effect.forEach(
         [
+          () => monore.tasks.update({ id: "/acme/proj/tasks/b.task", properties: { title: "x" } }),
           () =>
             monore.tasks.update({
               id: "/acme/proj/tasks/b.task",
@@ -293,9 +330,11 @@ describe.skipIf(skipped)(suiteName("the monore group's calls"), () => {
       );
       assert.deepStrictEqual(
         refused.map((error) => (error as Refused)._tag),
-        ["Refused", "Refused", "Refused", "Refused"],
+        ["Refused", "Refused", "Refused", "Refused", "Refused"],
       );
-      assert.include((refused[3] as Refused).message, "keeps comments under comments/");
+      for (const spelling of refused.slice(0, 2))
+        assert.include((spelling as Refused).message, "set by the call's `title`");
+      assert.include((refused[4] as Refused).message, "keeps comments under comments/");
     }).pipe(asAnn),
   );
 

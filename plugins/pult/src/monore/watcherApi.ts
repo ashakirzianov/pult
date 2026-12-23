@@ -35,7 +35,9 @@ const TRIES = 3;
 const LAND_TRIES = 3;
 const CLOSED = new Set(["done", "canceled"]);
 const PRIORITIES = ["urgent", "high", "medium", "low", "none"];
-const TITLE = "monore-title";
+const TITLE = "title";
+/** The title's old name: read where a head has no `title`, until no file carries it (`xaxis/tasks/plain-title-and-hidden.task`). */
+const OLD_TITLE = "monore-title";
 const COMMENT_NAME = /^(\d{4}-\d{2}-\d{2}T\d{6}Z)-(.+)\.md$/;
 const HEAD_LINE = /^([a-z][a-z0-9-]*): (.*)$/;
 const COMMENT_AUTHOR = /^[^/:\p{Cc}]+$/u;
@@ -81,11 +83,19 @@ const printHead = (head: Omit<Head, "plain">) => {
   return `---\n${lines.join("\n")}\n---\n\n${head.body.replace(/^\n+/, "")}`;
 };
 
-const titleOf = (properties: Properties) =>
-  typeof properties[TITLE] === "string" ? properties[TITLE] : "";
+/** What a head holds as its title: its `title` where it has one, whatever that holds, else the old name's. */
+const heldTitle = (properties: Properties) =>
+  Object.hasOwn(properties, TITLE) ? properties[TITLE] : properties[OLD_TITLE];
+
+const titleOf = (properties: Properties) => {
+  const title = heldTitle(properties);
+  return typeof title === "string" ? title : "";
+};
 
 const withoutTitle = (properties: Properties) =>
-  Object.fromEntries(Object.entries(properties).filter(([key]) => key !== TITLE));
+  Object.fromEntries(
+    Object.entries(properties).filter(([key]) => key !== TITLE && key !== OLD_TITLE),
+  );
 
 const matches = (value: unknown, wanted: string) =>
   value === wanted || (Array.isArray(value) && value.includes(wanted));
@@ -296,14 +306,19 @@ export const make = Effect.fn("Monore.watcherApi")(function* (server?: string) {
         call,
         message: `The task's head has a line that is not \`key: <JSON>\`; it is changed by hand.`,
       });
-    const properties: Properties = { ...head.properties };
+    const properties: Properties = withoutTitle(head.properties);
+    // A head written is moved to `title`, whether or not the update gives one.
+    const title = input.title ?? heldTitle(head.properties);
+    if (title !== undefined) properties[TITLE] = title;
     for (const [name, value] of Object.entries(input.properties ?? {})) {
-      if (name === TITLE)
-        return yield* new Refused({ call, message: "A task's title is set by `title`." });
+      if (name === TITLE || name === OLD_TITLE)
+        return yield* new Refused({
+          call,
+          message: "A task's title is set by the call's `title`, not in `properties`.",
+        });
       if (value === null) delete properties[name];
       else properties[name] = value;
     }
-    if (input.title !== undefined) properties[TITLE] = input.title;
     const was = CLOSED.has(String(head.properties.status));
     const is = CLOSED.has(String(properties.status));
     if (is && !was) properties["closed-date"] = DateTime.formatIsoDateUtc(yield* DateTime.now);
