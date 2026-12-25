@@ -424,8 +424,9 @@ class ShellConnection {
         if (this.held.get(environmentId) !== held) return;
         held.state = next;
         this.changed();
-        // Each failed attempt publishes this phase, so a server still starting is found on a later one.
-        if (next.phase === "reconnecting") {
+        // Each failed attempt publishes `reconnecting`, so a server still starting is found on a later
+        // one; another server at the old address publishes `blocked`.
+        if (next.phase === "reconnecting" || next.phase === "blocked") {
           void this.followMovedServer(held).catch((error: unknown) =>
             console.warn("[pult-shell] could not follow a server to this machine:", error),
           );
@@ -460,8 +461,9 @@ class ShellConnection {
       if (held.state?.phase === "ready") return;
       held.saved = { profile: new BearerConnectionProfile({ ...profile, ...address }), token };
       held.registration = registration(held.saved, this.isLocal(held.saved));
-      await this.persist();
+      // Registered first: a save that fails is made again by the next page's own move.
       await this.register();
+      await this.persist();
     } finally {
       held.looking = false;
     }
