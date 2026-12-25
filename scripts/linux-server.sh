@@ -140,7 +140,9 @@ switch() {
   fi
   if [ -n "$old" ] && [ "$old" != "$name" ]; then
     rm -rf "$ROOT/database.new"
-    if ! { mkdir -m 700 "$ROOT/database.new" && cp "$database"* "$ROOT/database.new/"; }; then
+    # A server that never came up has no database, and must not keep the next one out.
+    if ! mkdir -m 700 "$ROOT/database.new" ||
+      { [ -e "$database" ] && ! cp "$database"* "$ROOT/database.new/"; }; then
       systemctl --user start "$SERVICE"
       die "The database could not be copied, so $old runs on."
     fi
@@ -210,6 +212,12 @@ main() {
 
   if [ "$command" = update ]; then
     [ -L "$ROOT/current" ] || die "Nothing is installed: run install first."
+  elif [ -f "$SETTINGS" ]; then
+    # shellcheck source=/dev/null
+    . "$SETTINGS"
+    # The kept database is this home's, and the page's way back restores it there.
+    [ "$PULT_SERVER_BASE_DIR" = "$base_dir" ] ||
+      die "It is installed with --base-dir $PULT_SERVER_BASE_DIR. To change that, stop $SERVICE and remove $ROOT first."
   fi
   name="$(changeset "$name")"
   if [ "$command" = update ] && [ "$(readlink "$ROOT/current")" = "versions/$name" ]; then
