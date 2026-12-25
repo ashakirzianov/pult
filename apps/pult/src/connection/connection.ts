@@ -14,6 +14,7 @@ import {
   PrimaryConnectionTarget,
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
+import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import { type EnvironmentId, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
@@ -32,6 +33,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { desktopHost } from "../desktop/host.ts";
+import { movedToLoopback } from "./movedServer.ts";
 import { platformLayer } from "./platform.ts";
 import { probe } from "./probe.ts";
 
@@ -132,6 +134,8 @@ interface Held {
   saved: Saved;
   registration: PlatformConnectionRegistration;
   state: ShellEnvironment | null;
+  /** Whether a look for its server on this machine is under way (`followMovedServer`). */
+  looking: boolean;
   stop: () => void;
 }
 
@@ -411,6 +415,7 @@ class ShellConnection {
       saved,
       registration: registration(saved, this.isLocal(saved)),
       state: null,
+      looking: false,
       stop: () => {},
     };
     this.held.set(environmentId, held);
@@ -419,10 +424,47 @@ class ShellConnection {
         if (this.held.get(environmentId) !== held) return;
         held.state = next;
         this.changed();
+        // Each failed attempt publishes this phase, so a server still starting is found on a later one.
+        if (next.phase === "reconnecting") {
+          void this.followMovedServer(held).catch((error: unknown) =>
+            console.warn("[pult-shell] could not follow a server to this machine:", error),
+          );
+        }
       }),
     );
     held.stop = () => void Effect.runFork(Fiber.interrupt(fiber));
     this.changed();
+  }
+
+  /**
+   * Moves a bearer environment whose address stopped answering to loopback
+   * when its server runs on this machine (`movedToLoopback`), swapped in place
+   * with the bearer it has, so nothing the page holds of it goes away and no
+   * new pairing is needed.
+   */
+  private async followMovedServer(held: Held): Promise<void> {
+    if (held.looking || held.registration._tag !== "BearerConnectionRegistration") return;
+    held.looking = true;
+    try {
+      const { profile, token } = held.saved;
+      const address = await movedToLoopback(profile, (httpBaseUrl) =>
+        this.runtime.runPromise(
+          fetchRemoteEnvironmentDescriptor({ httpBaseUrl, timeoutMs: 5_000, hedge: false }).pipe(
+            Effect.map((descriptor) => descriptor.environmentId),
+            Effect.orElseSucceed(() => undefined),
+          ),
+        ),
+      );
+      // Disconnected, connected anew or back on its address meanwhile.
+      if (address === undefined || this.held.get(profile.environmentId) !== held) return;
+      if (held.state?.phase === "ready") return;
+      held.saved = { profile: new BearerConnectionProfile({ ...profile, ...address }), token };
+      held.registration = registration(held.saved, this.isLocal(held.saved));
+      await this.persist();
+      await this.register();
+    } finally {
+      held.looking = false;
+    }
   }
 
   private release(environmentId: EnvironmentId): void {
