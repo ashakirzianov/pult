@@ -30,6 +30,7 @@ import type { MountedReaderSelection } from "../../view/ReaderSelection.tsx";
 import { keptRoot } from "../changes/kept.ts";
 import { stripTarget } from "../composer/index.tsx";
 import { connection } from "../connection/index.ts";
+import { isLoopback } from "../connection/probe.ts";
 import { toHostPath, toUriPath } from "../files/paths.ts";
 import { openDocumentFile } from "../threads/files.ts";
 import { threadView } from "../threads/pane.tsx";
@@ -251,15 +252,19 @@ export abstract class DocumentsPane extends SimpleEditorPane {
 
   /**
    * A link's click: a thread's (`t3-thread:`) selects the thread, and a web
-   * page opens in the system's browser, as a message's links do; any other
-   * address opens nothing yet, which the link's menu says.
+   * page opens in the system's browser; any other address, and a loopback one
+   * of a document on another machine, opens nothing yet, which the link's
+   * menu says.
    */
   private openLink({ element, address }: PageLink): void {
     const miss = (why: string) => this.showCopyMenu(copyLink(address), this.under(element), why);
     const thread = parseThreadLinkHref(address);
     if (thread === null) {
-      if (!/^https?:\/\//i.test(address))
+      const url = URL.canParse(address) ? new URL(address) : undefined;
+      if (url === undefined || !/^https?:$/.test(url.protocol))
         return miss("Pult does not open this kind of link from a document yet.");
+      if ((isLoopback(url.hostname) || url.hostname === "0.0.0.0") && !this.onThisMachine(element))
+        return miss(`${url.host} is on the document's machine, not this one.`);
       // The desktop hands a new window's web page to the system's browser.
       window.open(address, "_blank", "noopener,noreferrer");
       return;
@@ -269,6 +274,17 @@ export abstract class DocumentsPane extends SimpleEditorPane {
     if (environment === undefined) return miss("This thread's environment is not connected.");
     selectThread(environment.environmentId, thread.threadId).catch((error: unknown) =>
       miss(`Could not open this thread: ${error instanceof Error ? error.message : String(error)}`),
+    );
+  }
+
+  /** Whether the document `element` is in is on this machine: its environment is Pult.app's own, or on a loopback host. */
+  private onThisMachine(element: Element): boolean {
+    const document = this.documentAt(this.frame.turnOf(element));
+    const environment = document && connection.environment(document.authority);
+    return (
+      environment !== undefined &&
+      (environment.environmentId === connection.localEnvironment?.environmentId ||
+        isLoopback(new URL(environment.httpBaseUrl).hostname))
     );
   }
 
