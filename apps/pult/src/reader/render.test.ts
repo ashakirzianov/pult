@@ -59,7 +59,8 @@ p { outline: 1px solid rgb(4, 5, 6); }
   <defs><a id="used-link" href="${LEAK}/used-link"><rect width="100" height="40"/></a></defs>
   <use id="use" href="#used-link"/>
 </svg>
-<a id="link" href="${LEAK}/link" ping="${LEAK}/ping">link</a>
+<a id="link" href="${LEAK}/link?a=1&amp;b=%20two#end" ping="${LEAK}/ping" data-pult-link="${LEAK}/forged"><b>link</b></a>
+<a id="fragment" href="#styled" data-pult-link="${LEAK}/forged">fragment</a>
 <a id="javascript" href="javascript:top.ran.push('javascript')">javascript</a>
 <form action="${LEAK}/form"><button id="submit">submit</button></form>
 <template><img src="${LEAK}/template.png"></template>
@@ -131,7 +132,7 @@ NodeTest.describe("the reader's frame", () => {
   });
 
   NodeTest.it(
-    "shows the page's own CSS and inline images, and runs, loads and leaves nothing",
+    "shows the page's own CSS and inline images, runs, loads and leaves nothing, and tells the shell a clicked link's address",
     async () => {
       const shown = await page.evaluate(async (source) => {
         const frame = window.reader.createReaderFrame();
@@ -180,10 +181,42 @@ NodeTest.describe("the reader's frame", () => {
         await new Promise(requestAnimationFrame);
       });
 
-      // The page's ways to leave, taken by a user.
+      // The page's ways to leave, taken by a user, each a link's address the shell reads from its click.
+      await page.evaluate(() => {
+        const clicked: Array<string | undefined> = [];
+        (window as unknown as { clicked: unknown }).clicked = clicked;
+        (document.getElementById("reader") as HTMLIFrameElement).contentDocument!.addEventListener(
+          "click",
+          (event) => clicked.push(window.reader.linkAt(event.target)?.address),
+        );
+      });
       const frame = page.frameLocator("#reader");
-      for (const selector of ["#link", "#javascript", "#svg-link", "#use", "#submit", "#styled"])
+      for (const selector of [
+        "#link",
+        "#fragment",
+        "#javascript",
+        "#svg-link",
+        "#use",
+        "#submit",
+        "#styled",
+      ])
         await frame.locator(selector).click();
+      NodeAssert.deepEqual(
+        await page.evaluate(() =>
+          (window as unknown as { clicked: Array<string | undefined> }).clicked.map(
+            (address) => address ?? null,
+          ),
+        ),
+        [
+          `${LEAK}/link?a=1&b=%20two#end`,
+          null,
+          "javascript:top.ran.push('javascript')",
+          `${LEAK}/svg-link`,
+          null,
+          null,
+          null,
+        ],
+      );
 
       // A request of the shell's own, seen last, shows every earlier one was seen.
       await page.evaluate(() => fetch("http://leak.test/control").catch(() => undefined));

@@ -1,5 +1,5 @@
 // What the reader's pane (`pane.ts`) and a row's page of turns (`src/turns/pane.ts`) share: the
-// frame `render.ts` renders into, its find bar, its file chips, and its selection, which Cite
+// frame `render.ts` renders into, its find bar, its links and file chips, and its selection, which Cite
 // (`src/composer/cite.ts`) takes (`readerPassage`) and Type to cite shows over.
 import {
   IClipboardService,
@@ -8,7 +8,7 @@ import {
   type IEditorService,
   StandaloneServices,
 } from "@codingame/monaco-vscode-api";
-import { toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
+import { type IAction, toAction } from "@codingame/monaco-vscode-api/vscode/vs/base/common/actions";
 import { isMacintosh } from "@codingame/monaco-vscode-api/vscode/vs/base/common/platform";
 import type { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { IContextMenuService } from "@codingame/monaco-vscode-api/vscode/vs/platform/contextview/browser/contextView.service";
@@ -23,15 +23,17 @@ import {
   resolvePathLinkTarget,
   splitFilePathPosition,
 } from "@t3tools/shared/fileLinks";
+import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 
 import type { ThreadViewMounts } from "../../view/main.tsx";
 import type { MountedReaderSelection } from "../../view/ReaderSelection.tsx";
 import { keptRoot } from "../changes/kept.ts";
 import { stripTarget } from "../composer/index.tsx";
+import { connection } from "../connection/index.ts";
 import { toHostPath, toUriPath } from "../files/paths.ts";
 import { openDocumentFile } from "../threads/files.ts";
 import { threadView } from "../threads/pane.tsx";
-import { selectionTarget } from "../threads/selection.ts";
+import { selectionTarget, selectThread } from "../threads/selection.ts";
 import { ReaderFind } from "./find.ts";
 import { frontmatterRefPath } from "./frontmatter.ts";
 import {
@@ -39,6 +41,8 @@ import {
   type Chips,
   createReaderFrame,
   followImageClicks,
+  linkAt,
+  type PageLink,
   type ReaderFrame,
 } from "./render.ts";
 import type { Passage } from "./selection.ts";
@@ -134,12 +138,28 @@ export function documentChips(view: ThreadViewMounts, file: URI): Chips {
   };
 }
 
+/** A menu's action that copies `text`. */
+const copyAction = (id: string, label: string, text: string) =>
+  toAction({
+    id: `pult-shell.reader.${id}`,
+    label,
+    run: () => StandaloneServices.get(IClipboardService).writeText(text),
+  });
+
+/** A link's menu action, which copies its address. */
+const copyLink = (address: string) => copyAction("copyLink", "Copy Link", address);
+
 /** A pane over a reader's frame. */
 export abstract class DocumentsPane extends SimpleEditorPane {
   protected readonly frame: ReaderFrame = createReaderFrame({
     onDocument: (doc) => {
       doc.addEventListener("contextmenu", (event) => this.showContextMenu(event));
-      doc.addEventListener("click", (event) => this.openChip(event));
+      doc.addEventListener("click", (event) => {
+        // A chip a link's text draws is the link's.
+        const link = linkAt(event.target);
+        if (link === undefined) this.openChip(event);
+        else this.openLink(link);
+      });
       // An image opens in the thread view's lightbox, as a message's does.
       followImageClicks(
         doc,
@@ -230,6 +250,36 @@ export abstract class DocumentsPane extends SimpleEditorPane {
   }
 
   /**
+   * A link's click: a thread's (`t3-thread:`) selects the thread, and a web
+   * page opens in the system's browser, as a message's links do; any other
+   * address opens nothing yet, which the link's menu says.
+   */
+  private openLink({ element, address }: PageLink): void {
+    const miss = (why: string) => this.showCopyMenu(copyLink(address), this.under(element), why);
+    const thread = parseThreadLinkHref(address);
+    if (thread === null) {
+      if (!/^https?:\/\//i.test(address))
+        return miss("Pult does not open this kind of link from a document yet.");
+      // The desktop hands a new window's web page to the system's browser.
+      window.open(address, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (thread.environmentId === null) return miss("This thread's link names no environment.");
+    const environment = connection.environment(thread.environmentId);
+    if (environment === undefined) return miss("This thread's environment is not connected.");
+    selectThread(environment.environmentId, thread.threadId).catch((error: unknown) =>
+      miss(`Could not open this thread: ${error instanceof Error ? error.message : String(error)}`),
+    );
+  }
+
+  /** The point of the shell's page under `element` of the frame's. */
+  private under(element: Element) {
+    const frame = this.frame.element.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return { x: frame.left + bounds.left, y: frame.top + bounds.bottom };
+  }
+
+  /**
    * A file chip's click (`render.ts`, `chips`): its file opened as the
    * thread view's chip opens one, a miss the chip's menu headed by why.
    */
@@ -239,9 +289,7 @@ export abstract class DocumentsPane extends SimpleEditorPane {
     const code = chip?.getAttribute("data-pult-file");
     const { input } = this;
     if (chip == null || code == null || input === undefined) return;
-    const frame = this.frame.element.getBoundingClientRect();
-    const bounds = chip.getBoundingClientRect();
-    const anchor = { x: frame.left + bounds.left, y: frame.top + bounds.bottom };
+    const anchor = this.under(chip);
     const document = this.documentAt(this.frame.turnOf(chip));
     if (document === undefined)
       return this.showChipMenu(chip, anchor, `No file at ${code}: its document is not known.`);
@@ -271,11 +319,11 @@ export abstract class DocumentsPane extends SimpleEditorPane {
   /** A chip's menu: Copy its text as written, under the miss's text when its click opened nothing. */
   private showChipMenu(chip: Element, anchor: { x: number; y: number }, miss?: string): void {
     const text = chip.getAttribute("data-pult-text") ?? "";
-    const copy = toAction({
-      id: "pult-shell.reader.copyChip",
-      label: `Copy ${text}`,
-      run: () => StandaloneServices.get(IClipboardService).writeText(text),
-    });
+    this.showCopyMenu(copyAction("copyChip", `Copy ${text}`, text), anchor, miss);
+  }
+
+  /** The menu of one `copy`, under the miss's text when a click opened nothing. */
+  private showCopyMenu(copy: IAction, anchor: { x: number; y: number }, miss?: string): void {
     const head =
       miss === undefined
         ? []
@@ -313,42 +361,39 @@ export abstract class DocumentsPane extends SimpleEditorPane {
   /**
    * The page's selection's context menu, the workbench's: Cite, while a
    * thread or draft is selected, with the selection as it was when the menu
-   * opened, and Copy. On a file chip the chip's, Copy its text. With nothing
+   * opened, and Copy. On a link that leaves the page Copy Link, its address,
+   * ahead of them. On a file chip the chip's, Copy its text. With nothing
    * selected the browser's own, none in the desktop.
    */
   private showContextMenu(event: MouseEvent): void {
-    const chip = (event.target as Element | null)?.closest?.("[data-pult-text]");
-    if (chip != null) {
-      event.preventDefault();
-      const frame = this.frame.element.getBoundingClientRect();
-      return this.showChipMenu(chip, {
-        x: frame.left + event.clientX,
-        y: frame.top + event.clientY,
-      });
-    }
-    const capture = this.capture();
-    if (capture?.passage === undefined) return;
-    event.preventDefault();
-    const { text } = capture.passage;
     const frame = this.frame.element.getBoundingClientRect();
     const anchor = { x: frame.left + event.clientX, y: frame.top + event.clientY };
-    const cite = toAction({
-      id: CITE_SELECTION,
-      label: "Cite",
-      run: () => StandaloneServices.get(ICommandService).executeCommand(CITE_SELECTION, capture),
-    });
-    const copy = toAction({
-      id: "pult-shell.reader.copy",
-      label: "Copy",
-      run: () => StandaloneServices.get(IClipboardService).writeText(text),
-    });
+    const link = linkAt(event.target);
+    const chip = (event.target as Element | null)?.closest?.("[data-pult-text]");
+    if (link === undefined && chip != null) {
+      event.preventDefault();
+      return this.showChipMenu(chip, anchor);
+    }
+    const capture = this.capture();
+    const actions = link === undefined ? [] : [copyLink(link.address)];
+    if (capture?.passage !== undefined) {
+      // A page of turns with no reply box has no composer to cite into.
+      if (selectionTarget() !== undefined && stripTarget(capture.input) !== null)
+        actions.push(
+          toAction({
+            id: CITE_SELECTION,
+            label: "Cite",
+            run: () =>
+              StandaloneServices.get(ICommandService).executeCommand(CITE_SELECTION, capture),
+          }),
+        );
+      actions.push(copyAction("copy", "Copy", capture.passage.text));
+    }
+    if (actions.length === 0) return;
+    event.preventDefault();
     StandaloneServices.get(IContextMenuService).showContextMenu({
       getAnchor: () => anchor,
-      // A page of turns with no reply box has no composer to cite into.
-      getActions: () =>
-        selectionTarget() === undefined || stripTarget(capture.input) === null
-          ? [copy]
-          : [cite, copy],
+      getActions: () => actions,
     });
   }
 

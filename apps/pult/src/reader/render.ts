@@ -77,12 +77,14 @@ const urlText = (value: string) =>
  * The attribute's value as the frame gets it, or none to leave it out: no
  * event handler; a URL only as `data:` or a fragment of the page, but a
  * link's target, which stays a link, for its look, pointing at the page's
- * top, so no menu, preconnect or default action of the browser's leaves it.
+ * top, so no menu, preconnect or default action of the browser's leaves it:
+ * its address goes beside it (`LINK`), for the pane to open and copy.
  */
 function kept(element: string, name: string, value: string): string | undefined {
   if (name.startsWith("on")) return undefined;
   // The pane opens the file a chip names and copies its text; only a chip the shell drew has them (`chip`).
-  if (name === "data-pult-file" || name === "data-pult-text" || name === TURN) return undefined;
+  if (name === "data-pult-file" || name === "data-pult-text" || name === TURN || name === LINK)
+    return undefined;
   if (!URL_ATTRIBUTES.has(name)) return value;
   if (name === "ping" || name === "srcdoc") return undefined;
   const url = urlText(value);
@@ -266,6 +268,21 @@ const TOP_LAYER = new Set([
 /** The attribute the shell puts on each turn's element, its index; a turn's own markup never has it (`kept`). */
 const TURN = "data-pult-turn";
 
+/** The attribute the shell puts on a link that leaves the page, its address; the page's own markup never has it (`kept`). */
+const LINK = "data-pult-link";
+
+/** A link of a page that leaves it, and its address as written. */
+export interface PageLink {
+  readonly element: globalThis.Element;
+  readonly address: string;
+}
+
+/** The link that leaves the page which `target`, an event's, is in; none for a fragment's, which the page follows itself. */
+export function linkAt(target: EventTarget | null): PageLink | undefined {
+  const element = (target as globalThis.Element | null)?.closest?.(`[${LINK}]`);
+  return element == null ? undefined : { element, address: element.getAttribute(LINK)! };
+}
+
 /** What the document `nodes` are of is built by: its images read and its chips drawn. */
 async function builtDocument(
   nodes: readonly Node[],
@@ -358,6 +375,8 @@ function build(doc: Document, parent: ParentNode, nodes: readonly Node[], built:
           ? image.url
           : kept(name, attr.name, attr.value);
       if (value === undefined) continue;
+      if (attr.name === "href" && (name === "a" || name === "area") && value !== attr.value)
+        element.setAttribute(LINK, attr.value.replace(/[\t\n\r]/g, "").trim());
       try {
         if (attr.namespace === undefined) element.setAttribute(attr.name, value);
         else
