@@ -1,6 +1,6 @@
 ---
 track: pult
-codebase-url: https://github.com/ashakirzianov/pult
+codebase-ref: /ashakirzianov/pult/code
 ---
 
 # Pult
@@ -33,7 +33,7 @@ The source of truth is monore `/ashakirzianov/pult/code`, its history `monore lo
 - **`PRIVACY.md` says what Pult sends, and to whom, in Anton's words.** A change that makes Pult contact a new service, or stops it, updates `PRIVACY.md` in the same landing, and its new words go to Anton before a release carries them (`pult/decisions`, `data-notice`).
 - Commits are small and semantically scoped, one logical unit each. **Agents land and mirror on their own** (`axis/decisions`, `push-gate`): `monore commit -m "<subject>"`, `monore land`, then `monore mirror` in the same checkout, by whoever lands. The mirror pushes a commit for every changeset landed under the prefix since the last one mirrored, whoever landed it; it publishes, since the repository is public, and deploys nothing. On `mirror-busy`, another run holds this machine's clone: run it again once that one ends. On `mirror-push`, other machines kept pushing or git refused the push: run it again once theirs ends, or act on git's message. A machine with no clone of `origin` in the CLI's cache makes one on its first run, which takes minutes. Never push to GitHub's `main` by hand: the mirror stops at a commit it did not write (`mirror-foreign-commit`). Never commit secrets, tokens, `.env` files or data copied from `~/.t3`.
 - **Every agent works in a copy of its own**, a monore checkout of `/ashakirzianov/pult/code`. Pult makes a thread's (`~/.t3/worktrees/pult/copy-<8 hex>`, `pult/decisions`, `monore-copies`), a `delegate_task` child's with `isolation: "worktree"` at its parent's head, and removes one only once nothing in it waits to land; a builder started otherwise (Claude Code's own `isolation: "worktree"` needs git) makes its own with `monore checkout /ashakirzianov/pult/code <dir>`, runs `T3CODE_PROJECT_ROOT=~/repos/pult node scripts/setup-worktree.ts` in it, and removes it once `monore status` shows no edits, no conflict and nothing to land. There are no branches: a copy's unlanded changesets are its branch, and merge-back is `monore land`, rebased by the server. A land that conflicts exits 2 and leaves the copy at `main`'s tip with git-style markers where the sides overlap: resolve them, or take a side of a path whole with `monore resolve --mine <path>` or `--main <path>`, then `monore commit -m "<subject>"`, land again and mirror. `monore goto` moves a copy with no edits and nothing to land to `main`'s tip; a `cp -r` of a checkout is not a copy.
-- Tasks live in monore under the Pult track, `pult/tasks/<slug>.task` (its `project-root` is `/ashakirzianov/pult/`), each carrying the frontmatter's `codebase-url` above. A standing note about the code belongs in `docs/` or beside the code, never the tracker; a design, direction or decision, of use without the code, lives in monore under `pult/`.
+- Tasks live in monore under the Pult track, `pult/tasks/<slug>.task` (its `project-root` is `/ashakirzianov/pult/`), each carrying the frontmatter's `codebase-ref` above. A standing note about the code belongs in `docs/` or beside the code, never the tracker; a design, direction or decision, of use without the code, lives in monore under `pult/`.
 - Licence: upstream's MIT text stays.
 
 ## The ways to hurt yourself
