@@ -5,14 +5,11 @@ import {
   BearerConnectionRegistration,
   BearerConnectionTarget,
   Connection,
-  type ConnectionCatalogEntry,
   EnvironmentRegistry,
   EnvironmentSupervisor,
   type PlatformConnectionRegistration,
-  presentConnectionState,
   PrimaryConnectionRegistration,
   PrimaryConnectionTarget,
-  type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
@@ -35,6 +32,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { desktopHost } from "../desktop/host.ts";
 import { movedToLoopback } from "./movedServer.ts";
 import { platformLayer } from "./platform.ts";
+import { present } from "./present.ts";
 import { probe } from "./probe.ts";
 
 export type ConnectionPhase = "connecting" | "ready" | "reconnecting" | "offline" | "blocked";
@@ -546,47 +544,5 @@ const followEnvironment = Effect.fn("Pult.followEnvironment")(function* (
     )
     .pipe(Stream.runForEach((next) => Effect.sync(() => publish(next))));
 });
-
-function present(
-  entry: ConnectionCatalogEntry,
-  state: SupervisorConnectionState,
-): ShellEnvironment {
-  // The primary's target carries its address; a bearer environment's profile does.
-  const address =
-    entry.target._tag === "PrimaryConnectionTarget"
-      ? entry.target
-      : Option.getOrUndefined(Option.filter(entry.profile, Schema.is(BearerConnectionProfile)));
-  const base = {
-    environmentId: entry.target.environmentId,
-    label: entry.target.label,
-    httpBaseUrl: address?.httpBaseUrl ?? "",
-    wsBaseUrl: address?.wsBaseUrl ?? "",
-  };
-  const connection = presentConnectionState(state);
-  // An unsupported server blocks the supervisor; the registry then switches
-  // the entry off and keeps the verdict there (pult-extension's `presentation.ts`).
-  if (!entry.enabled || connection.phase === "unsupported") {
-    const reason =
-      entry.unsupportedReason ??
-      connection.error ??
-      `${entry.target.label} does not support this Pult.`;
-    return {
-      ...base,
-      phase: "blocked",
-      error: `${reason} Disconnect, then connect again after the update.`,
-    };
-  }
-  const phase = (
-    {
-      connected: "ready",
-      available: "connecting",
-      connecting: "connecting",
-      reconnecting: "reconnecting",
-      offline: "offline",
-      error: "blocked",
-    } as const
-  )[connection.phase];
-  return { ...base, phase, error: connection.error };
-}
 
 export const connection = new ShellConnection();
