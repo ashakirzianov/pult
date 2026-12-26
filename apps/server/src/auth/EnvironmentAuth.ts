@@ -90,7 +90,8 @@ export interface IssuedBearerSession {
 const MCP_CLIENT_SUBJECT = "mcp-client";
 const MCP_CLIENT_SESSION_TTL = Duration.days(30);
 // A peer link's session moves back out to its full lifetime when a call finds it this far
-// short, so a used link never expires and a busy one writes at most once per step.
+// short, so a used link never expires and a busy one writes at most once per step. A plain
+// pairing's bearer shares both (`pult/decisions`, `pairing-lifetime`).
 const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 
 // A device pairing with its DPoP key renews the session itself, so the token can be short and
@@ -900,6 +901,15 @@ export const make = Effect.gen(function* () {
       ),
       mapSessionVerificationErrors,
       Effect.flatMap(rejectMcpClientAudience),
+      Effect.flatMap(
+        Effect.fnUntraced(function* (session) {
+          if (session.pairing !== true || session.expiresAt === undefined) return session;
+          return {
+            ...session,
+            expiresAt: yield* renewUsedSession(session.sessionId, session.expiresAt),
+          };
+        }),
+      ),
       Effect.map((session) => ({
         sessionId: session.sessionId,
         subject: session.subject,
@@ -1705,8 +1715,8 @@ export const make = Effect.gen(function* () {
       return yield* authenticateRequest(request);
     });
 
-  /** The expiry of a verified peer link session, moved out when this use finds it a step short. */
-  const renewPeerLinkSession = Effect.fnUntraced(function* (
+  /** The expiry of a verified peer link or pairing session, moved out when this use finds it a step short. */
+  const renewUsedSession = Effect.fnUntraced(function* (
     sessionId: AuthSessionId,
     expiresAt: DateTime.DateTime,
   ) {
@@ -1723,7 +1733,7 @@ export const make = Effect.gen(function* () {
     // A revoke can land between the verification and the update.
     if (Option.isNone(current)) {
       return yield* new ServerAuthInvalidCredentialError({
-        diagnostic: "The peer link session ended before it could be renewed.",
+        diagnostic: "The session ended before it could be renewed.",
       });
     }
     return current.value;
@@ -1752,7 +1762,7 @@ export const make = Effect.gen(function* () {
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
           return {
             ...client,
-            linkExpiresAt: yield* renewPeerLinkSession(session.sessionId, session.expiresAt),
+            linkExpiresAt: yield* renewUsedSession(session.sessionId, session.expiresAt),
           } satisfies McpClientSession;
         }),
       ),

@@ -65,6 +65,8 @@ export interface VerifiedSession {
   readonly runtimeModeCeiling?: RuntimeMode;
   /** An MCP client that is another T3 Code environment's peer link. */
   readonly peerLink?: true;
+  /** A plain pairing's bearer, which lives on while it is used (`pult/decisions`, `pairing-lifetime`). */
+  readonly pairing?: true;
 }
 
 export interface VerifiedWebSocketTicket extends VerifiedSession {
@@ -886,9 +888,11 @@ const make = Effect.gen(function* () {
           expirationClaim: claims.exp,
         });
       }
+      // Told by claims every pairing's token carries, so one made before this rule is kept too.
+      const pairing = claims.method === "bearer-access-token" && claims.sub === "one-time-token";
       // A peer link's session renews while it is used and its token is never
-      // reissued, so the session row holds its deadline, not the token.
-      const rowHoldsDeadline = claims.plk === 1;
+      // reissued, so the session row holds its deadline, not the token. So with a plain pairing's.
+      const rowHoldsDeadline = claims.plk === 1 || pairing;
 
       const row = yield* authSessions
         .getById({ sessionId: claims.sid })
@@ -932,6 +936,7 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
+        ...(pairing ? { pairing: true as const } : {}),
       } satisfies VerifiedSession;
     },
   );

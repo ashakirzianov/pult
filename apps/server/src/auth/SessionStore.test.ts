@@ -518,6 +518,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
   );
 
+  it.effect(
+    "reads a plain pairing's deadline from its row, and every other token's from itself",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const pairing = { subject: "one-time-token", method: "bearer-access-token" } as const;
+        const paired = yield* sessions.issue(pairing);
+        const others = yield* Effect.forEach(
+          [
+            { ...pairing, subject: "cli-issued-session" },
+            { ...pairing, method: "browser-session-cookie" },
+            { ...pairing, method: "dpop-access-token", proofKeyThumbprint: "pairing-proof-key" },
+          ] as const,
+          (input) => sessions.issue(input),
+        );
+        const moved = DateTime.toUtc(DateTime.add(paired.expiresAt, { days: 20 }));
+        for (const { sessionId } of [paired, ...others]) {
+          yield* sessions.extend(sessionId, moved, Duration.days(1));
+        }
+
+        yield* TestClock.setTime(paired.expiresAt.epochMilliseconds);
+        expect((yield* sessions.verify(paired.token)).expiresAt?.epochMilliseconds).toBe(
+          moved.epochMilliseconds,
+        );
+        for (const other of others) {
+          expect((yield* Effect.flip(sessions.verify(other.token)))._tag).toBe(
+            "SessionTokenExpiredError",
+          );
+        }
+
+        yield* TestClock.setTime(moved.epochMilliseconds);
+        expect((yield* Effect.flip(sessions.verify(paired.token)))._tag).toBe(
+          "SessionTokenExpiredError",
+        );
+      }).pipe(Effect.provide(Layer.merge(layerSessionStore(), TestClock.layer()))),
+  );
+
   it.effect("lists active sessions, tracks connectivity, and revokes other sessions", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

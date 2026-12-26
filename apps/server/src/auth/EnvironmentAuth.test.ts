@@ -333,7 +333,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const wrongKey = yield* refused(renewed.access_token, other.thumbprint);
         expect(wrongKey._tag).toBe("ServerAuthInvalidCredentialError");
         expect(wrongKey).not.toHaveProperty("credentialFailureReason");
-        // Bearer and T3 Connect sessions keep their fixed lifetimes, so unlinking still cuts off.
+        // No fresh token for a bearer, whose use moves its row instead, nor for a T3 Connect
+        // session, which keeps its fixed lifetime, so unlinking still cuts off.
         const bearer = yield* pair();
         const nonRenewableBearer = yield* refused(bearer.access_token, key.thumbprint);
         expect(nonRenewableBearer._tag).toBe("ServerAuthInvalidCredentialError");
@@ -480,6 +481,73 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         // Renewed links still end 30 days after their last use.
         yield* TestClock.adjust("30 days");
         expect(yield* use(used)).toBe("refused");
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("keeps a plain pairing's bearer while it is used, and no other bearer", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const day = 24 * 60 * 60 * 1000;
+        const pair = serverAuth.issuePairingCredential().pipe(
+          Effect.flatMap(({ credential }) =>
+            serverAuth.exchangeBootstrapCredentialForAccessToken(
+              credential,
+              undefined,
+              requestMetadata,
+            ),
+          ),
+          Effect.flatMap(({ access_token }) => sessions.verify(access_token)),
+        );
+        const use = (session: { readonly token: string }) =>
+          serverAuth.authenticateHttpRequest(makeBearerRequest(session.token)).pipe(
+            Effect.map((authenticated) => authenticated.expiresAt?.epochMilliseconds),
+            Effect.catchTags({
+              ServerAuthInvalidCredentialError: (error) =>
+                Effect.succeed(error.credentialFailureReason),
+            }),
+          );
+        const listedExpiry = (session: { readonly sessionId: string }) =>
+          serverAuth
+            .listSessions()
+            .pipe(
+              Effect.map(
+                (listed) =>
+                  listed.find((each) => each.sessionId === session.sessionId)?.expiresAt
+                    .epochMilliseconds,
+              ),
+            );
+        const pairedAt = (yield* DateTime.now).epochMilliseconds;
+        const used = yield* pair;
+        const idle = yield* pair;
+        const revoked = yield* pair;
+        const issued = yield* serverAuth.issueSession();
+
+        // Within a day of its full lifetime, a request leaves the session row alone.
+        yield* TestClock.adjust("12 hours");
+        expect(yield* use(used)).toBe(pairedAt + 30 * day);
+        expect(yield* listedExpiry(used)).toBe(pairedAt + 30 * day);
+
+        yield* TestClock.adjust("468 hours");
+        expect(yield* use(used)).toBe(pairedAt + 50 * day);
+        expect(yield* listedExpiry(used)).toBe(pairedAt + 50 * day);
+        expect(yield* use(revoked)).toBe(pairedAt + 50 * day);
+        expect(yield* use(issued)).toBe(pairedAt + 30 * day);
+        expect(yield* listedExpiry(issued)).toBe(pairedAt + 30 * day);
+
+        // Day 40: past the token's own 30 days, so only its use keeps a pairing.
+        yield* TestClock.adjust("20 days");
+        expect(yield* use(used)).toBe(pairedAt + 70 * day);
+        expect(yield* listedExpiry(used)).toBe(pairedAt + 70 * day);
+        expect(yield* use(idle)).toBe("session_expired");
+        expect(yield* use(issued)).toBe("session_expired");
+        // Used and not yet ended, so only the revocation can refuse it.
+        expect(yield* serverAuth.revokeSession(revoked.sessionId)).toBe(true);
+        expect(yield* use(revoked)).toBe("session_revoked");
+
+        // A used pairing still ends 30 days after its last use.
+        yield* TestClock.adjust("30 days");
+        expect(yield* use(used)).toBe("session_expired");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
