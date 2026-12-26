@@ -52,7 +52,7 @@ export function present(
   // The app's own server is no pairing: the app hands the page its bearer at each connect.
   const cause =
     entry.target._tag === "PrimaryConnectionTarget" ? undefined : state.lastFailure?.failureCause;
-  // A pairing unused for 30 days, or revoked (`pult/decisions`, `pairing-lifetime`).
+  // Expired or revoked, a pairing is over (`pult/decisions`, `pairing-lifetime`).
   const ended =
     cause === "session_expired"
       ? "has ended"

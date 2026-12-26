@@ -888,7 +888,7 @@ const make = Effect.gen(function* () {
           expirationClaim: claims.exp,
         });
       }
-      // Told by claims every pairing's token carries, so one made before this rule is kept too.
+      // Told by claims every plain pairing's token carries, so one made before this rule is kept too.
       const pairing = claims.method === "bearer-access-token" && claims.sub === "one-time-token";
       // A peer link's session renews while it is used and its token is never
       // reissued, so the session row holds its deadline, not the token. So with a plain pairing's.
