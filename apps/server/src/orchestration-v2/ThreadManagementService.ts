@@ -48,6 +48,7 @@ import {
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -704,6 +705,7 @@ const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
 const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
+  const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -1329,6 +1331,8 @@ const make = Effect.gen(function* () {
     const watchContinuation = (run: OrchestrationV2Run) => {
       Queue.offerUnsafe(continuations, run);
     };
+    // Pult: a queued wake can be dropped without an event, so its handling rechecks the work.
+    const queuedWakes = yield* Queue.sliding<Effect.Effect<void>>(1);
     // Stop discards an unread steer after its run ended, and a delivery effect settles without an
     // event. Watched only while a steer blocks the wait, as turn items stream constantly.
     const steerDeliveries = yield* Queue.sliding<{
@@ -1530,6 +1534,9 @@ const make = Effect.gen(function* () {
       runs: ReadonlyArray<OrchestrationV2Run>,
     ) {
       const current = yield* outcome(runs);
+      // Pult: a provider's wake is in no record until its run commits, and the records may be read
+      // just before that. One queued before the read, or offered during it, has the work rechecked.
+      const wakesBefore = continuationRequests.wakes?.(input.threadId);
       // Only the runs whose work holds this wait open can ask its caller a question.
       const delegated =
         current.settled && untilDelegatedWorkSettled
@@ -1544,6 +1551,11 @@ const make = Effect.gen(function* () {
         }
       }
       if (!delegated) return { ...current, resultRun: undefined };
+      const wakes = continuationRequests.wakes?.(input.threadId);
+      if (wakesBefore?.queued !== undefined || wakes?.offered !== wakesBefore?.offered) {
+        Queue.offerUnsafe(queuedWakes, wakesBefore?.queued ?? wakes?.queued ?? Effect.void);
+        return { ...current, settled: false, resultRun: undefined };
+      }
       return {
         ...current,
         settled: delegated.resultRun !== undefined,
@@ -1625,6 +1637,7 @@ const make = Effect.gen(function* () {
       ),
     ).pipe(
       Stream.merge(steerDeliverySettled),
+      Stream.merge(Stream.fromQueue(queuedWakes).pipe(Stream.switchMap(Stream.fromEffect))),
       Stream.mapEffect(() => readRuns.pipe(Effect.flatMap(evaluate))),
       Stream.filter((current) => current.settled),
       Stream.runHead,

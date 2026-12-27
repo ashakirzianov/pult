@@ -322,10 +322,10 @@ export const layer = Layer.effectDiscard(
 
     const takeNext =
       requests.takeTracked ??
-      Effect.map(requests.take, (request) => ({ request, release: () => {} }));
+      Effect.map(requests.take, (request) => ({ request, release: () => {}, handled: () => {} }));
 
     yield* takeNext.pipe(
-      Effect.flatMap(({ request, release }) =>
+      Effect.flatMap(({ request, release, handled: markHandled }) =>
         dispatchContinuation(request).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -361,6 +361,8 @@ export const layer = Layer.effectDiscard(
               }
             }),
           ),
+          // Pult: "handled" is the end of the dispatch, where `release` is only its fork below.
+          Effect.ensuring(Effect.sync(markHandled)),
           // A dispatch can wait on its parent's lock, so only its own thread's later requests queue behind it.
           (handled) =>
             continuations

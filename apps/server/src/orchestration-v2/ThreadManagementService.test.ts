@@ -5,7 +5,9 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   type OrchestrationV2Command,
+  type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderDriverKind,
@@ -18,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -683,6 +686,134 @@ it.effect("waitForThread keeps a wake's run that a later message was steered int
       timedOut: false,
       run: { id: first.id },
       resultRun: { id: wake.id },
+    });
+  }).pipe(Effect.provide(makeLayer())),
+);
+
+it.effect.each([
+  { wake: "that starts a run", duringRead: false, dropped: false },
+  { wake: "offered as it reads the thread, then dropped", duringRead: true, dropped: true },
+])("waitForThread holds for a queued provider wake $wake", ({ duringRead, dropped }) =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread:queued-wake"), now);
+    const first = makeRun(thread.id, RunId.make("first"), now);
+    const subagent: OrchestrationV2Subagent = {
+      id: NodeId.make("reviewer"),
+      threadId: thread.id,
+      runId: first.id,
+      parentNodeId: NodeId.make("first-root"),
+      origin: "provider_native",
+      createdBy: "agent",
+      driver,
+      providerInstanceId: codexInstanceId,
+      providerThreadId: null,
+      childThreadId: null,
+      nativeTaskRef: null,
+      prompt: "Review",
+      title: "Review",
+      model: null,
+      status: "running",
+      result: null,
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+    };
+    const subagentEvent = (id: string, payload: OrchestrationV2Subagent) => ({
+      id: EventId.make(id),
+      type: "subagent.updated" as const,
+      threadId: thread.id,
+      runId: first.id,
+      nodeId: payload.id,
+      occurredAt: now,
+      payload,
+    });
+    yield* sink.write({
+      events: [
+        threadCreatedEvent("thread", thread),
+        runEvent("first", "run.created", first),
+        subagentEvent("reviewer", subagent),
+      ],
+    });
+    const release = yield* Deferred.make<void>();
+    const dispatched = yield* Deferred.make<void>();
+    const endReview = requests
+      .offer({
+        threadId: thread.id,
+        providerThreadId: ProviderThreadId.make("provider-thread:queued-wake"),
+        driver,
+        detail: "Review finished",
+        dispatchIfCurrent: (dispatch) =>
+          Deferred.await(release).pipe(
+            Effect.andThen(dropped ? Effect.succeedNone : Effect.asSome(dispatch)),
+            Effect.tap(() => Deferred.succeed(dispatched, undefined)),
+          ),
+      })
+      .pipe(
+        Effect.andThen(
+          sink.write({
+            events: [
+              subagentEvent("reviewer-done", {
+                ...subagent,
+                status: "completed",
+                result: "Fine",
+                completedAt: now,
+              }),
+            ],
+          }),
+        ),
+        Effect.orDie,
+      );
+    if (duringRead) {
+      const getThreadRecords = orchestrator.getThreadRecords;
+      let ended = false;
+      vi.spyOn(orchestrator, "getThreadRecords").mockImplementation((id, sections, filter) => {
+        const read = getThreadRecords(id, sections, filter);
+        if (ended || !sections.some((section) => section === "subagents")) return read;
+        ended = true;
+        return endReview.pipe(Effect.andThen(read));
+      });
+    } else {
+      yield* endReview;
+    }
+    const waiter = yield* threads
+      .waitForThread({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        runId: first.id,
+        untilDelegatedWorkSettled: true,
+        timeoutMs: 15_000,
+      })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(0);
+    expect(waiter.pollUnsafe()).toBeUndefined();
+
+    yield* Deferred.succeed(release, undefined);
+    yield* Deferred.await(dispatched);
+    const wake = (yield* orchestrator.getThreadProjection(thread.id)).runs[1];
+    if (wake !== undefined) {
+      yield* TestClock.adjust(0);
+      expect(waiter.pollUnsafe()).toBeUndefined();
+      yield* sink.write({
+        events: [
+          runEvent("wake-done", "run.updated", {
+            ...wake,
+            status: "completed",
+            startedAt: now,
+            completedAt: now,
+          }),
+        ],
+      });
+    }
+    expect(wake === undefined).toBe(dropped);
+    expect(yield* Fiber.join(waiter)).toMatchObject({
+      timedOut: false,
+      run: { id: first.id },
+      resultRun: { id: (wake ?? first).id },
     });
   }).pipe(Effect.provide(makeLayer())),
 );
