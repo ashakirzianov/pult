@@ -1454,8 +1454,11 @@ const make = Effect.gen(function* () {
           return sourceRunId === undefined ? [] : [sourceRunId];
         });
         if (wakes.some((parentRunId) => !dropped.has(parentRunId))) continue;
-        if (wakes.length > 0 || own.some((message) => message.notification === undefined))
-          dropped.add(run.id);
+        // Pult: only the message that started the run makes it another send's, not a steer into it.
+        const startedBySend = own.some(
+          (message) => message.id === run.userMessageId && message.notification === undefined,
+        );
+        if (wakes.length > 0 || startedBySend) dropped.add(run.id);
       }
       const kept = (runId: RunId | null | undefined) => runId == null || !dropped.has(runId);
       const records = {

@@ -632,6 +632,61 @@ it.effect("waitForThread settles once Stop discards the promoted message's unrea
   }).pipe(Effect.provide(makeLayer())),
 );
 
+it.effect("waitForThread keeps a wake's run that a later message was steered into", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const sink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    const thread = makeThread(ThreadId.make("thread:steered-wake"), now);
+    const first = makeRun(thread.id, RunId.make("first"), now);
+    const wake = makeRun(thread.id, RunId.make("wake"), now, { ordinal: 2, status: "running" });
+    yield* sink.write({
+      events: [
+        threadCreatedEvent("thread", thread),
+        runEvent("first", "run.created", first),
+        runEvent("wake", "run.created", wake),
+        messageUpdatedEvent(
+          "wake-message",
+          makeMessage(thread.id, wake.userMessageId, now, {
+            role: "user",
+            runId: wake.id,
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "completed",
+              summary: "Command finished",
+            },
+          }),
+        ),
+        messageUpdatedEvent(
+          "steer",
+          makeMessage(thread.id, MessageId.make("steer"), now, { role: "user", runId: wake.id }),
+        ),
+      ],
+    });
+    const waiter = yield* threads
+      .waitForThread({
+        threadId: thread.id,
+        projectId: thread.projectId,
+        runId: first.id,
+        untilDelegatedWorkSettled: true,
+        timeoutMs: 15_000,
+      })
+      .pipe(Effect.forkChild);
+    yield* TestClock.adjust(0);
+    expect(waiter.pollUnsafe()).toBeUndefined();
+    yield* sink.write({
+      events: [
+        runEvent("wake-done", "run.updated", { ...wake, status: "completed", completedAt: now }),
+      ],
+    });
+    expect(yield* Fiber.join(waiter)).toMatchObject({
+      timedOut: false,
+      run: { id: first.id },
+      resultRun: { id: wake.id },
+    });
+  }).pipe(Effect.provide(makeLayer())),
+);
+
 it.effect("forceStopThread refuses once a newer run has started without killing anything", () => {
   const projectId = ProjectId.make("project:thread-management:force-stop");
   const threadId = ThreadId.make("thread:thread-management:force-stop");
