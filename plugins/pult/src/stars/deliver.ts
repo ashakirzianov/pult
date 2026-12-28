@@ -282,6 +282,7 @@ export const make = Effect.gen(function* () {
         const wakeAt = Effect.fn("Stars.wake")(function* (
           newest: OrchestrationV2ThreadShell | null,
           fresh: boolean,
+          commandId: CommandId,
         ) {
           if (newest === null)
             return yield* failure(
@@ -294,7 +295,7 @@ export const make = Effect.gen(function* () {
             ? yield* chosen(newest)
             : newest.modelSelection;
           const launched = yield* ThreadMessageIntake.launchThread({
-            commandId: wake.commandId,
+            commandId,
             projectId: star.projectId,
             title: titleSeed(text),
             generateTitle: true,
@@ -327,20 +328,35 @@ export const make = Effect.gen(function* () {
           } satisfies Delivered;
         });
 
+        /** The id of a path's next try: the first of `<first>`, `<first>:2`, `<first>:3`… the server has not refused, since it never takes a refused id again. */
+        const nextTry = Effect.fn("Stars.nextTry")(function* (first: CommandId) {
+          let id = first;
+          for (
+            let next = 2;
+            (yield* threads.hasReceipt(id)) && !(yield* threads.hasAcceptedReceipt(id));
+            next += 1
+          )
+            id = CommandId.make(`${first}:${next}`);
+          return id;
+        });
+
         const deliverNow = Effect.fn("Stars.deliverNow")(function* ({
           current,
           newest,
         }: Conversations) {
           // Two ids, one per path, so a repeat tells a finished send from a wake cut short.
-          if (yield* threads.hasReceipt(send.commandId))
+          const sendId = yield* nextTry(send.commandId);
+          if (yield* threads.hasReceipt(sendId))
             return { outcome: "replayed", threadId: null } satisfies Delivered;
-          if (yield* threads.hasReceipt(wake.commandId)) return yield* wakeAt(newest, false);
-          if (current === null) return wakes ? yield* wakeAt(newest, true) : null;
+          const wakeId = yield* nextTry(wake.commandId);
+          if (yield* threads.hasReceipt(wakeId)) return yield* wakeAt(newest, false, wakeId);
+          if (current === null) return wakes ? yield* wakeAt(newest, true, wakeId) : null;
           yield* withinLimit(current);
           const sent = yield* ThreadMessageIntake.sendToThread({
             projectId: star.projectId,
             threadId: current.id,
-            ...send,
+            commandId: sendId,
+            messageId: send.messageId,
             text,
             attachments: [],
             context,

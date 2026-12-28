@@ -49,6 +49,7 @@ import {
   ProjectService,
   ProviderRegistry,
   Scheduler,
+  Schema,
   ServerConfig,
   ServerEnvironment,
   ServerRuntimeStartup,
@@ -178,16 +179,31 @@ export interface FakeMessage {
   readonly modelSelection?: ModelSelection | undefined;
 }
 
+/** A dispatch the orchestrator refused. */
+class Refused extends Schema.TaggedError<Refused>()("Refused", { message: Schema.String }) {}
+
 /**
  * The thread store, in memory: a settle refuses a run other than the expected latest; a command id
  * with a receipt replays and changes nothing; a message un-settles its thread, starts an idle
- * thread's run and queues behind a running one; a wait for a run answers its state at once, timed out while it is on.
+ * thread's run and queues behind a running one; a command `refusing` names is refused, and its id for good; a wait for a run answers its state at once, timed out while it is on.
  */
 function fakeThreads() {
   const threads: FakeThread[] = [];
   const settles: ThreadId[] = [];
   const settleWaiters: Array<{ count: number; resume: () => void }> = [];
+  /** The accepted commands' ids, and the refused ones'. */
   const receipts = new Set<string>();
+  const refused = new Set<string>();
+  const refusing = { next: false };
+  /** Refuses the command where `refusing.next` says so, or its id was refused before. */
+  const refuse = (commandId: CommandId) =>
+    Effect.suspend(() => {
+      if (refusing.next) refused.add(commandId);
+      refusing.next = false;
+      return refused.has(commandId)
+        ? Effect.fail(new Refused({ message: `The server refused ${commandId}.` }))
+        : Effect.void;
+    });
   const messages: FakeMessage[] = [];
   /** Each subscription to the committed events, in order: offer an event to it, or end or fail it. */
   const events = recorder<{
@@ -236,7 +252,9 @@ function fakeThreads() {
     return { run: taken, delivery: on ? ("queued" as const) : ("started" as const) };
   });
   const service = {
-    hasReceipt: (commandId: CommandId) => Effect.sync(() => receipts.has(commandId)),
+    hasReceipt: (commandId: CommandId) =>
+      Effect.sync(() => receipts.has(commandId) || refused.has(commandId)),
+    hasAcceptedReceipt: (commandId: CommandId) => Effect.sync(() => receipts.has(commandId)),
     // Every provider is on for every project.
     isProviderInstanceEnabledForProject: () => Effect.succeed(true),
     sendToThread: Effect.fn("FakeThreads.sendToThread")(function* (input: {
@@ -257,6 +275,7 @@ function fakeThreads() {
         return yield* Effect.die(new Error("unexpected send"));
       if (receipts.has(input.commandId))
         return yield* Effect.die(new Error("a replayed send reached the store"));
+      yield* refuse(input.commandId);
       const taken = yield* take(thread, {
         commandId: input.commandId,
         messageId: input.messageId,
@@ -428,7 +447,20 @@ function fakeThreads() {
       if (settles.length >= count) resume(Effect.void);
       else settleWaiters.push({ count, resume: () => resume(Effect.void) });
     });
-  return { threads, settles, settled, receipts, messages, events, add, take, byId, service };
+  return {
+    threads,
+    settles,
+    settled,
+    receipts,
+    refusing,
+    refuse,
+    messages,
+    events,
+    add,
+    take,
+    byId,
+    service,
+  };
 }
 
 /** The input a launch got, as the fake recorded it. */
@@ -451,6 +483,18 @@ function fakeLaunches(
   const state = { cutNext: false };
   const launchNow = Effect.fn("FakeLaunches.launchNow")(function* (input: FakeLaunch) {
     launches.push(input);
+    // The launch's one command carries its message, so a refused one leaves no thread.
+    yield* threads.refuse(input.commandId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ThreadLaunchService.ThreadLaunchError({
+            operation: "create-thread",
+            commandId: input.commandId,
+            projectId: input.projectId,
+            cause,
+          }),
+      ),
+    );
     const known = threadOf.get(input.commandId);
     const thread =
       known === undefined

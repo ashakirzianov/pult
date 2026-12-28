@@ -20,8 +20,10 @@ import {
   ServerConfig,
   Stream,
 } from "../host.ts";
+import { channelTag } from "../stars/channels.ts";
+import * as Delivering from "../stars/deliver.ts";
 import { caption, type Deliver, type Delivered, type Delivery } from "../stars/deliver.ts";
-import type { Star, StarsView } from "../stars/stars.ts";
+import type { Star, Stars, StarsView } from "../stars/stars.ts";
 import { fakeServer } from "../stars/testing.ts";
 import { CursorLost, passed, type Source, type Told } from "../watchers/runtime.ts";
 import type * as Store from "../watchers/store.ts";
@@ -37,7 +39,7 @@ Time for the standup.
 
 /**
  * One Star over a fake server, and the schedules over a fake `deliver` that launches a message
- * the first time its key is seen and replays it after, and a fake `runCommand` that is what
+ * the first time its key is seen and replays it after, or is `behaviour.through`, and a fake `runCommand` that is what
  * `outcomes` says for its command, silent where it says nothing; `pass` runs the source as the tick would.
  * The schedules see the file system as `fileSystem` makes it of the real one.
  */
@@ -65,8 +67,11 @@ const harnessWith = (
     };
     const deliveries: Delivery[] = [];
     const keys = new Set<string>();
-    const behaviour: { fail: string | undefined } = { fail: undefined };
-    /** `after(milestone, n)` waits for the `n`th `cursor` written, `subscribed` or `ended`. */
+    const behaviour: { fail: string | undefined; through: Deliver | undefined } = {
+      fail: undefined,
+      through: undefined,
+    };
+    /** `after(milestone, n)` waits for the `n`th `cursor` written, `subscribed`, `ended` or `failed` delivery. */
     const milestones = yield* Queue.unbounded<string>();
     const reached = new Map<string, number>();
     const after = (milestone: string, count: number) =>
@@ -79,10 +84,13 @@ const harnessWith = (
     const deliver: Deliver = (delivery) =>
       Effect.suspend(() => {
         deliveries.push(delivery);
-        if (behaviour.fail !== undefined)
+        if (behaviour.through !== undefined) return behaviour.through(delivery);
+        if (behaviour.fail !== undefined) {
+          Queue.offerUnsafe(milestones, "failed");
           return Effect.fail(
             new OrchestratorMcpFailure({ code: "thread_not_found", message: behaviour.fail }),
           );
+        }
         const replayed = keys.has(delivery.key);
         keys.add(delivery.key);
         return Effect.succeed<Delivered>(
@@ -1020,30 +1028,34 @@ describe("a schedule that follows monore", () => {
       Effect.gen(function* () {
         const h = yield* harness;
         h.outcomes.set("./hear.sh", { kind: "failed", error: "exited 1" });
+        // The first notice is not delivered, so the next try tells again, and the one after does not.
+        h.behaviour.fail = "The server is stopping.";
         yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
         yield* h.pass;
         yield* h.after("cursor", 1);
         h.land("sha256:a", "2026-11-10T08:01:00.000Z");
         h.land("sha256:b", "2026-11-10T08:02:00.000Z");
         yield* h.after("ended", 1);
+        h.behaviour.fail = undefined;
         yield* TestClock.adjust("59 seconds");
         assert.strictEqual(h.subscriptions.length, 1);
         yield* TestClock.adjust("1 second");
         yield* h.after("ended", 2);
+        yield* TestClock.adjust("1 minute");
+        yield* h.after("ended", 3);
         assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none /anton/chat\n");
         assert.deepStrictEqual(
           h.commands.map((each) => JSON.parse(each.stdin ?? "").id),
-          ["sha256:a", "sha256:a"],
+          ["sha256:a", "sha256:a", "sha256:a"],
         );
+        const notice = [
+          "schedule-command-failed:hear:sha256:a",
+          "chat",
+          "`.pult/schedules/hear.md`'s command failed: exited 1. Pult tells you again only after it has run cleanly.",
+        ];
         assert.deepStrictEqual(
           h.deliveries.map((each) => [each.key, each.to, each.text]),
-          [
-            [
-              "schedule-command-failed:hear:sha256:a",
-              "chat",
-              "`.pult/schedules/hear.md`'s command failed: exited 1. Pult tells you again only after it has run cleanly.",
-            ],
-          ],
+          [notice, notice],
         );
         yield* h.pass;
         assert.deepInclude((yield* h.view)[0]?.last, { result: "failed", error: "exited 1" });
@@ -1052,7 +1064,7 @@ describe("a schedule that follows monore", () => {
         yield* TestClock.adjust("1 minute");
         yield* h.after("cursor", 3);
         assert.deepStrictEqual(
-          h.deliveries.slice(1).map((each) => each.key),
+          h.deliveries.slice(2).map((each) => each.key),
           ["schedule:hear:sha256:a", "schedule:hear:sha256:b"],
         );
         assert.strictEqual(
@@ -1062,24 +1074,36 @@ describe("a schedule that follows monore", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("tries a changeset again whose delivery failed, by the same key", () =>
+  it.effect("tries a changeset again whose delivery the server refused, by the same key", () =>
     Effect.gen(function* () {
       const h = yield* harness;
       h.outcomes.set("./hear.sh", { kind: "printed", output: "Yes.\n" });
-      h.behaviour.fail = "The server is stopping.";
+      // The Stars' own `deliver` over the fake server, the channel's conversation open.
+      const { shell } = h.threads.add(h.star.projectId, "chat", { tags: [channelTag("chat")] });
+      const delivering = yield* Delivering.make.pipe(
+        Effect.provide(
+          Layer.provideMerge(h.layer, Layer.merge(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      );
+      h.behaviour.through = delivering({
+        withConversation: (_star, _channel, use) => use({ current: shell, newest: shell }),
+      } as Partial<Stars> as Stars).deliver;
+      h.threads.refusing.next = true;
       yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
       yield* h.pass;
       yield* h.after("cursor", 1);
       h.land("sha256:a", "2026-11-10T08:01:00.000Z");
       yield* h.after("ended", 1);
       assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none /anton/chat\n");
-      h.behaviour.fail = undefined;
+      yield* h.pass;
+      assert.strictEqual((yield* h.view)[0]?.last?.result, "failed");
       yield* TestClock.adjust("1 minute");
       yield* h.after("cursor", 2);
       assert.deepStrictEqual(
         h.deliveries.map((each) => each.key),
         ["schedule:hear:sha256:a", "schedule:hear:sha256:a"],
       );
+      assert.strictEqual(h.threads.messages.length, 1);
       assert.strictEqual(
         yield* h.fs.readFileString(h.cursorFile("hear")),
         "sha256:a /anton/chat\n",
@@ -1094,14 +1118,19 @@ describe("a schedule that follows monore", () => {
       yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
       yield* h.fs.makeDirectory(h.path.dirname(h.cursorFile("hear")), { recursive: true });
       yield* h.fs.writeFileString(h.cursorFile("hear"), "sha256:gone /anton/chat\n");
+      // The first notice is not delivered, so the place is kept, and lost again a minute later.
+      h.behaviour.fail = "The server is stopping.";
       yield* h.pass;
+      yield* h.after("failed", 1);
+      h.behaviour.fail = undefined;
+      yield* TestClock.adjust("1 minute");
       yield* h.after("cursor", 1);
       assert.deepStrictEqual(
         h.subscriptions.map((each) => each.cursor),
-        ["sha256:gone", undefined],
+        ["sha256:gone", "sha256:gone", undefined],
       );
       assert.deepStrictEqual(
-        h.deliveries.map((each) => [each.key, each.to, each.from.line, each.text]),
+        h.deliveries.slice(1).map((each) => [each.key, each.to, each.from.line, each.text]),
         [
           [
             "schedule-place-lost:hear:sha256:gone",

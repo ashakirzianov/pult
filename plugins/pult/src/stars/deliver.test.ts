@@ -752,6 +752,41 @@ describe("deliver", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("sends a refused key again on either path, then replays it", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      h.ended();
+      const refused = Effect.fnUntraced(function* (key: string) {
+        h.threads.refusing.next = true;
+        assert.strictEqual(
+          failureCode(yield* Effect.exit(h.fromPlugin(key))),
+          "orchestration_error",
+        );
+      });
+      // The wake's launch, refused twice.
+      yield* refused("wake");
+      yield* refused("wake");
+      const launched = ThreadId.make("launched-1");
+      assert.deepStrictEqual(yield* h.fromPlugin("wake"), {
+        outcome: "launched",
+        threadId: launched,
+      });
+      assert.deepStrictEqual(yield* h.fromPlugin("wake"), {
+        outcome: "replayed",
+        threadId: launched,
+      });
+      // The queued turn: the Star is awake now.
+      yield* refused("send");
+      yield* refused("send");
+      assert.deepStrictEqual(yield* h.fromPlugin("send"), {
+        outcome: "queued",
+        threadId: launched,
+      });
+      assert.deepStrictEqual(yield* h.fromPlugin("send"), { outcome: "replayed", threadId: null });
+      assert.strictEqual(h.threads.messages.length, 2);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "wakes a fresh conversation at the Star's choice for its channel, an edit taking effect at the next wake",
     () =>
