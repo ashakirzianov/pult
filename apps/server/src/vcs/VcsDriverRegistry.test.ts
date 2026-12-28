@@ -188,6 +188,17 @@ describe("VcsDriverRegistry", () => {
         yield* fs.remove(path.join(monoreInGit, MARKER));
         assert.equal((yield* registry.detect({ cwd: monoreInGit }))?.kind, "git");
 
+        // A folder read as no repository is a checkout as soon as one is made above it.
+        const later = path.join(rootDir, "later");
+        yield* fs.makeDirectory(path.join(later, "sub"), { recursive: true });
+        assert.equal(yield* registry.detect({ cwd: path.join(later, "sub") }), null);
+        yield* fs.writeFileString(path.join(later, MARKER), "");
+        assert.deepEqual(yield* kindAt(registry, path.join(later, "sub")), {
+          kind: "monore",
+          root: later,
+          routed: true,
+        });
+
         // Its scope closed, the kind is gone, and the checkout is none again.
         assert.equal(
           (yield* registry.detect({ cwd: path.join(rootDir, "checkout") }))?.kind,

@@ -5,6 +5,7 @@ import {
   RELAY_HOOK_DELIVERY_HEADER,
   RELAY_HOOK_DELIVERY_TYP,
 } from "@t3tools/shared/relayJwt";
+import { serverBrand } from "@t3tools/shared/serverBrand";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -53,6 +54,9 @@ const make = Effect.gen(function* () {
   const mintKeys = yield* CloudMintKeys.CloudMintKeys;
   const verify: RelayDeliveryProof["Service"]["verify"] = Effect.fn("webhook.verifyRelayDelivery")(
     function* (input) {
+      // Pult: a brand without T3 Connect leaves a stored link unused, so it asks T3's relay for no
+      // keys (`t3-services`).
+      if (!serverBrand.t3Connect) return direct;
       const proof = input.headers[RELAY_HOOK_DELIVERY_HEADER];
       const deliveryId = input.headers["x-t3-relay-delivery-id"];
       const receivedAt = input.headers["x-t3-relay-received-at"];

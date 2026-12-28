@@ -239,10 +239,18 @@ const make = Effect.gen(function* () {
 
   // T3 unsets inherited GIT_DIR and GIT_WORK_TREE and refuses implicit bare repositories, so without
   // a .git entry here or above Git finds nothing. Paths that cannot be read count as unknown.
+  // Pult: nor is it "not a repository" with a registered kind's marker here or above, save to git.
   const hasNoGitEntry = Effect.fn("VcsDriverRegistry.hasNoGitEntry")(
-    function* (cwd: string) {
+    function* (cwd: string, kind: VcsDriverKind | "auto") {
       let folder = yield* fileSystem.realPath(cwd);
       while (!(yield* fileSystem.exists(path.join(folder, ".git")))) {
+        if (
+          registered !== undefined &&
+          kind !== "git" &&
+          (yield* fileSystem.exists(path.join(folder, registered.marker)))
+        ) {
+          return false;
+        }
         const parent = path.dirname(folder);
         if (parent === folder) return true;
         folder = parent;
@@ -264,7 +272,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { cwd, kind } = parseDetectionCacheKey(key);
         const handle = yield* detectResolvedKind({ cwd, requestedKind: kind });
-        if (handle === null) return (yield* hasNoGitEntry(cwd)) ? { handle } : null;
+        if (handle === null) return (yield* hasNoGitEntry(cwd, kind)) ? { handle } : null;
         const disk = yield* readDiskState(cwd, handle.repository);
         return { handle, gitEntries: disk?.gitEntries ?? [] };
       }),
@@ -297,7 +305,7 @@ const make = Effect.gen(function* () {
       const cached = yield* Cache.get(detectionCache, key);
       if (cached === null) return null;
       if (cached.handle === null) {
-        if (yield* hasNoGitEntry(input.cwd)) return null;
+        if (yield* hasNoGitEntry(input.cwd, kind)) return null;
       } else {
         const disk = yield* readDiskState(input.cwd, cached.handle.repository);
         if (

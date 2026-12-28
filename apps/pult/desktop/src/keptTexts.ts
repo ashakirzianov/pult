@@ -26,6 +26,10 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "the title of a Claude session forked for compaction, written to `~/.claude`, which T3 Code's app shares, and compared to reuse, delete and hide those forks (`claudePreparedCompaction.ts`, `AgentSessionScanner.ts`)",
   },
   {
+    text: "[T3 Code ",
+    why: "the start of the line that signs T3's guidance in an ACP session's history, written there by either app and looked for when the history is read again (`orchestrationInstructions.ts`)",
+  },
+  {
     text: 'CODEX_CLIENT_NAME = "T3 Code"',
     // The minified server bundle names the constant anew, and declares the next one after the comma.
     built: '= "T3 Code",',
@@ -273,6 +277,10 @@ const keptTexts: ReadonlyArray<KeptText> = [
     why: "the server found on this home may be T3 Code's (`usage.ts`, `connect.ts`)",
   },
   {
+    text: "another T3 Code server may be using it",
+    why: "the other server on this machine may be T3 Code's (`AcpRegistrySupport.ts`)",
+  },
+  {
     text: "a different T3 Code server",
     why: "the server on that port may be T3 Code's (`pair.ts`)",
   },
@@ -371,6 +379,18 @@ const keptTexts: ReadonlyArray<KeptText> = [
   {
     text: "restart T3 Code there",
     why: "the host's server may be T3 Code's (`SavedEnvironmentRows.tsx`)",
+  },
+  {
+    text: "now restarts T3 Code there",
+    why: "the environment's server may be T3 Code's (`DatabaseStorageNotice.tsx`)",
+  },
+  {
+    text: "update T3 Code there",
+    why: "the other machine's server may be T3 Code's (`WrappedPage.tsx`)",
+  },
+  {
+    text: "check T3 Code's log on",
+    why: "the host's server may be T3 Code's (`diagnosis.ts`)",
   },
   {
     text: "Start T3 Code there",

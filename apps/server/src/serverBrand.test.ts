@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import { RELAY_HOOK_DELIVERY_HEADER } from "@t3tools/shared/relayJwt";
 import * as CliError from "effect/cli/CliError";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -70,6 +71,7 @@ import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import { buildCodexInitializeParams, codexAppServerEnvironment } from "./provider/CodexProvider.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as RelayDeliveryProof from "./scheduledTasks/RelayDeliveryProof.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -302,6 +304,14 @@ describe("a server built under another brand", () => {
       assert.isFalse(yield* readAgentActivityPublishingActive(secrets));
       // Nor does it release the stored tunnel at T3's relay on shutdown.
       assert.isFalse(yield* link.releaseManagedTunnelOnShutdown());
+      // A webhook that says the relay delivered it is a direct one, checked with no key of the relay's.
+      const proof = yield* RelayDeliveryProof.RelayDeliveryProof;
+      const headers = {
+        [RELAY_HOOK_DELIVERY_HEADER]: "proof",
+        "x-t3-relay-delivery-id": "delivery",
+        "x-t3-relay-received-at": "2026-01-01T00:00:00.000Z",
+      };
+      assert.deepEqual(yield* proof.verify({ headers, hookId: "hook" }), { _tag: "Direct" });
       assert.deepEqual(stored, before);
 
       // A home of its own, should the real `t3 connect` ever run here.
@@ -323,7 +333,7 @@ describe("a server built under another brand", () => {
       assert.include(shown.join("\n"), "missing T3 Connect public configuration");
     }).pipe(
       Effect.provide(
-        CloudLink.layer.pipe(
+        Layer.merge(CloudLink.layer, RelayDeliveryProof.layer).pipe(
           Layer.provide(Layer.mock(EnvironmentKeys.EnvironmentSigningKey)({ publicKey: "" })),
           Layer.provide(
             Layer.mergeAll(
