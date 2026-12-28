@@ -249,8 +249,14 @@ const instantOf = (zone: DateTime.TimeZone, date: CalendarDate, time: ClockTime)
     ),
   );
 
-/** The instants the rule names on one date of its zone. */
-function dueOn(schedule: When, date: CalendarDate): ReadonlyArray<number> {
+/** The most a zone's clock is set forward or back at once: two hours, Antarctica/Troll's. */
+const CLOCK_CHANGE_MS = 120 * MINUTE_MS;
+
+/**
+ * The instants the rule names on one date of its zone; an interval's only those near `wall`, the
+ * zone's clock read as UTC, since a day of `1m` is 1,440 and the server's tick waits for each.
+ */
+function dueOn(schedule: When, date: CalendarDate, wall: number): ReadonlyArray<number> {
   const { rule, zone } = schedule;
   switch (rule.kind) {
     case "daily":
@@ -261,10 +267,13 @@ function dueOn(schedule: When, date: CalendarDate): ReadonlyArray<number> {
       return [];
     case "every": {
       const instants: number[] = [];
+      const midnight = DateTime.toEpochMillis(utcDate(date));
+      const reach = rule.minutes * MINUTE_MS + CLOCK_CHANGE_MS;
       for (let minutes = 0; minutes < 24 * 60; minutes += rule.minutes)
-        instants.push(
-          instantOf(zone, date, { hour: Math.floor(minutes / 60), minute: minutes % 60 }),
-        );
+        if (Math.abs(midnight + minutes * MINUTE_MS - wall) <= reach)
+          instants.push(
+            instantOf(zone, date, { hour: Math.floor(minutes / 60), minute: minutes % 60 }),
+          );
       return instants;
     }
   }
@@ -278,9 +287,10 @@ const dateIn = (zone: DateTime.TimeZone, at: number): CalendarDate => {
 /** The instants of the dates from `from` to `to` days around `at`'s date in the zone. */
 const dueAround = (schedule: When, at: number, from: number, to: number) => {
   const today = dateIn(schedule.zone, at);
+  const wall = at + DateTime.zonedOffset(DateTime.makeZonedUnsafe(at, { timeZone: schedule.zone }));
   const instants: number[] = [];
   for (let offset = from; offset <= to; offset += 1)
-    instants.push(...dueOn(schedule, addDays(today, offset)));
+    instants.push(...dueOn(schedule, addDays(today, offset), wall));
   return instants;
 };
 
