@@ -500,20 +500,26 @@ export const make = Effect.fn("Schedules.make")(function* (
 
   const cursorFile = (star: Star, name: string) => path.join(runsFolder(star, name), "cursor");
 
-  const readCursor = Effect.fn("Schedules.readCursor")(function* (star: Star, name: string) {
+  /** Its place, none where the file held one under another path: a place is one path's, and an edited `under` starts from now. */
+  const readCursor = Effect.fn("Schedules.readCursor")(function* (
+    star: Star,
+    { name, under }: ChangesetSchedule,
+  ) {
     const file = cursorFile(star, name);
-    return (yield* fs.exists(file)) ? (yield* fs.readFileString(file)).trim() : undefined;
+    if (!(yield* fs.exists(file))) return undefined;
+    const [, id, of] = /^(\S*)(?: (.*))?$/m.exec(yield* fs.readFileString(file)) ?? [];
+    return of === undefined || of === under ? id : undefined;
   });
 
-  /** The last changeset a schedule passed, written aside and moved in: one cut short is a place lost. */
+  /** The last changeset a schedule passed and the path it is of, written aside and moved in: one cut short is a place lost. */
   const writeCursor = Effect.fn("Schedules.writeCursor")(function* (
     star: Star,
-    name: string,
+    { name, under }: ChangesetSchedule,
     id: string,
   ) {
     const file = cursorFile(star, name);
     yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-    yield* fs.writeFileString(`${file}.tmp`, `${id}\n`);
+    yield* fs.writeFileString(`${file}.tmp`, `${id} ${under}\n`);
     yield* fs.rename(`${file}.tmp`, file);
   });
 
@@ -549,7 +555,7 @@ export const make = Effect.fn("Schedules.make")(function* (
         if (yield* tellFailing(star, schedule, event.id, outcome.error)) failing.add(key);
       if (sent.result === "failed") return yield* Effect.fail("held" as const);
     }
-    yield* writeCursor(star, schedule.name, event.id);
+    yield* writeCursor(star, schedule, event.id);
   });
 
   /** Tells a schedule's channel its place in monore is lost, then drops it: the next subscription starts from now. */
@@ -558,7 +564,7 @@ export const make = Effect.fn("Schedules.make")(function* (
     schedule: ChangesetSchedule,
     lost: CursorLost,
   ) {
-    const cursor = yield* readCursor(star, schedule.name);
+    const cursor = yield* readCursor(star, schedule);
     if (cursor === undefined)
       return yield* Effect.die(new Error("A schedule lost a cursor it does not have."));
     yield* deliver({
@@ -581,12 +587,12 @@ export const make = Effect.fn("Schedules.make")(function* (
           star: its.star,
           directory: runsFolder(its.star, schedule.name),
           filter: { under: schedule.under },
-          cursor: yield* readCursor(its.star, schedule.name),
+          cursor: yield* readCursor(its.star, schedule),
         })
         .pipe(
           Stream.runForEach((told) =>
             "_tag" in told
-              ? writeCursor(its.star, schedule.name, told.id)
+              ? writeCursor(its.star, schedule, told.id)
               : passChangeset(its.star, schedule, told),
           ),
           Effect.as("ended" as const),

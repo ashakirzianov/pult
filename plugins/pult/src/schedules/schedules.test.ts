@@ -921,7 +921,10 @@ describe("a schedule that follows monore", () => {
       assert.deepStrictEqual(h.subscriptions, [
         { filter: { under: "/anton/chat" }, cursor: undefined },
       ]);
-      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:old\n");
+      assert.strictEqual(
+        yield* h.fs.readFileString(h.cursorFile("hear")),
+        "sha256:old /anton/chat\n",
+      );
 
       h.outcomes.set("./hear.sh", { kind: "printed", output: "Yes, do it.\n" });
       yield* h.clock("2026-11-10T08:05:20Z");
@@ -948,7 +951,10 @@ describe("a schedule that follows monore", () => {
           sender: "plugin",
         },
       ]);
-      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:a\n");
+      assert.strictEqual(
+        yield* h.fs.readFileString(h.cursorFile("hear")),
+        "sha256:a /anton/chat\n",
+      );
 
       // The tick reads the record back for the card, and the subscription goes on as it was.
       yield* h.pass;
@@ -999,7 +1005,10 @@ describe("a schedule that follows monore", () => {
           h.commands.map((each) => JSON.parse(each.stdin ?? "").id),
           ["sha256:a", "sha256:b"],
         );
-        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:b\n");
+        assert.strictEqual(
+          yield* h.fs.readFileString(h.cursorFile("hear")),
+          "sha256:b /anton/chat\n",
+        );
         assert.deepStrictEqual(h.deliveries, []);
         assert.deepStrictEqual(yield* h.records("hear"), []);
       }).pipe(Effect.scoped),
@@ -1021,7 +1030,7 @@ describe("a schedule that follows monore", () => {
         assert.strictEqual(h.subscriptions.length, 1);
         yield* TestClock.adjust("1 second");
         yield* h.after("ended", 2);
-        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none\n");
+        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none /anton/chat\n");
         assert.deepStrictEqual(
           h.commands.map((each) => JSON.parse(each.stdin ?? "").id),
           ["sha256:a", "sha256:a"],
@@ -1046,7 +1055,10 @@ describe("a schedule that follows monore", () => {
           h.deliveries.slice(1).map((each) => each.key),
           ["schedule:hear:sha256:a", "schedule:hear:sha256:b"],
         );
-        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:b\n");
+        assert.strictEqual(
+          yield* h.fs.readFileString(h.cursorFile("hear")),
+          "sha256:b /anton/chat\n",
+        );
       }).pipe(Effect.scoped),
   );
 
@@ -1060,7 +1072,7 @@ describe("a schedule that follows monore", () => {
       yield* h.after("cursor", 1);
       h.land("sha256:a", "2026-11-10T08:01:00.000Z");
       yield* h.after("ended", 1);
-      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none\n");
+      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none /anton/chat\n");
       h.behaviour.fail = undefined;
       yield* TestClock.adjust("1 minute");
       yield* h.after("cursor", 2);
@@ -1068,7 +1080,10 @@ describe("a schedule that follows monore", () => {
         h.deliveries.map((each) => each.key),
         ["schedule:hear:sha256:a", "schedule:hear:sha256:a"],
       );
-      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:a\n");
+      assert.strictEqual(
+        yield* h.fs.readFileString(h.cursorFile("hear")),
+        "sha256:a /anton/chat\n",
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -1078,7 +1093,7 @@ describe("a schedule that follows monore", () => {
       h.land("sha256:a", "2026-11-10T07:00:00.000Z");
       yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
       yield* h.fs.makeDirectory(h.path.dirname(h.cursorFile("hear")), { recursive: true });
-      yield* h.fs.writeFileString(h.cursorFile("hear"), "sha256:gone\n");
+      yield* h.fs.writeFileString(h.cursorFile("hear"), "sha256:gone /anton/chat\n");
       yield* h.pass;
       yield* h.after("cursor", 1);
       assert.deepStrictEqual(
@@ -1096,9 +1111,43 @@ describe("a schedule that follows monore", () => {
           ],
         ],
       );
-      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:a\n");
+      assert.strictEqual(
+        yield* h.fs.readFileString(h.cursorFile("hear")),
+        "sha256:a /anton/chat\n",
+      );
       assert.deepStrictEqual(h.commands, []);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "starts from now when its path is edited, whatever its place was under the old one",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        // Nothing was ever written under the mistyped path.
+        yield* h.write(
+          "hear",
+          FOLLOWER.replace("/anton/chat", "/anton/chta"),
+          "2026-11-10T08:00:00Z",
+        );
+        yield* h.pass;
+        yield* h.after("cursor", 1);
+        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none /anton/chta\n");
+        yield* h.write("hear", FOLLOWER, "2026-11-10T08:01:00Z");
+        yield* h.restart;
+        h.land("sha256:old", "2026-11-10T07:00:00.000Z");
+        yield* h.pass;
+        yield* h.after("cursor", 2);
+        assert.deepStrictEqual(h.subscriptions, [
+          { filter: { under: "/anton/chta" }, cursor: undefined },
+          { filter: { under: "/anton/chat" }, cursor: undefined },
+        ]);
+        assert.strictEqual(
+          yield* h.fs.readFileString(h.cursorFile("hear")),
+          "sha256:old /anton/chat\n",
+        );
+        assert.deepStrictEqual(h.commands, []);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("starts again when its text changes, and ends with its file or a schedules-off", () =>
