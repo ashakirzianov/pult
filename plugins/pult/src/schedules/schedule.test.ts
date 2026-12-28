@@ -23,6 +23,7 @@ describe("parseSchedule", () => {
     ['timezone: UTC\ntime: 07:30\ndays: ["fri", mon]', "mon, fri 07:30"],
     ["timezone: UTC\ntime: 00:00\ndays: [mon, tue, wed, thu, fri, sat, sun]", "every day 00:00"],
     ["timezone: Europe/Berlin\ntime: 10:00\ndate: 2026-11-12", "once, 12 Nov 10:00"],
+    ["timezone: UTC\nevery: 1m", "every 1m"],
     ["timezone: UTC\nevery: 15m", "every 15m"],
     ["\ntimezone: UTC\n\nevery: 12h\n", "every 12h"],
   ];
@@ -110,7 +111,7 @@ describe("parseSchedule", () => {
     ["standup", file("timezone: UTC\ntime: 09:00\nevery: 1h"), /both `time` and `every`/],
     ["standup", file("timezone: UTC\nevery: 1h\ndays: [mon]"), /go with `time`/],
     ["standup", file("timezone: UTC\nevery: 1h\ndate: 2026-11-12"), /go with `time`/],
-    ["standup", file("timezone: UTC\nevery: 45m"), /`every` "45m" is not one of/],
+    ["standup", file("timezone: UTC\nevery: 45m"), /`every` "45m" is not one of 1m, 15m, 30m, 1h/],
     ["standup", file("timezone: UTC\nevery: 24h"), /`every` "24h"/],
     ["standup", file("timezone: UTC\nevery: 5m"), /`every` "5m"/],
     ["standup", file("timezone: UTC\ntime: 9:00"), /`time` "9:00" is not HH:MM/],
@@ -231,6 +232,15 @@ describe("latestDue and nextDue", () => {
     const hourly = schedule("timezone: America/New_York\nevery: 1h");
     assert.deepStrictEqual(dues(hourly, "2026-11-01T06:30:00Z"), {
       latest: "2026-11-01T05:00:00.000Z",
+      next: "2026-11-01T07:00:00.000Z",
+    });
+    const minutely = schedule("timezone: America/New_York\nevery: 1m");
+    assert.deepStrictEqual(dues(minutely, "2026-11-11T04:59:30Z"), {
+      latest: "2026-11-11T04:59:00.000Z",
+      next: "2026-11-11T05:00:00.000Z",
+    });
+    assert.deepStrictEqual(dues(minutely, "2026-11-01T06:30:00Z"), {
+      latest: "2026-11-01T05:59:00.000Z",
       next: "2026-11-01T07:00:00.000Z",
     });
   });

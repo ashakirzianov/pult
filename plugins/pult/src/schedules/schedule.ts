@@ -13,6 +13,7 @@ export type Weekday = (typeof WEEKDAYS)[number];
 
 /** Minutes, by how `every` writes them. */
 const INTERVALS: ReadonlyMap<string, number> = new Map([
+  ["1m", 1],
   ["15m", 15],
   ["30m", 30],
   ["1h", 60],
@@ -204,7 +205,9 @@ export function parseRule(
       return problem("`days` and `date` go with `time`, not with `every`");
     const minutes = INTERVALS.get(every);
     if (minutes === undefined)
-      return problem(`\`every\` "${every}" is not one of 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h or 12h`);
+      return problem(
+        `\`every\` "${every}" is not one of 1m, 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h or 12h`,
+      );
     return schedule({ kind: "every", minutes });
   }
   if (time === undefined) return problem("it has neither `time` nor `every`");
