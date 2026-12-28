@@ -42,6 +42,8 @@ export interface WebBrand {
   readonly dataNotice: DataNotice | null;
   /** Hides the Agent feedback setting, for a server that has nowhere to send it. */
   readonly hidesAgentFeedback: boolean;
+  /** Hides Wrapped, which draws T3 Code's wordmark and compares with T3 Code's users. */
+  readonly hidesWrapped: boolean;
   /**
    * Its build renames upstream's text, so a peer link may carry either name. Pult's page, which
    * always renames, leaves it false: it mounts none of the texts that read it.

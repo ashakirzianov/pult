@@ -62,6 +62,8 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { AppRoot } from "~/AppRoot";
+import { webBrand } from "~/branding";
+import { openCommandPalette } from "~/commandPaletteBus";
 import stylesheet from "~/index.css?inline";
 import { ShellComposerOptions, type ShellReply } from "~/components/chat/ShellComposerOptions";
 import { ShellMessagePresentation } from "~/components/chat/ShellMessagePresentation";
@@ -2429,4 +2431,38 @@ it("the Cite shortcut quotes HTML preview text when the last input in the chat w
   }
 
   await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("Revenue");
+});
+
+// Pult: a brand can hide Wrapped (`WebBrand.hidesWrapped`).
+it.each([
+  ["shows Wrapped without a brand", false],
+  ["neither shows nor opens Wrapped under a brand that hides it", true],
+])("%s", async (_, hidesWrapped) => {
+  const brand: { hidesWrapped: boolean } = webBrand;
+  brand.hidesWrapped = hidesWrapped;
+  try {
+    const thread = threadWithHistory(`wrapped-${hidesWrapped}`, 1);
+    using _environment = installFakeEnvironment([thread]);
+    await page.viewport(1400, 900);
+    await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const shown = hidesWrapped ? 0 : 1;
+
+    await expect.element(page.getByRole("button", { name: "Usage", exact: true })).toBeVisible();
+    expect(page.getByRole("button", { name: "Wrapped 2026" }).elements()).toHaveLength(shown);
+
+    await userEvent.click(page.getByTestId("composer-editor"));
+    await userEvent.keyboard("/");
+    await expect.element(page.getByText("/model", { exact: true })).toBeVisible();
+    expect(page.getByText("/wrapped", { exact: true }).elements()).toHaveLength(shown);
+
+    await act(() => openCommandPalette());
+    await page.getByRole("dialog").getByRole("combobox").fill("open");
+    await expect.element(page.getByText("Open usage", { exact: true })).toBeVisible();
+    expect(page.getByText("Open Wrapped 2026", { exact: true }).elements()).toHaveLength(shown);
+
+    await act(() => app.router.navigate({ to: "/wrapped" }));
+    expect(app.router.state.location.pathname === "/wrapped").toBe(!hidesWrapped);
+  } finally {
+    brand.hidesWrapped = false;
+  }
 });

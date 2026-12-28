@@ -27,4 +27,6 @@ export const STUBS: Readonly<Record<string, string>> = {
   "../web/src/components/T3AppIcon.tsx": "view/stubs/T3AppIcon.ts",
   // No offer to star upstream's repository from the user's GitHub account.
   "../web/src/components/GitHubStarPrompt.tsx": "view/stubs/GitHubStarPrompt.ts",
+  // No Wrapped, upstream's year in review: its command leaves the composer.
+  "../web/src/branding.ts": "view/stubs/branding.ts",
 };

@@ -39,6 +39,7 @@ const webBrand: WebBrand = {
   t3Repository: brand.server?.t3Repository ?? true,
   dataNotice: brand.dataNotice ?? null,
   hidesAgentFeedback: brand.server?.analytics === null,
+  hidesWrapped: brand.webWordmark !== null,
   renamesUpstreamText: brand.upstreamText !== undefined,
   wordmarkUrl:
     brand.webWordmark === null
