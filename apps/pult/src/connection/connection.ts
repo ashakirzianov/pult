@@ -14,7 +14,12 @@ import {
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
-import { type EnvironmentId, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts";
+import {
+  BoundedThreadSnapshotLoader,
+  EnvironmentThreads,
+} from "@t3tools/client-runtime/state/threads";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 import {
   type ResolvedRemotePairingTarget,
   resolveRemotePairingTarget,
@@ -159,11 +164,18 @@ class ShellConnection {
   private list: ReadonlyArray<ShellEnvironment> = [];
   private readonly listeners = new Set<() => void>();
   readonly runtime = ManagedRuntime.make(
-    Layer.mergeAll(
-      Connection.layerWithOptions(SERVER_CONFIG_OPTIONS),
-      // The shell snapshot's HTTP load, for the thread model (`src/threads/model.ts`).
-      ShellSnapshotLoader.layer,
-    ).pipe(Layer.provideMerge(platformLayer(SubscriptionRef.changes(this.registrations)))),
+    // The thread model's shell state forgets a deleted thread's saved copy through `EnvironmentThreads`.
+    EnvironmentThreads.layer.pipe(
+      Layer.provide(BoundedThreadSnapshotLoader.layer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Connection.layerWithOptions(SERVER_CONFIG_OPTIONS),
+          // The shell snapshot's HTTP load, for the thread model (`src/threads/model.ts`).
+          ShellSnapshotLoader.layer,
+        ),
+      ),
+      Layer.provideMerge(platformLayer(SubscriptionRef.changes(this.registrations))),
+    ),
   );
 
   /**

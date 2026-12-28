@@ -1,5 +1,5 @@
 import { getService, IClipboardService, INotificationService } from "@codingame/monaco-vscode-api";
-import type { AuthClientSession, AuthPairingLink } from "@t3tools/contracts";
+import type { AuthClientSession, AuthPairingLink } from "@t3tools/contracts/auth";
 import { QrCode } from "@t3tools/shared/qrCode";
 import * as DateTime from "effect/DateTime";
 import { useState, useSyncExternalStore } from "react";

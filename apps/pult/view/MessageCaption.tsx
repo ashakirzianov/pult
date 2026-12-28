@@ -2,7 +2,8 @@
 // reply arrow, the lead, the name in bold, the note after a dot. The timeline's row
 // (`ThreadView.tsx`) and a Star's transcript (`StarTranscript.tsx`) draw it.
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, type MessageHeaderCaption, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageHeaderCaption } from "@t3tools/contracts/messageHeader";
 import { ReplyIcon } from "lucide-react";
 
 import { useQuietThreadShell } from "~/state/entities";

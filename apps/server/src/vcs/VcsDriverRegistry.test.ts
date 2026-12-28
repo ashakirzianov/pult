@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
@@ -211,31 +211,35 @@ describe("VcsDriverRegistry", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  it.effect("detects a repository created after a negative lookup", () =>
+  it.effect("reuses a negative lookup until a repository is created in an ancestor", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const repoDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vcs-registry-" });
+      const cwd = path.join(repoDir, "nested", "work");
+      yield* fs.makeDirectory(cwd, { recursive: true });
       const calls: string[] = [];
 
       yield* Effect.gen(function* () {
         const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
-        assert.equal(yield* registry.detect({ cwd: repoDir }), null);
+        assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 1);
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
 
         const [preparation, foreground] = yield* Effect.all(
           [
             registry
-              .detect({ cwd: repoDir })
+              .detect({ cwd })
               .pipe(Effect.provideService(VcsProcess.CheckpointPreparation, true)),
-            registry.detect({ cwd: repoDir, requestedKind: "git" }),
+            registry.detect({ cwd, requestedKind: "git" }),
           ],
           { concurrency: "unbounded" },
         );
         assert.equal(preparation?.repository.rootPath, repoDir);
         assert.equal(foreground?.repository.rootPath, repoDir);
-        assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
+        assert.equal((yield* registry.resolve({ cwd })).repository.rootPath, repoDir);
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 3);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

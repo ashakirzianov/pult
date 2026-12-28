@@ -1,17 +1,14 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2Run,
-  type OrchestrationV2Subagent,
-  ProjectId,
-  type ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+} from "@t3tools/contracts/orchestrationV2";
+import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as TestClock from "effect/testing/TestClock";
 
 import { RETIRED_ASKS_NOTICE, tellRetiredAsks } from "./retiredAsks.ts";

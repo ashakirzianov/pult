@@ -1,11 +1,8 @@
 import { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { request } from "@t3tools/client-runtime/rpc";
-import {
-  EnvironmentId,
-  type ProjectIconColor,
-  type ProjectIconOverride,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectIconColor, ProjectIconOverride } from "@t3tools/contracts/project";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
 import { useSyncExternalStore } from "react";
 

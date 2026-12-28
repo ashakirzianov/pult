@@ -6,7 +6,7 @@ import type {
   ISCMHistoryItemRef,
   ISCMHistoryItemRefsChangeEvent,
 } from "@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/scm/common/history";
-import type { ReviewLogCommit, ReviewRefsResult } from "@t3tools/contracts";
+import type { ReviewLogCommit, ReviewRefsResult } from "@t3tools/contracts/review";
 
 /** The Graph's colours, which its own module registers. */
 const CURRENT_COLOR = "scmGraph.historyItemRefColor";

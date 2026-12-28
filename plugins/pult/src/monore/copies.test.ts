@@ -10,18 +10,13 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  NodeId,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadProjection,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, NodeId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 // The server's services a launch and `delegate_task` go through, which the plugin itself never imports.
 import * as GitManager from "../../../../apps/server/src/git/GitManager.ts";
@@ -29,6 +24,7 @@ import * as GitWorkflowService from "../../../../apps/server/src/git/GitWorkflow
 import * as OrchestratorMcpService from "../../../../apps/server/src/mcp/OrchestratorMcpService.ts";
 import * as ProviderAdapterRegistry from "../../../../apps/server/src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as RemoteDelegation from "../../../../apps/server/src/peer/RemoteDelegation.ts";
+import * as SqlitePersistence from "../../../../apps/server/src/persistence/Sqlite.ts";
 import * as ScheduledTaskService from "../../../../apps/server/src/scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../../../../apps/server/src/secrets/SecretRequests.ts";
 import * as GitVcsDriver from "../../../../apps/server/src/vcs/GitVcsDriver.ts";
@@ -197,6 +193,7 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          SqlitePersistence.layerMemory.pipe(Layer.provide(NodeServices.layer)),
         ),
       ),
     );
@@ -247,7 +244,7 @@ describe.skipIf(skipped)(suiteName("MonoreCopies"), () => {
 
         // As a turn's start recreates a missing one: at its recorded path, after the git questions.
         yield* workflow.removeWorktree({ cwd: root, path: worktree.path });
-        yield* workflow.pruneWorktrees({ cwd: root });
+        yield* workflow.pruneWorktrees({ cwd: root, path: worktree.path });
         assert.deepEqual(yield* workflow.listLocalBranchNames(root), []);
         assert.isNull(yield* workflow.resolvePublishedBranchRef(root, "main"));
         const recreated = yield* workflow.createWorktree({

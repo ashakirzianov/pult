@@ -1,6 +1,7 @@
 // The Stars' routes under `/api/plugins/pult` (monore `pult/tasks/durable-agent-sleep.task/design.md`, The routes):
 // each decodes, calls the Stars, and maps an unknown id to 404 and a failure to `{ error }`.
-import { ModelSelection, RuntimeMode } from "@t3tools/contracts";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 import { Effect, HttpServerRequest, HttpServerResponse, Schema } from "../host.ts";
 import type { Schedules } from "../schedules/schedules.ts";

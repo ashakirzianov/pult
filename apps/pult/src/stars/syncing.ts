@@ -1,13 +1,9 @@
 import { getService, INotificationService } from "@codingame/monaco-vscode-api";
 import * as Operations from "@t3tools/client-runtime/operations";
 import { request } from "@t3tools/client-runtime/rpc";
-import {
-  MessageId,
-  ModelSelection,
-  ORCHESTRATION_V2_WS_METHODS,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 import { connection } from "../connection/index.ts";

@@ -2,10 +2,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { CheckpointRef } from "@t3tools/contracts";
+import { CheckpointRef } from "@t3tools/contracts/baseSchemas";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
-import { CliError } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,7 +14,8 @@ import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
-import { HttpClient, HttpServer } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpServer from "effect/http/HttpServer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as NetAddress from "effect/net/NetAddress";
 import { vi } from "vite-plus/test";
@@ -161,7 +162,7 @@ describe("a server built under another brand", () => {
     return Effect.gen(function* () {
       const analytics = yield* AnalyticsService.AnalyticsService;
       assert.isFalse(yield* analytics.record("test.event"));
-      assert.isFalse(yield* analytics.record("agent.feedback", {}, { anonymous: true }));
+      assert.isFalse(yield* analytics.record("agent.feedback"));
       yield* analytics.flush;
       assert.include(logged.flat(), "Analytics are off: this build has nowhere to send them");
     }).pipe(
@@ -173,7 +174,6 @@ describe("a server built under another brand", () => {
               ConfigProvider.fromUnknown({
                 T3CODE_TELEMETRY_ENABLED: true,
                 T3CODE_TELEMETRY_HOST: "https://ingest.t3.codes",
-                T3CODE_TELEMETRY_KEY: "phc_test_key",
               }),
             ),
             // Nothing in the shell's environment, such as DO_NOT_TRACK, turns them off instead.

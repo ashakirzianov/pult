@@ -2,7 +2,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 
 import { busyRestartDetail, installableVersion, nextUpdateStep, trayOffer } from "./updateSteps.ts";
 

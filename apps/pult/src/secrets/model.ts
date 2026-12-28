@@ -7,13 +7,10 @@
 // polls; a failed read is tried again a while later.
 import { getService, INotificationService } from "@codingame/monaco-vscode-api";
 import { request } from "@t3tools/client-runtime/rpc";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  SecretRequestError,
-  ThreadId,
-  TurnItemId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { SecretRequestError } from "@t3tools/contracts/secretRequest";
 
 import { connection } from "../connection/index.ts";
 import { starStore } from "../stars/model.ts";

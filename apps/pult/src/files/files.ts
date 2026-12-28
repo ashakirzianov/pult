@@ -19,8 +19,8 @@ import type {
   ProjectWatchEntriesEvent,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
-  ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/project";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 import {
   baseName,

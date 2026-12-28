@@ -14,13 +14,11 @@ import {
   pickSnoozePreset,
   resolveSnoozePresets,
 } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type ContextMenuItem,
-  type EnvironmentId,
-  type RuntimeMode,
-  type ScheduledTaskUpsertInput,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import { T, useGT, useMessages } from "gt-react";
 import {
   use,

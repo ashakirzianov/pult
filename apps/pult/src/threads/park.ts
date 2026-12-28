@@ -31,7 +31,7 @@ import { IContextMenuService } from "@codingame/monaco-vscode-api/vscode/vs/plat
 import type { EnvironmentSupervisor } from "@t3tools/client-runtime/connection";
 import * as Operations from "@t3tools/client-runtime/operations";
 import { resolveSnoozePresets } from "@t3tools/client-runtime/state/thread-settled";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 

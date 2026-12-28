@@ -3,7 +3,8 @@
  * from the extension's RPC group (`./calls.ts` derives the object), and the errors a call throws.
  */
 import * as Schema from "effect/Schema";
-import type { Rpc, RpcSchema } from "effect/rpc";
+import type * as Rpc from "effect/rpc/Rpc";
+import type * as RpcSchema from "effect/rpc/RpcSchema";
 
 /** A call: an RPC of the group whose success is not a stream. */
 export type Calls<Rpcs extends Rpc.Any> = Rpcs extends Rpc.Any

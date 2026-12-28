@@ -2,7 +2,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
-import type { AdvertisedEndpoint } from "@t3tools/contracts";
+import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 
 import { isLoopbackHost, pairingAddresses, pairingUrl } from "./pairingLink.ts";

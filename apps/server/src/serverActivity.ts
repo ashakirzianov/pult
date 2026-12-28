@@ -1,9 +1,9 @@
-import type {
-  OrchestrationV2DomainEvent,
-  OrchestrationV2Run,
-  ServerActivitySnapshot,
-} from "@t3tools/contracts";
-import { isOrchestrationV2WorkActive } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerActivitySnapshot } from "@t3tools/contracts/server";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -14,13 +14,9 @@ import {
   RpcPermissionGuard,
   subscribe,
 } from "@t3tools/client-runtime/rpc";
-import {
-  type ProviderAuthState,
-  type ProviderInstallState,
-  type ServerConfig,
-  type ServerProvider,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";

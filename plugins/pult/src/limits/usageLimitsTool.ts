@@ -2,18 +2,16 @@
 // server's usage limits, paced and warned, refreshed when older than five minutes at most once per five
 // minutes, as upstream's timer needs a page in front. `collectLimitAccounts` drops every account whose
 // limits are unavailable, so an account carries no `unavailable`: only a notice tells of it.
-import {
-  isProviderAvailable,
-  IsoDateTime,
-  ProviderDriverKind,
-  ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import { IsoDateTime } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import { isProviderAvailable } from "@t3tools/contracts/server";
 import {
   collectLimitAccounts,
+  collectLimitNotices,
   elapsedShare,
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
-import { collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
 
 import {
   DateTime,

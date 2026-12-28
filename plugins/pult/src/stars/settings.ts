@@ -2,14 +2,11 @@
 // channel, flat `key: value` lines read strictly, the channel's winning key by key. The model falls
 // back from the merged choice to the shared file's to the newest conversation's; what was wrong comes
 // back with the files' hash, for a notice once per content.
-import {
-  isProviderAvailable,
-  type ModelSelection,
-  type ProjectId,
-  type ProviderDriverKind,
-  type RuntimeMode,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 
 import {
   Digest,

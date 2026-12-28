@@ -3,15 +3,13 @@ import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
 import {
-  DEFAULT_SERVER_SETTINGS,
   ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderAuthState,
-  type ProviderInstallState,
   type ProviderInstanceConfig,
-  type ServerProvider,
-  type ServerSettings,
-} from "@t3tools/contracts";
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 
 import { instanceWrite, providerRow } from "./providers.ts";
 

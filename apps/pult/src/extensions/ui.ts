@@ -12,7 +12,7 @@ import {
   type ExtensionSlot,
   type ExtensionThen,
   type ExtensionUiPublished,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/extensionUi";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

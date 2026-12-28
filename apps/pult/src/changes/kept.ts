@@ -9,7 +9,7 @@
 // with nothing to move after a failure. A server without the feature answers
 // nothing, and the view adds nothing.
 import { subscribe } from "@t3tools/client-runtime/rpc";
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Stream from "effect/Stream";
 
 import { connection } from "../connection/index.ts";

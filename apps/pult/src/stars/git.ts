@@ -3,7 +3,9 @@ import {
   // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- the page runs none of upstream's atoms the client guard reads; the server checks the scopes itself.
   RpcPermissionGuard,
 } from "@t3tools/client-runtime/rpc";
-import { type GitStackedAction, ProjectId, WS_METHODS } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { GitStackedAction } from "@t3tools/contracts/git";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 
 import { actionStarted, commitFailure, commitProgress } from "../changes/commit.ts";

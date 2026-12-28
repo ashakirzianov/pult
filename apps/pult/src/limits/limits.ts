@@ -1,6 +1,6 @@
 // What the Limits shelf shows of the provider accounts' usage windows (monore `pult/tasks/provider-limits-page.task`):
 // which windows show, which warn, and which of them the shelf lists.
-import type { ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import { elapsedShare } from "@t3tools/shared/usageLimits";
 
 /** How much of a window is spent before it warns, whatever its pace. */

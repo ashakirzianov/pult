@@ -3,15 +3,10 @@
 // it: which origins the page takes, where it reads the repository's, which
 // folder it refuses, what each occasion runs, the commits' messages, and the
 // handoff that gives a Star a divergence to reconcile (`syncing.ts` runs it).
-import type {
-  MessageId,
-  ModelSelection,
-  ProjectId,
-  ProviderInteractionMode,
-  RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
-import { withMessageHeader } from "@t3tools/contracts";
+import type { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { withMessageHeader } from "@t3tools/contracts/messageHeader";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 import { channelOf, conversationOpening } from "./stars.ts";
 

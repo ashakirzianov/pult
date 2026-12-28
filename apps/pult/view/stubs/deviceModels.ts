@@ -4,7 +4,7 @@ import type {
   DeviceAccessorySource,
   DeviceModelSource,
 } from "@t3tools/client-runtime/device/model";
-import type { DevicePlatform } from "@t3tools/contracts";
+import type { DevicePlatform } from "@t3tools/contracts/device";
 
 import type * as Upstream from "~/components/device/deviceModels";
 

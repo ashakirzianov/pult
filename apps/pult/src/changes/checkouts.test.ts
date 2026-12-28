@@ -2,7 +2,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
-import type { ReviewDiffPreviewSource } from "@t3tools/contracts";
+import type { ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 
 import { checkoutName, checkoutsOf, shownChanges, withoutConflicts } from "./checkouts.ts";
 

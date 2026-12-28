@@ -1,15 +1,11 @@
-import {
-  type OrchestrationV2Notification,
-  MessageId,
-  ProviderDriverKind,
-  ProviderThreadId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { MessageId, ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Notification } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -40,19 +36,23 @@ export interface ProviderContinuationRequest {
 
 export interface TrackedProviderContinuationRequest {
   readonly request: ProviderContinuationRequest;
+  /** Call once the work the request starts is tracked elsewhere. */
   readonly release: () => void;
-  /** Pult: to call once the request's run is committed or it ends without one, for `wakes`. */
-  readonly handled: () => void;
+  /** The request's dispatch committed or failed. */
+  readonly settle: () => void;
 }
 
 /** The default drops requests; share the live layer with the worker that drains them. */
 export class ProviderContinuationRequests extends Context.Reference<{
   readonly offer: (request: ProviderContinuationRequest) => Effect.Effect<void>;
-  readonly take: Effect.Effect<ProviderContinuationRequest>;
-  readonly takeTracked?: Effect.Effect<TrackedProviderContinuationRequest>;
+  readonly take: Effect.Effect<TrackedProviderContinuationRequest>;
+  /** Counts a run that is on its way for the thread. Call the result once it is active or failed. */
+  readonly track?: (threadId: ThreadId) => () => void;
+  /** Ends when the next run on its way for the thread settles. Undefined when there is none. */
+  readonly settled?: (threadId: ThreadId) => Effect.Effect<void> | undefined;
   /**
-   * Pult: `queued` awaits the handling of a wake the provider offered for the thread, undefined when
-   * none is left. `offered` counts every thread's wakes, so a reader sees one that came and went.
+   * Pult: `queued` ends when a wake the provider offered for the thread settles, undefined when none
+   * is left. `offered` counts every thread's wakes, so a reader sees one that came and went.
    */
   readonly wakes?: (threadId: ThreadId) => {
     readonly offered: number;
@@ -67,43 +67,57 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const quiescence = yield* Quiescence;
     const queue = yield* Queue.unbounded<TrackedProviderContinuationRequest>();
-    const takeTracked = Queue.take(queue);
     const wakes = new Map<Deferred.Deferred<void>, ThreadId>();
     let offered = 0;
+    const open = new Map<ThreadId, { count: number; next: Deferred.Deferred<void> }>();
+    const track = (threadId: ThreadId) => {
+      const entry = open.get(threadId) ?? { count: 0, next: Deferred.makeUnsafe<void>() };
+      entry.count += 1;
+      open.set(threadId, entry);
+      return () => {
+        const settled = entry.next;
+        entry.count -= 1;
+        entry.next = Deferred.makeUnsafe<void>();
+        if (entry.count === 0) open.delete(threadId);
+        Deferred.doneUnsafe(settled, Exit.void);
+      };
+    };
     return {
       offer: Effect.fn("ProviderContinuationRequests.offer")(function (
         request: ProviderContinuationRequest,
       ) {
         return Effect.suspend(() => {
           const release = quiescence.enqueue();
+          const settleRun = track(request.threadId);
           const wake = Deferred.makeUnsafe<void>();
           // Pult: a delegated completion already holds its task open in the projection.
           if (request.delegatedCompletion === undefined) {
             wakes.set(wake, request.threadId);
             offered += 1;
           }
-          const handled = () => {
+          const settle = () => {
+            settleRun();
             wakes.delete(wake);
-            Deferred.doneUnsafe(wake, Effect.void);
+            Deferred.doneUnsafe(wake, Exit.void);
           };
-          return Queue.offer(queue, { request, release, handled }).pipe(
+          return Queue.offer(queue, { request, release, settle }).pipe(
             Effect.onInterrupt(() =>
               Effect.sync(() => {
                 release();
-                handled();
+                settle();
               }),
             ),
             Effect.asVoid,
           );
         });
       }),
-      take: Effect.map(takeTracked, ({ request, release, handled }) => {
-        release();
-        handled();
-        return request;
-      }),
-      takeTracked,
-      wakes: (threadId) => {
+      take: Queue.take(queue),
+      track,
+      settled: (threadId: ThreadId) => {
+        const entry = open.get(threadId);
+        return entry === undefined ? undefined : Deferred.await(entry.next);
+      },
+      wakes: (threadId: ThreadId) => {
         const wake = [...wakes].find(([, wakeThreadId]) => wakeThreadId === threadId);
         return { offered, queued: wake && Deferred.await(wake[0]) };
       },

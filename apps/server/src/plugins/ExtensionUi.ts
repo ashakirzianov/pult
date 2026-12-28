@@ -9,12 +9,12 @@ import {
   type ExtensionActInput,
   type ExtensionSendInput,
   type ExtensionSendResult,
-  type ExtensionSlot,
   type ExtensionShelfRow,
+  type ExtensionSlot,
   type ExtensionThen,
   type ExtensionUiPublished,
   ExtensionUiRefused,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/extensionUi";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

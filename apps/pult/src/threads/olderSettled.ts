@@ -4,14 +4,13 @@ import {
   type OlderSettledPages,
   olderSettledCountKey,
 } from "@t3tools/client-runtime/state/threads";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2OlderSettledThreads,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 import { connection } from "../connection/index.ts";

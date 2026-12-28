@@ -6,6 +6,7 @@
   },
   "include": [
     "src",
+    "scripts",
     "vite.config.ts",
     "../../scripts/lib",
     "../pult/desktop/src/upstream*.ts",

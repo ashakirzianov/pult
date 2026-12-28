@@ -4,27 +4,25 @@
  * `tools.register` declares each tool through `McpToolAccess` and registers it with
  * `toolkitRegistration`, so upstream's checks run for an extension's calls unchanged.
  */
+import { CommandId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { MessageHeader, withMessageHeader } from "@t3tools/contracts/messageHeader";
 import {
-  CommandId,
   isDelegatedAppThread,
   isListedThreadLineage,
-  isProviderAvailable,
-  MessageHeader,
-  MessageId,
   type OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2StoredEvent,
-  OrchestratorMcpFailure,
   type OrchestrationV2ThreadShell,
-  ProjectId,
-  RunId,
-  ThreadId,
-  ThreadTag,
-  withMessageHeader,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { isProviderAvailable } from "@t3tools/contracts/server";
+import { ThreadTag } from "@t3tools/contracts/threadTags";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
-import { collectLimitAccounts, type LimitPresentations } from "@t3tools/shared/usageLimits";
-import { collectLimitNotices } from "@t3tools/shared/usageLimitsCopy";
+import {
+  collectLimitAccounts,
+  collectLimitNotices,
+  type LimitPresentations,
+} from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -37,8 +35,11 @@ import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Hex from "effect/encoding/Hex";
 import * as Path from "effect/Path";
+import * as McpSchema from "effect/ai/McpSchema";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- read for the names it already has; registration goes through toolkitRegistration.
-import { McpSchema, McpServer, type Tool, Toolkit } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
+import type * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { toolkitRegistration } from "../mcp/McpHttpServer.ts";
@@ -520,7 +521,8 @@ const settle = Effect.fn("ExtensionContract.settle")(function* (
   threadId: string,
 ) {
   const shell = yield* shellOf(threads, "threads.settle", threadId);
-  yield* threads.settleThread({
+  yield* threads.closeThread({
+    action: "settle",
     commandId: yield* newCommandId(name, random),
     threadId: shell.id,
     byOwnAgent: false,

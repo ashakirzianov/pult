@@ -21,7 +21,8 @@ import type {
 import { DEFAULT_EDITOR_ASSOCIATION } from "@codingame/monaco-vscode-api/vscode/vs/workbench/common/editor";
 import { buildProjectCreateCommand } from "@t3tools/client-runtime/operations/projects";
 import { request } from "@t3tools/client-runtime/rpc";
-import { CommandId, ProjectId, WS_METHODS } from "@t3tools/contracts";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 
 import {
   connection,

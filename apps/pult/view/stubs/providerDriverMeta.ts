@@ -2,12 +2,8 @@
 // the registry of the providers built into the contracts, without the provider
 // packages (`@t3tools/provider-cursor` and the rest), which the page leaves out of
 // its bundle. Their providers show by name, with no icon.
-import {
-  AntigravitySettings,
-  ClaudeSettings,
-  CodexSettings,
-  ProviderDriverKind,
-} from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { AntigravitySettings, ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { makeProviderClientRegistry } from "@t3tools/provider-core/client";
 
 import type * as Upstream from "~/components/settings/providerDriverMeta";

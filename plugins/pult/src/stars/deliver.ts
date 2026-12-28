@@ -2,17 +2,12 @@
 // Star's lock it is queued into its channel's current conversation (the default channel where it names
 // none), else the channel wakes fresh, tagged, at the modes of its newest conversation, else the Star's
 // newest, and the model the Star chose for it, else that conversation's.
-import {
-  type ModelSelection,
-  type RuntimeMode,
-  CommandId,
-  type MessageHeaderCaption,
-  MessageId,
-  OrchestratorMcpFailure,
-  type OrchestrationV2ThreadShell,
-  ThreadId,
-  withMessageHeader,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type MessageHeaderCaption, withMessageHeader } from "@t3tools/contracts/messageHeader";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 import {
   Cause,

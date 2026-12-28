@@ -1,4 +1,4 @@
-import type { ExtensionShelfRow } from "@t3tools/contracts";
+import type { ExtensionShelfRow } from "@t3tools/contracts/extensionUi";
 import { useState, useSyncExternalStore } from "react";
 
 import { actOnRow, extensionRows, pendingAction, rowPoster } from "../extensions/index.ts";

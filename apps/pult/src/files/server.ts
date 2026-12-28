@@ -6,13 +6,13 @@ import {
   getInitialServerConfig,
   request,
 } from "@t3tools/client-runtime/rpc";
-import {
-  type ClientGuardedRpcTag,
-  type EnvironmentAuthorizationError,
-  type ProjectWatchEntriesError,
-  type ProjectWatchEntriesEvent,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type { ClientGuardedRpcTag } from "@t3tools/contracts/clientRpcPermissions";
+import type {
+  ProjectWatchEntriesError,
+  ProjectWatchEntriesEvent,
+} from "@t3tools/contracts/project";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { RpcClientError } from "effect/rpc";

@@ -2,7 +2,8 @@
 // its chrome row and its body, the slot a natively hosted tab's `<webview>` is
 // placed over (`browserHost.tsx`), or the server's stream of a headless tab,
 // or the empty state of a tab with no page yet.
-import { AuthPreviewOperateScope, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";

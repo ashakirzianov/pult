@@ -2,7 +2,7 @@
 // apart from the workbench so `node --test src/connection/pairingLink.test.ts`
 // can run it. Never upstream's hosted pairing link (`pult/decisions`,
 // `t3-connect-stance`).
-import type { AdvertisedEndpoint } from "@t3tools/contracts";
+import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
 
 /** An address of the environment's server another device may open a pairing link on, with the link. */

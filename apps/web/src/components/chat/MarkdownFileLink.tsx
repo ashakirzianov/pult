@@ -8,7 +8,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
@@ -42,7 +44,6 @@ interface MarkdownFileLinkProps {
   isAppBundle?: boolean;
   workspaceRelativePath: string | null;
   panelPath: string | null;
-  line?: number | undefined;
   label: string;
   /** Whether read aloud says this chip's file, rather than passing over it. */
   spoken: boolean;
@@ -53,10 +54,7 @@ interface MarkdownFileLinkProps {
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   /** Pult: a miss's text, Pult's panel's answer, heads the chip's menu at the chip. */
-  onOpenInPanel: (
-    panelPath: string,
-    line: number | undefined,
-  ) => void | Promise<string | undefined>;
+  onOpenInPanel: (panelPath: string, isDirectory: boolean) => void | Promise<string | undefined>;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
   resolveOpenInDiff?: (() => (() => void) | null) | undefined;
   resolveDragPath: () => Promise<string>;
@@ -67,6 +65,7 @@ interface MarkdownFileLinkProps {
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
   onDownload?: (() => void) | undefined;
+  onCopyFile?: (() => void) | undefined;
   /** A link's own label. When set, it renders as an ordinary text link instead of a chip. */
   children?: ReactNode;
 }
@@ -81,7 +80,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   isAppBundle = false,
   workspaceRelativePath,
   panelPath,
-  line,
   label,
   spoken,
   copyMarkdown,
@@ -97,6 +95,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   onReveal,
   revealLabel,
   onDownload,
+  onCopyFile,
   resolveCopyPaths,
   resolveDragPath,
   children,
@@ -148,7 +147,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     source: ContextMenuSource;
   }) => {
     if (threadRef && panelPath) {
-      void Promise.resolve(onOpenInPanel(panelPath, line)).then((miss) => {
+      void Promise.resolve(onOpenInPanel(panelPath, isDirectory)).then((miss) => {
         if (miss !== undefined) void showFileContextMenu(at.position, at.source, miss);
       });
       return;
@@ -303,6 +302,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
                 { id: "download", label: gt({ context: "verb, saves a file" })`Download` },
               ] as const)
             : []),
+          ...(onCopyFile && !isDirectory
+            ? ([{ id: "copy-file", label: gt`Copy file` }] as const)
+            : []),
           ...copyItems.map(({ id, label }) => ({ id, label })),
         ] as const,
         position,
@@ -335,6 +337,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }
       if (clicked === "download") {
         onDownload?.();
+        return;
+      }
+      if (clicked === "copy-file") {
+        onCopyFile?.();
         return;
       }
       if (clicked === "copy-relative" || clicked === "copy-full") {
@@ -504,7 +510,6 @@ function areMarkdownFileLinkPropsEqual(
     previous.environmentId === next.environmentId &&
     previous.workspaceRelativePath === next.workspaceRelativePath &&
     previous.panelPath === next.panelPath &&
-    previous.line === next.line &&
     previous.label === next.label &&
     previous.spoken === next.spoken &&
     previous.copyMarkdown === next.copyMarkdown &&
@@ -523,6 +528,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.resolveDragPath === next.resolveDragPath &&
     previous.revealLabel === next.revealLabel &&
     previous.onDownload === next.onDownload &&
+    previous.onCopyFile === next.onCopyFile &&
     previous.children === next.children
   );
 }

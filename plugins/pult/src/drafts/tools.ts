@@ -2,19 +2,16 @@
 // thread tools, under their access rules. A draft is made in the caller's modes or below them, as a
 // launch is (`McpToolAccess.startsThreads`), and changed only by a caller whose modes reach the
 // draft's, as a thread is written (`assertTargetWithinLimits`).
+import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
 import {
   clampedPositiveInt,
-  ModelSelection,
-  NonNegativeInt,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
-  ProjectId,
-  ProviderInteractionMode,
-  RuntimeMode,
-  ThreadTag,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ThreadTag } from "@t3tools/contracts/threadTags";
 
 import {
   DateTime,

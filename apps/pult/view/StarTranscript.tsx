@@ -5,7 +5,8 @@
 // conversations, upstream's system divider. Rendered inside the view's own
 // providers and router (`MountOptions.timelineHeader`), which upstream's
 // markdown needs.
-import { EnvironmentId, type MessageHeaderCaption, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageHeaderCaption } from "@t3tools/contracts/messageHeader";
 import { MoonIcon, WrenchIcon } from "lucide-react";
 
 import ChatMarkdown from "~/components/ChatMarkdown";

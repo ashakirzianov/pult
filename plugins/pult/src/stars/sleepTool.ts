@@ -1,12 +1,8 @@
 // `pult_star_sleep` (monore `pult/tasks/star-sleep-on-request.task`): a Star, from its own
 // conversation, asks to fall asleep when the current turn ends. Declared through the server's
 // `McpToolAccess` with `actsAsCaller`, so upstream's checks of the calling thread run unchanged.
-import {
-  OrchestratorMcpFailure,
-  type ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 
 import {
   DateTime,

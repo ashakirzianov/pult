@@ -19,7 +19,7 @@ import { KeybindingWeight } from "@codingame/monaco-vscode-api/vscode/vs/platfor
 import { ICodeEditorService } from "@codingame/monaco-vscode-api/vscode/vs/editor/browser/services/codeEditorService.service";
 
 import type { ICodeEditor } from "@codingame/monaco-vscode-api/vscode/vs/editor/browser/editorBrowser";
-import { COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS } from "@t3tools/contracts";
+import { COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS } from "@t3tools/contracts/composerContext";
 
 import { connection } from "../connection/index.ts";
 import { rowComposer } from "../extensions/index.ts";

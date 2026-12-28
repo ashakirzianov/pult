@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 
 /**
  * Upstream's desktop bridge, `window.desktopBridge`, present when the page is

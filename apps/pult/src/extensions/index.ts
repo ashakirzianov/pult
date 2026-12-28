@@ -19,7 +19,8 @@ import {
 import { IEditorService } from "@codingame/monaco-vscode-api/vscode/vs/workbench/services/editor/common/editorService.service";
 import type { URI } from "@codingame/monaco-vscode-api/vscode/vs/base/common/uri";
 import { request, subscribe } from "@t3tools/client-runtime/rpc";
-import { type ExtensionChip, type ExtensionPoster, WS_METHODS } from "@t3tools/contracts";
+import type { ExtensionChip, ExtensionPoster } from "@t3tools/contracts/extensionUi";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

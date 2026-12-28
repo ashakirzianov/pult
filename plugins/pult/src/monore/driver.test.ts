@@ -10,7 +10,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest";
-import type { GitActionProgressEvent, GitRunStackedActionInput } from "@t3tools/contracts";
+import type { GitActionProgressEvent, GitRunStackedActionInput } from "@t3tools/contracts/git";
 
 // The server's services the RPCs call, which the plugin itself never imports.
 import * as GitManager from "../../../../apps/server/src/git/GitManager.ts";

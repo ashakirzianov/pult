@@ -3,7 +3,7 @@
 // answer of the Pult plugin's `stars` route merged by id into Stars, each
 // with its homes and its open channels' live rows; and when the page asks
 // for a Star to be created.
-import type { MessageHeader } from "@t3tools/contracts";
+import type { MessageHeader } from "@t3tools/contracts/messageHeader";
 
 import type { ShellThread } from "../threads/store.ts";
 import type { RouteChannel, RouteModel, RouteSchedule, StarsAnswer } from "./plugin.ts";

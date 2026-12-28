@@ -2,16 +2,13 @@
 // found on demand from the store and the record files, kept up in their folders, their conversations,
 // one current per channel, which a `pult:channel:<slug>` tag names (an untagged thread is none), put to
 // sleep and transcribed once a minute and before one is handed to anyone. The plugin persists nothing.
+import { CommandId, ProjectId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  CommandId,
-  DEFAULT_RUNTIME_MODE,
   linkOriginIsFenced,
-  type ModelSelection,
   type OrchestrationV2ThreadShell,
-  ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_RUNTIME_MODE } from "@t3tools/contracts/providerPolicy";
 
 import {
   Context,

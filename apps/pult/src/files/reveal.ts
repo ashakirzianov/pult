@@ -13,7 +13,9 @@ import {
 import { ContextKeyExpr } from "@codingame/monaco-vscode-api/vscode/vs/platform/contextkey/common/contextkey";
 import type { ServicesAccessor } from "@codingame/monaco-vscode-api/vscode/vs/platform/instantiation/common/instantiation";
 import { request } from "@t3tools/client-runtime/rpc";
-import { type FileManagerRevealKind, type ServerConfig, WS_METHODS } from "@t3tools/contracts";
+import type { FileManagerRevealKind } from "@t3tools/contracts/editor";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 
 import { connection } from "../connection/index.ts";
 import { followServerConfig } from "../connection/serverConfig.ts";

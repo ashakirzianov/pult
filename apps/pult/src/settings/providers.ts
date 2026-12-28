@@ -4,22 +4,20 @@
 // and sends the commands. Run the test with `node --test src/settings/providers.test.ts`.
 import type { EnvironmentRpcInput } from "@t3tools/client-runtime/rpc";
 import { getProviderClient } from "@t3tools/client-runtime/provider-clients";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState, ProviderInstallState } from "@t3tools/contracts/providerSetup";
+import type { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
-  ANTIGRAVITY_AUTH_METHODS,
-  type AntigravityAuthMethod,
+  AntigravityAuthMethod,
   type AntigravitySettings,
   DEFAULT_SERVER_SETTINGS,
-  isSecretReference,
   isSecretSetting,
-  type ProviderAuthState,
-  type ProviderInstallState,
-  type ProviderInstanceConfig,
   type ProviderSettingsFormOption,
   resolveProjectProviderInstanceEnabled,
-  type ServerProvider,
   type ServerSettings,
-  type WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import * as Schema from "effect/Schema";
 
 export type UpdateSettingsInput = EnvironmentRpcInput<typeof WS_METHODS.serverUpdateSettings>;
@@ -131,11 +129,11 @@ function instanceOf(
     : { driver: provider.driver };
 }
 
+const isAntigravityAuthMethod = Schema.is(AntigravityAuthMethod);
+
 function antigravityMethod(config: unknown): AntigravityAuthMethod {
   const value = isRecord(config) ? config.authMethod : undefined;
-  return (
-    ANTIGRAVITY_AUTH_METHODS.find((method) => method.value === value)?.value ?? "oauth-personal"
-  );
+  return isAntigravityAuthMethod(value) ? value : "oauth-personal";
 }
 
 function annotationsOf(schema: Schema.Top) {

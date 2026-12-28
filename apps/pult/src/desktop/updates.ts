@@ -16,7 +16,8 @@ import {
 } from "@codingame/monaco-vscode-api/vscode/vs/platform/contextkey/common/contextkey";
 import { ProgressLocation } from "@codingame/monaco-vscode-api/vscode/vs/platform/progress/common/progress";
 import { request } from "@t3tools/client-runtime/rpc";
-import { type DesktopBridge, type DesktopUpdateState, WS_METHODS } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 
 import { connection } from "../connection/index.ts";
 import { followServerConfig } from "../connection/serverConfig.ts";

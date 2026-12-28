@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 // oxlint-disable-next-line t3code/no-raw-mcp-registration -- a visibility check, registering no tool.
-import { McpServer } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 

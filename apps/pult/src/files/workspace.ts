@@ -11,7 +11,7 @@ import {
   type IFileChange,
 } from "@codingame/monaco-vscode-api/vscode/vs/platform/files/common/files";
 import type { IWorkspaceFolder } from "@codingame/monaco-vscode-api/vscode/vs/platform/workspace/common/workspace";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 
 import { connection } from "../connection/index.ts";

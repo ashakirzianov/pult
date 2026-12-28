@@ -2,7 +2,7 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
-import type { GitActionProgressEvent } from "@t3tools/contracts";
+import type { GitActionProgressEvent } from "@t3tools/contracts/git";
 
 import { COMMIT_STARTED, commitFailure, commitProgress } from "./commit.ts";
 

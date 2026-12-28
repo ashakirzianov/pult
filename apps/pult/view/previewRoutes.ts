@@ -5,7 +5,7 @@
 // the tabs whose session ended (`pult/decisions`, `preview-tabs`). Devices
 // keep upstream's actions. Imports nothing of `apps/web` at run time, so the
 // decisions are tested under `node --test`.
-import type { PreviewSessionSnapshot } from "@t3tools/contracts";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 
 import type { ThreadViewHost } from "./host.ts";
 

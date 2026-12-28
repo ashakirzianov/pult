@@ -3,7 +3,7 @@ import type * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
-import type { ProjectEntryChange, ProjectWatchEntriesEvent } from "@t3tools/contracts";
+import type { ProjectEntryChange, ProjectWatchEntriesEvent } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

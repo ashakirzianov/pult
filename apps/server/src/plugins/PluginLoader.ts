@@ -7,7 +7,7 @@
 import * as NodeModule from "node:module";
 import * as NodeURL from "node:url";
 
-import type { AuthEnvironmentScope } from "@t3tools/contracts";
+import type { AuthEnvironmentScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -20,8 +20,9 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Scope from "effect/Scope";
-import type { McpServer } from "effect/ai";
-import type { HttpServerRequest, HttpServerResponse } from "effect/http";
+import type * as McpServer from "effect/ai/McpServer";
+import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 import effectPackage from "effect/package.json" with { type: "json" };
 
 import packageJson from "../../package.json" with { type: "json" };

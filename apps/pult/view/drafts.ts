@@ -7,15 +7,15 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  type ProviderInteractionMode,
+} from "@t3tools/contracts/providerPolicy";
 import {
   replaceComposerContextReferences,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
-import {
-  DEFAULT_PROVIDER_INTERACTION_MODE,
-  type ProviderInteractionMode,
-} from "@t3tools/contracts";
 
 import {
   composerDraftHasUserContent,

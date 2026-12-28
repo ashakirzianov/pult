@@ -9,7 +9,7 @@
 // still holds, pull requests, devices, terminals, stays its own until the
 // shell gives each a place.
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { useRightPanelStore } from "~/rightPanelStore";
 import { threadViewHost } from "./host.ts";

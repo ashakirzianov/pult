@@ -2,14 +2,14 @@
 // refs for the shell's Source Control Graph (monore `pult/tasks/scm-history.task`).
 import * as Effect from "effect/Effect";
 
-import {
-  GitCommandError,
-  type ReviewLogCommit,
-  type ReviewLogInput,
-  type ReviewLogResult,
-  type ReviewRefsInput,
-  type ReviewRefsResult,
-} from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
+import type {
+  ReviewLogCommit,
+  ReviewLogInput,
+  ReviewLogResult,
+  ReviewRefsInput,
+  ReviewRefsResult,
+} from "@t3tools/contracts/review";
 
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 

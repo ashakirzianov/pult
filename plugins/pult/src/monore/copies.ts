@@ -1,7 +1,7 @@
 // A thread's copy of a project kept in monore, a second checkout of the root's prefix
 // made where git worktrees go, which `GitWorkflowService` answers the worktree calls with
 // (monore `pult/decisions`, `monore-copies`, `monore-copy-contract`, `monore-copy-cleanup`).
-import { GitCommandError } from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
 import type * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 

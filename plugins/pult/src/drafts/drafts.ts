@@ -2,13 +2,10 @@
 // in the plugin's data folder, `drafts/`, an agent's and the user's alike. Pages read and save them
 // through the routes (`routes.ts`), agents through the tools (`tools.ts`). A started draft keeps only
 // its id, title, project and thread.
-import {
-  ModelSelection,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProviderInteractionMode,
-  RuntimeMode,
-  ThreadTag,
-} from "@t3tools/contracts";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ThreadTag } from "@t3tools/contracts/threadTags";
 
 import { DateTime, Effect, FileSystem, Path, Schema, Semaphore } from "../host.ts";
 

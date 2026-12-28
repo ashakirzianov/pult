@@ -5,7 +5,9 @@
  * shape is plain JSON once decoded: times are ISO strings, nothing is an Effect value.
  */
 import * as Schema from "effect/Schema";
-import { OpenRpc, Rpc, RpcGroup } from "effect/rpc";
+import * as OpenRpc from "effect/rpc/OpenRpc";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
 
 import { NotFound, Refused } from "./api.ts";
 import { sources } from "./watcher.ts";

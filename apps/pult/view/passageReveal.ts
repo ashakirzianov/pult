@@ -3,7 +3,7 @@
 // measures a list item, cannot reach them: the passage resolved in its reply's rendered body by
 // upstream's resolver, the fold's scroller moved to it once the fold has stopped growing, and the
 // passage pulsed as upstream's live reveal pulses it.
-import type { AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 

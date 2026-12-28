@@ -2,12 +2,12 @@
 // messages a Star by its id, into the call's channel, else its tag's beside the Star's child tag, else
 // the Star's default channel, nothing refused. Declared through the server's `McpToolAccess` and `toolkitRegistration`,
 // as the built-in toolkits are, so upstream's access checks run unchanged.
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
-  type OrchestrationV2ThreadShell,
   OrchestratorMcpClientRequestId,
   OrchestratorMcpFailure,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 
 import {
   Effect,

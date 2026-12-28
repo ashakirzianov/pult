@@ -1,7 +1,7 @@
 // A Star is told, once per run by its delivery key, when the latest run of an unsettled thread
 // tagged `pult:child:star:<id>` failed other than by a usage limit, in the channel its
 // `pult:channel:<slug>` tag names (`pult/decisions`, `star-child-failures`).
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 
 import {
   Cause,

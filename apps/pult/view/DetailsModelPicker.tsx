@@ -3,7 +3,8 @@
 // models, as its settings page builds them, portalled from the view's tree, inside its providers,
 // into an element of the shell's own (`ThreadDetailsPanel.tsx`). The element carries
 // `pult-view-theme`, so the view's stylesheet, which stops at the shell's island, starts again in it.
-import type { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { pickModelSelection } from "@t3tools/shared/model";
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";

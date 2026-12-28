@@ -1,5 +1,6 @@
 import { request } from "@t3tools/client-runtime/rpc";
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 
 import { connection } from "../connection/index.ts";
 import { threadStore } from "../threads/store.ts";

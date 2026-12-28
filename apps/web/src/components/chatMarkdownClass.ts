@@ -7,7 +7,7 @@ export const CHAT_MARKDOWN_PROSE_CLASS =
   "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]";
 /** A fenced code block's box. */
 export const CHAT_MARKDOWN_CODE_BLOCK_CLASS =
-  "chat-markdown-codeblock my-[0.65rem] text-start overflow-hidden rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32";
+  "chat-markdown-codeblock my-[0.65rem] text-start overflow-clip rounded-lg border border-border/70 bg-secondary leading-snug dark:border-transparent dark:bg-input/32";
 
 /** An ordered list's gutter, wide enough for its longest marker; none for one-digit markers. */
 export function orderedListGutterStyle(

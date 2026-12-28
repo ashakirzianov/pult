@@ -5,15 +5,17 @@ import {
   AuthAccessWriteScope,
   type AuthEnvironmentScope,
   AuthOrchestrationReadScope,
+} from "@t3tools/contracts/auth";
+import {
   AuthSessionId,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
-  type ServerProvider,
-  type ServerProviderUsageLimits,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";

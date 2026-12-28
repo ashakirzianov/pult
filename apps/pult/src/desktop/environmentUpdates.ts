@@ -1,6 +1,8 @@
 import { getService, INotificationService } from "@codingame/monaco-vscode-api";
 import { request, subscribe } from "@t3tools/client-runtime/rpc";
-import { type DesktopUpdateState, ServerSelfUpdateError, WS_METHODS } from "@t3tools/contracts";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { ServerSelfUpdateError } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

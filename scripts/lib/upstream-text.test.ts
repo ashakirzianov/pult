@@ -9,6 +9,7 @@ import { Rolldown } from "vite-plus/pack";
 import { afterAll, beforeAll } from "vite-plus/test";
 
 import gtConfig from "../../apps/desktop/gt.config.json" with { type: "json" };
+import webGerman from "../../apps/web/src/i18n/translations/de.json" with { type: "json" };
 import webEnglish from "../../apps/web/src/i18n/translations/en.json" with { type: "json" };
 import { loadDesktopBrand } from "./desktop-brand.ts";
 import { isDesktopRuntimeExternalDependency } from "./desktop-external-packages.ts";
@@ -141,7 +142,9 @@ describe("upstream's text in a Pult build", () => {
         desktop.jsxKey((webEnglish as Catalog)[key]),
         catalogText(en[key]),
       );
-      assert.notDeepEqual(de[key], en[key]);
+      // "{v} in T3 Code" is German too.
+      if (catalogText((webGerman as Catalog)[key]) !== catalogText((webEnglish as Catalog)[key]))
+        assert.notDeepEqual(de[key], en[key]);
       // The translation takes the names that its English takes.
       assert.equal(
         catalogText(de[key]).search(NAME) === -1,

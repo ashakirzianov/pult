@@ -1,6 +1,6 @@
 // The Stars as the asks reach them (`asks/asks.ts`, `AskStars`): two features of one plugin, so a
 // port rather than a contract call; when the Stars' core moves onto the contract, only this does.
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { splitFilePathPosition } from "@t3tools/shared/fileLinks";
 import { inlineCodeFilePathCandidate } from "@t3tools/shared/markdownLinks";
 

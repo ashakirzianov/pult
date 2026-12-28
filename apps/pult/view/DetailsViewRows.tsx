@@ -13,15 +13,14 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  type AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
-  type AuthEnvironmentScope,
   AuthSettingsWriteScope,
-  type EnvironmentId,
-  type OrchestrationV2Subagent,
-  type ProjectScript,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectScript } from "@t3tools/contracts/project";
 import { useLayoutEffect, useRef } from "react";
 
 import { openDiscoveredPort } from "~/components/preview/openDiscoveredPort";

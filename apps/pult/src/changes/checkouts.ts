@@ -1,10 +1,10 @@
 // The changes view's checkouts and what each shows, apart from the workbench
 // so `node --test src/changes/checkouts.test.ts` can run it.
+import type { VcsStatusMonore } from "@t3tools/contracts/git";
 import type {
   ReviewDiffPreviewSource,
   ReviewDiffPreviewSourceKind,
-  VcsStatusMonore,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/review";
 
 import type { ShellProject, ShellThread } from "../threads/store.ts";
 import { type ChangeType, patchFiles } from "./patch.ts";

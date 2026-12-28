@@ -1,7 +1,7 @@
 // Upstream's terminal drawer under a thread's composer, toggled by the shell's
 // Toggle Terminal (`../src/threads/terminal.ts`) as the view's Cmd+J does.
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { toggleShellTerminal } from "~/components/chat/shellTerminalToggle";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "~/terminalUiStateStore";

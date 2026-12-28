@@ -1,6 +1,6 @@
 // The Stars and the user as the channels reach them (`channels/rows.ts`, `ChannelPeople`): two
 // features of one plugin, so a port rather than a contract call, as `forAsks.ts` is for the asks.
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import type { AskStars } from "../asks/asks.ts";
 import type { ChannelPeople } from "../channels/rows.ts";

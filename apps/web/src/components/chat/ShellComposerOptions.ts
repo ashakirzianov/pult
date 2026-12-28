@@ -2,7 +2,9 @@
 // what its sends carry. Pult sets it on a Star's tab and channels' drafts, its composer strip, the
 // replies to extensions' rows and the server's drafts of new threads (`apps/pult/src/stars/tab.tsx`,
 // `view/ThreadView.tsx`, `src/extensions/index.ts`, `src/threads/pane.tsx`).
-import type { ExtensionComposed, MessageHeader, ProviderInteractionMode } from "@t3tools/contracts";
+import type { ExtensionComposed } from "@t3tools/contracts/extensionUi";
+import type { MessageHeader } from "@t3tools/contracts/messageHeader";
+import type { ProviderInteractionMode } from "@t3tools/contracts/providerPolicy";
 import { createContext, use, useSyncExternalStore } from "react";
 
 /** A value the app keeps and changes, read live. */

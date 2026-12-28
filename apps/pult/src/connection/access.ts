@@ -5,12 +5,9 @@ import {
   EMPTY_AUTH_ACCESS_SNAPSHOT,
 } from "@t3tools/client-runtime/state/auth";
 import { executeAuthenticatedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environment-http-auth";
-import {
-  type AuthAccessSnapshot,
-  type AuthSessionId,
-  AuthStandardClientScopes,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { type AuthAccessSnapshot, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

@@ -6,22 +6,24 @@ import {
   RpcPermissionGuard,
   runStreamGuarded,
 } from "@t3tools/client-runtime/rpc";
-import {
-  type GitActionProgressEvent,
-  type GitRunStackedActionInput,
-  type ReviewDiffFileContentsInput,
-  type ReviewDiffFileContentsResult,
-  type ReviewDiffPreviewInput,
-  type ReviewDiffPreviewResult,
-  type ReviewLogInput,
-  type ReviewLogResult,
-  type ReviewRefsResult,
-  type VcsPullResult,
-  type VcsRefreshStatusResponse,
-  type VcsResolveConflictInput,
-  type VcsStatusResult,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type {
+  GitActionProgressEvent,
+  GitRunStackedActionInput,
+  VcsPullResult,
+  VcsRefreshStatusResponse,
+  VcsResolveConflictInput,
+  VcsStatusResult,
+} from "@t3tools/contracts/git";
+import type {
+  ReviewDiffFileContentsInput,
+  ReviewDiffFileContentsResult,
+  ReviewDiffPreviewInput,
+  ReviewDiffPreviewResult,
+  ReviewLogInput,
+  ReviewLogResult,
+  ReviewRefsResult,
+} from "@t3tools/contracts/review";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 

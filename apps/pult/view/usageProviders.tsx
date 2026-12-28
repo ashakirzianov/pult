@@ -2,7 +2,7 @@
 // each usage provider's short name and colour, by its driver, as upstream's usage limits draw them,
 // and its icon, as upstream's model picker draws it. Imported statically by the page; it reaches
 // nothing of the view but the contracts and the icons' SVG.
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import { AntigravityIcon, ClaudeAI, type Icon, OpenAI } from "~/components/Icons";
 import { PROVIDER_PRESENTATION } from "~/components/usage/usageProviders";

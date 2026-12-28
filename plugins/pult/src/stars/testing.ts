@@ -3,31 +3,34 @@
 // monore checkout's suite bringing the real driver), for the Stars' tests and the plugin's: a server whose home is
 // `<tmp>/.t3`, its Stars in `<tmp>/.pult/stars`.
 import {
-  type ChatAttachment,
   type CommandId,
-  type DiscoveredLocalServer,
-  type MessageHeader,
-  type ModelSelection,
-  messageHeaderOf,
   MessageId,
-  type OrchestrationMessageContext,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ProviderTurn,
-  type OrchestrationV2Run,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type PreviewStopLocalServerInput,
   type ProjectId,
-  type ProjectWatchEntriesEvent,
   RunId,
-  type ServerProvider,
   ThreadId,
-  type UsageLimitSourceSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import { type MessageHeader, messageHeaderOf } from "@t3tools/contracts/messageHeader";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type {
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderTurn,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  DiscoveredLocalServer,
+  PreviewStopLocalServerInput,
+} from "@t3tools/contracts/preview";
+import type { ProjectWatchEntriesEvent } from "@t3tools/contracts/project";
+import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import {
   v2Projection,

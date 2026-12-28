@@ -4,7 +4,9 @@ import {
   // oxlint-disable-next-line t3code/no-rpc-permission-bypass -- the page runs none of upstream's atoms the client guard reads; the server checks the scopes itself.
   RpcPermissionGuard,
 } from "@t3tools/client-runtime/rpc";
-import { EnvironmentId, type ServerConfig, WS_METHODS } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import {
   collectLimitAccounts,
   type LimitAccount,

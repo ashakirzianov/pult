@@ -2,7 +2,7 @@
 // (`messageHeader.ts`), which upstream's app never sets. Pult provides it in its thread view
 // (`apps/pult/view/ThreadView.tsx`); `TimelineUserMessageRow` names a folded message's sender by
 // its labels and draws its `caption` in place of "Sent by T3 Code" over an unfolded one.
-import type { MessageHeader } from "@t3tools/contracts";
+import type { MessageHeader } from "@t3tools/contracts/messageHeader";
 import { createContext, type ReactNode } from "react";
 
 export interface ShellMessagePresentation {

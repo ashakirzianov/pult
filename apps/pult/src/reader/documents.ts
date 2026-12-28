@@ -16,7 +16,7 @@ import {
   type EditorInput,
   SimpleEditorPane,
 } from "@codingame/monaco-vscode-workbench-service-override/common";
-import { COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS } from "@t3tools/contracts";
+import { COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS } from "@t3tools/contracts/composerContext";
 import {
   buildFileLinkParentSuffixByPath,
   fileLinkLabel,

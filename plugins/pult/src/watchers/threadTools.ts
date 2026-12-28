@@ -3,7 +3,7 @@
  * and kept in `thread-tools.json` from before the launch, so it outlives a restart. An inline tool is
  * registered on the server's MCP by name, kept to the lists naming it, answered by the runtime.
  */
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 
 import {
   Effect,

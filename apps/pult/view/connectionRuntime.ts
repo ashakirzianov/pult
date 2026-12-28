@@ -32,7 +32,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import * as Dpop from "~/cloud/dpop";
 import type * as Upstream from "~/connection/runtime";

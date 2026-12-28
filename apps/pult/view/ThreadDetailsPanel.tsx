@@ -5,15 +5,11 @@
 // active editor's; in a pane too narrow for their lane they overlay the conversation. The canvas
 // clears its lane of them as of upstream's card. Upstream's rows and their "Choose what to show"
 // are the fork's web app's alone (`pult/decisions`, `view-right-panel`).
-import {
-  type EditorId,
-  EnvironmentId,
-  type ProjectId,
-  type ProjectScript,
-  type ResolvedKeybindingsConfig,
-  type ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import type { ProjectScript } from "@t3tools/contracts/project";
 import {
   type ComponentProps,
   createContext,

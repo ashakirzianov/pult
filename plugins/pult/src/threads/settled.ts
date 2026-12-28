@@ -2,13 +2,12 @@
 // `thread.settled` and `thread.archived` (`pult/decisions`, `thread-events`, `settle-closes-previews`,
 // `settle-stops-agent-servers`, `settle-cascades-to-subagents`, `monore-copy-cleanup`). A reaction acts
 // only while the thread is still settled (or archived); a failing one is logged, and the rest go on.
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   linkOriginIsFenced,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { resolveProjectScripts, settleProjectScript } from "@t3tools/shared/projectScripts";
 
 import {

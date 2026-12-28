@@ -1,12 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { HostPowerSnapshot } from "@t3tools/contracts/background";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import type { DesktopHostTelemetrySnapshot } from "@t3tools/contracts/resourceTelemetry";
 import {
-  ServerSelfUpdateError,
-  type DesktopHostTelemetrySnapshot,
-  type DesktopUpdateState,
-  type HostPowerSnapshot,
   type ServerActivitySnapshot,
+  ServerSelfUpdateError,
   type ServerSelfUpdateResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -70,13 +70,12 @@ import {
   TEXT_DIFF_EDITOR_ID,
 } from "@codingame/monaco-vscode-api/vscode/vs/workbench/common/editor";
 import { HISTORY_VIEW_PANE_ID } from "@codingame/monaco-vscode-api/vscode/vs/workbench/contrib/scm/common/scm";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProjectId,
   REVIEW_LOG_MAX_LIMIT,
-  ThreadId,
   type ReviewDiffPreviewSource,
   type ReviewDiffPreviewSourceKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/review";
 
 import { pultUri } from "../panel/explorer.ts";
 import {

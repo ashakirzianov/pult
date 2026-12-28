@@ -4,7 +4,7 @@ import type {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import { DateTime } from "../host.ts";

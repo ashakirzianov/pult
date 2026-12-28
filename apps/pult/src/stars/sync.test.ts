@@ -2,13 +2,9 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeTest from "node:test";
 
-import {
-  MessageId,
-  messageHeaderOf,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { messageHeaderOf } from "@t3tools/contracts/messageHeader";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import { starsOf } from "./stars.ts";
 import {

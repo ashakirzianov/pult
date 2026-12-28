@@ -2,7 +2,7 @@ import { getService, ICommandService, IContextKeyService } from "@codingame/mona
 import { MenuId } from "@codingame/monaco-vscode-api/vscode/vs/platform/actions/common/actions";
 import { IContextMenuService } from "@codingame/monaco-vscode-api/vscode/vs/platform/contextview/browser/contextView.service";
 import { request } from "@t3tools/client-runtime/rpc";
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { type AccessState, followAccess } from "../connection/access.ts";

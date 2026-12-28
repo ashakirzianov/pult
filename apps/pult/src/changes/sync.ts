@@ -1,6 +1,6 @@
 // A checkout's branch against its upstream and the action its button offers,
 // apart from the workbench so `node --test src/changes/sync.test.ts` can run it.
-import type { VcsStatusResult, VcsStatusMonore } from "@t3tools/contracts";
+import type { VcsStatusMonore, VcsStatusResult } from "@t3tools/contracts/git";
 
 import type { KeptAnswer, KeptCheckout } from "../stars/plugin.ts";
 

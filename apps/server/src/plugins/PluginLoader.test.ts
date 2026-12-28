@@ -1,16 +1,11 @@
 import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  AuthOrchestrationReadScope,
-  messageHeaderOf,
-  EnvironmentId,
-  type ExtensionShelfRow,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ExtensionShelfRow } from "@t3tools/contracts/extensionUi";
+import { messageHeaderOf } from "@t3tools/contracts/messageHeader";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -22,8 +17,10 @@ import * as Path from "effect/Path";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { McpSchema, McpServer } from "effect/ai";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import effectPackage from "effect/package.json" with { type: "json" };
 
 import { v2ThreadShell } from "../../../../packages/client-runtime/src/state/orchestrationV2TestFixtures.ts";
@@ -223,9 +220,9 @@ const layerThreads = Layer.mergeAll(
         recorded.commands.push(command);
         return { sequence: 1, storedEvents: [] };
       }),
-    settleThread: (input: Record<string, unknown>) =>
+    closeThread: ({ action, ...input }: Record<string, unknown>) =>
       Effect.sync(() => {
-        recorded.commands.push({ type: "settle", ...input });
+        recorded.commands.push({ type: action, ...input });
         return { sequence: 1 };
       }),
     interruptThread: (input: Record<string, unknown>) =>

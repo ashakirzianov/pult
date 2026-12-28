@@ -62,7 +62,33 @@ export function resolveSelectionToolbarPosition(
 
 type SelectionRect = { left: number; top: number; right: number; bottom: number };
 
+/** The boxes that clip `element`'s content, from itself up to but excluding `until`. */
+export function selectionClipRects(element: Element | null, until: Element | null = null) {
+  const clips: SelectionRect[] = [];
+  for (let current = element; current && current !== until; current = current.parentElement) {
+    const style = getComputedStyle(current);
+    const clipX = style.overflowX !== "visible";
+    const clipY = style.overflowY !== "visible";
+    if (!clipX && !clipY) continue;
+    const bounds = current.getBoundingClientRect();
+    const left = bounds.left + current.clientLeft;
+    const top = bounds.top + current.clientTop;
+    clips.push({
+      left: clipX ? left : -Infinity,
+      right: clipX ? left + current.clientWidth : Infinity,
+      top: clipY ? top : -Infinity,
+      bottom: clipY ? top + current.clientHeight : Infinity,
+    });
+  }
+  return clips;
+}
+
 export function isSelectionRectVisible(rect: SelectionRect, clips: readonly SelectionRect[]) {
+  const { left, top, right, bottom } = intersectSelectionRects(rect, clips);
+  return right > left && bottom > top;
+}
+
+export function intersectSelectionRects(rect: SelectionRect, clips: readonly SelectionRect[]) {
   let { left, top, right, bottom } = rect;
   for (const clip of clips) {
     left = Math.max(left, clip.left);
@@ -70,7 +96,7 @@ export function isSelectionRectVisible(rect: SelectionRect, clips: readonly Sele
     right = Math.min(right, clip.right);
     bottom = Math.min(bottom, clip.bottom);
   }
-  return right > left && bottom > top;
+  return { left, top, right, bottom };
 }
 
 /**
@@ -98,26 +124,7 @@ export function isSelectionTextVisible(
     if (!fragment.toString().trim()) continue;
     const lines = Array.from(fragment.getClientRects());
     if (!lines.some((line) => isSelectionRectVisible(line, [viewportRect]))) continue;
-    const clips: SelectionRect[] = [viewportRect];
-    for (
-      let element = node.parentElement;
-      element && element !== viewport;
-      element = element.parentElement
-    ) {
-      const style = styleOf(element);
-      const clipX = style.overflowX !== "visible";
-      const clipY = style.overflowY !== "visible";
-      if (!clipX && !clipY) continue;
-      const bounds = element.getBoundingClientRect();
-      const left = bounds.left + element.clientLeft;
-      const top = bounds.top + element.clientTop;
-      clips.push({
-        left: clipX ? left : -Infinity,
-        right: clipX ? left + element.clientWidth : Infinity,
-        top: clipY ? top : -Infinity,
-        bottom: clipY ? top + element.clientHeight : Infinity,
-      });
-    }
+    const clips = [viewportRect, ...selectionClipRects(node.parentElement, viewport)];
     if (lines.some((line) => isSelectionRectVisible(line, clips))) return true;
   }
   return false;
@@ -156,6 +163,8 @@ export function observeSelectionActions({
   let gestureActive = false;
   let dismissed = false;
   let restorable = false;
+  let restoreOnFocus = false;
+  let release: SelectionPoint | null = null;
   let timer: number | null = null;
   let frame: number | null = null;
   let touch = false;
@@ -172,7 +181,7 @@ export function observeSelectionActions({
     cancelPending();
     pointerDown = gestureActive = false;
     dismissed = true;
-    restorable = false;
+    restorable = restoreOnFocus = false;
   };
   const dismiss = () => {
     cancel();
@@ -184,6 +193,7 @@ export function observeSelectionActions({
   };
   const schedule = (delay: number, point: SelectionPoint | null = null) => {
     restorable = true;
+    release = point;
     cancelPending();
     // Pult: the page's timers, since a reader's sandboxed frame runs none of its own.
     timer = window.setTimeout(() => {
@@ -205,7 +215,7 @@ export function observeSelectionActions({
     const inside = element.contains(event.target as Node);
     gestureActive = false;
     dismissed = true;
-    restorable = false;
+    restorable = restoreOnFocus = false;
     if (inside) onDismiss("interaction");
     else if (getActionElement?.()) onDismiss("cancel");
   };
@@ -253,8 +263,35 @@ export function observeSelectionActions({
     if (isActionTarget(event.target)) cancel();
     else if (!pointerDown && getActionElement?.()) dismiss();
   };
-  const onScroll = () => {
+  const onBlur = () => {
+    // Focus inside the action element cancels the observer while its actions stay shown.
+    const restore = (!dismissed && restorable) || Boolean(getActionElement?.());
+    dismiss();
+    restoreOnFocus = restore;
+  };
+  const onFocus = () => {
+    if (!restoreOnFocus) return;
+    restoreOnFocus = dismissed = false;
+    schedule(0, release);
+  };
+  const scrollMovesSelection = (scroller: Node) => {
+    const selection = document.getSelection();
+    if (!selection || selection.isCollapsed) return true;
+    const range = selection.getRangeAt(0);
+    const common = range.commonAncestorContainer;
+    // A selection in a shadow tree is outside `element` here, so what moves it is unknown.
+    if (!element.contains(common) || scroller.contains(common)) return true;
+    if (!range.intersectsNode(scroller)) return false;
+    // A triple-click range can end at offset 0 of the next block without selecting its text.
+    const inside = range.cloneRange();
+    if (!scroller.contains(range.startContainer)) inside.setStart(scroller, 0);
+    if (!scroller.contains(range.endContainer)) inside.setEnd(scroller, scroller.childNodes.length);
+    return inside.toString() !== "";
+  };
+  const onScroll = (event: Event) => {
+    if (!scrollMovesSelection(event.target as Node)) return;
     cancelPending();
+    release = null;
     // Autoscroll during a drag must not cancel that gesture's eventual release.
     if (!pointerDown) {
       if (restoreAfterScroll && !dismissed && restorable) schedule(SELECTION_SCROLL_SETTLE_MS);
@@ -273,7 +310,8 @@ export function observeSelectionActions({
   document.addEventListener("focusin", onFocusIn);
   element.addEventListener("contextmenu", onContextMenu, true);
   scrollTarget.addEventListener("scroll", onScroll, true);
-  view.addEventListener("blur", dismiss);
+  view.addEventListener("blur", onBlur);
+  view.addEventListener("focus", onFocus);
   view.addEventListener("resize", dismiss);
 
   return {
@@ -301,7 +339,8 @@ export function observeSelectionActions({
       document.removeEventListener("focusin", onFocusIn);
       element.removeEventListener("contextmenu", onContextMenu, true);
       scrollTarget.removeEventListener("scroll", onScroll, true);
-      view.removeEventListener("blur", dismiss);
+      view.removeEventListener("blur", onBlur);
+      view.removeEventListener("focus", onFocus);
       view.removeEventListener("resize", dismiss);
     },
   };

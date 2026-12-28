@@ -4,7 +4,7 @@
  * carries the Star's tag, and a message reaches the model as written, the watcher's name in its
  * header's caption alone, which the page draws.
  */
-import { ModelSelection } from "@t3tools/contracts";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 import type { PostToChannel } from "../channels/tools.ts";
 import { starAuthor } from "../conversation/conversation.ts";

@@ -2,25 +2,29 @@
 // changes view and the Graph already call (`pult/decisions`, `monore-source-control-home`).
 // A checkout is known by its `.monore-checkout` marker, so detection runs no process.
 import {
-  GitCommandError,
-  GitManagerError,
-  VcsRepositoryDetectionError,
-  VcsUnsupportedOperationError,
   type GitActionProgressEvent,
   type GitActionProgressPhase,
+  GitCommandError,
+  GitManagerError,
   type GitRunStackedActionResult,
-  type ReviewDiffFileStat,
-  type ReviewDiffPreviewResult,
-  type ReviewDiffPreviewSource,
-  type ReviewLogCommit,
-  type ReviewLogResult,
-  type ReviewRefsResult,
   type VcsPullResult,
-  type VcsRepositoryIdentity,
   type VcsStatusLocalResult,
-  type VcsStatusRemoteResult,
   type VcsStatusMonore,
-} from "@t3tools/contracts";
+  type VcsStatusRemoteResult,
+} from "@t3tools/contracts/git";
+import type {
+  ReviewDiffFileStat,
+  ReviewDiffPreviewResult,
+  ReviewDiffPreviewSource,
+  ReviewLogCommit,
+  ReviewLogResult,
+  ReviewRefsResult,
+} from "@t3tools/contracts/review";
+import {
+  VcsRepositoryDetectionError,
+  type VcsRepositoryIdentity,
+  VcsUnsupportedOperationError,
+} from "@t3tools/contracts/vcs";
 
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
@@ -227,9 +231,12 @@ export const makeVcsDriver = Effect.gen(function* () {
       captureCheckpoint: noCheckpoints,
       captureHeadCheckpoint: noCheckpoints,
       hasCheckpointRef: noCheckpoints,
+      markCheckpointScope: noCheckpoints,
       copyCheckpointRef: noCheckpoints,
       copyCheckpointRefIfUnchanged: noCheckpoints,
       restoreCheckpoint: noCheckpoints,
+      // A monore checkout has no index to put back.
+      saveIndex: () => Effect.succeed(Effect.void),
       diffCheckpoints: noCheckpoints,
       listAuthoredPaths: noCheckpoints,
       deleteCheckpointRefs: noCheckpoints,

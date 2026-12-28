@@ -1,8 +1,9 @@
 /** What a watcher declares: `watcher`, `on`, an event and its sources (see `./index.ts`). */
 import type * as Duration from "effect/Duration";
 import type * as Schema from "effect/Schema";
-import type { Rpc, RpcGroup } from "effect/rpc";
-import { RpcSchema } from "effect/rpc";
+import type * as Rpc from "effect/rpc/Rpc";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 
 import type { Api } from "./api.ts";
 import type { MonoreRpcs } from "./monore.ts";

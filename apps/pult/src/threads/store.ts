@@ -1,4 +1,4 @@
-import type { ProjectIconOverride } from "@t3tools/contracts";
+import type { ProjectIconOverride } from "@t3tools/contracts/project";
 
 /** Upstream's sidebar shelves, in its order; the model puts every listed thread on one. */
 export type ShelfName = "pinned" | "active" | "working" | "snoozed" | "settled";

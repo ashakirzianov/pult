@@ -21,7 +21,7 @@ import {
   registerEditorPane,
   registerEditorSerializer,
 } from "@codingame/monaco-vscode-workbench-service-override/common";
-import type { ExtensionTurn } from "@t3tools/contracts";
+import type { ExtensionTurn } from "@t3tools/contracts/extensionUi";
 
 // The workbench's own icons, inlined: the frame's policy loads only `data:` URLs.
 import codicons from "../../node_modules/@codingame/monaco-vscode-api/vscode/src/vs/base/browser/ui/codicons/codicon/codicon.ttf?inline";

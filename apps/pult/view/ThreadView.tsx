@@ -15,16 +15,14 @@ import {
 } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { deriveProviderSubagentStatus } from "@t3tools/client-runtime/state/thread-execution";
-import {
-  type AssistantCitation,
-  EnvironmentId,
-  isOrchestrationV2WorkActive,
-  type MessageHeader,
-  ModelSelection,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { DateTime, Option, Schema } from "effect";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageHeader } from "@t3tools/contracts/messageHeader";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import {
   type ReactNode,
   StrictMode,

@@ -1,7 +1,8 @@
 // The `monore` CLI's boundary. It runs on its own login and a checkout's own server,
 // the server's environment passed through untouched; every JSON document is decoded
 // against the Schemas pinned here at `format` 1, so a changed shape fails loud.
-import { GitCommandError, type VcsError } from "@t3tools/contracts";
+import { GitCommandError } from "@t3tools/contracts/git";
+import type { VcsError } from "@t3tools/contracts/vcs";
 
 import { Effect, Schema, type VcsProcess } from "../host.ts";
 

@@ -2,13 +2,12 @@
 // (`· header=<caption JSON>` for a message with a header, its body the header's line, a blank line,
 // the text), `### Star · <time> · messageId="<id>"` and `### Tool · <time> · <line>` sections; an
 // older file's headings name neither, and an earlier page wrote `partial: true` over the latest turns.
+import { MessageHeaderCaption, messageHeaderOf } from "@t3tools/contracts/messageHeader";
 import {
   idleCompactionOf,
-  MessageHeaderCaption,
-  messageHeaderOf,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { DateTime, Schema } from "../host.ts";
 import type { Channel } from "./channels.ts";
 import { CHANNELS_DIRECTORY, quoted, readFrontMatter } from "./record.ts";

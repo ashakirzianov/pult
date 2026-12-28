@@ -5,14 +5,10 @@
 // routes serve everything the page knows of a Star, each answer decoded
 // strictly, so an answer of another shape fails loudly.
 
-import type {
-  MessageHeaderCaption,
-  MessageHeaderOpen,
-  ModelSelection,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@t3tools/contracts";
+import type { MessageHeaderCaption, MessageHeaderOpen } from "@t3tools/contracts/messageHeader";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 import type { ServerDraft } from "../../view/draftSync.ts";
 

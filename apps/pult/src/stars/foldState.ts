@@ -1,4 +1,4 @@
-import type { AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 
 import type { RevealOutcome } from "../../view/passageReveal.ts";
 import { connection } from "../connection/index.ts";

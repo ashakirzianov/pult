@@ -1,5 +1,5 @@
 import { getService, IDialogService, INotificationService } from "@codingame/monaco-vscode-api";
-import type { DesktopServerExposureMode } from "@t3tools/contracts";
+import type { DesktopServerExposureMode } from "@t3tools/contracts/ipc";
 
 import { desktopHost } from "./host.ts";
 import { localServerEnabled } from "./localServer.ts";

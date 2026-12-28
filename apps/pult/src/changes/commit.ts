@@ -1,6 +1,6 @@
 // A checkout's commit as its source control shows it, apart from the
 // workbench so `node --test src/changes/commit.test.ts` can run it.
-import type { GitActionProgressEvent, GitRunStackedActionResult } from "@t3tools/contracts";
+import type { GitActionProgressEvent, GitRunStackedActionResult } from "@t3tools/contracts/git";
 
 /** What a commit's progress events have said so far: the step under way, the latest hook output, and how it ended. */
 export interface CommitProgress {

@@ -16,7 +16,8 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, type PreviewSessionSnapshot, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 
 import { openFileInPreview as openUpstreamFile } from "~/browser/openFileInPreview";

@@ -3,17 +3,19 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   ContextTransferId,
-  type DiscoveredLocalServer,
   EventId,
   NodeId,
-  type OrchestrationV2ContextTransfer,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadShell,
   ProjectId,
-  ProviderInstanceId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ContextTransfer,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
 

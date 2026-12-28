@@ -10,7 +10,7 @@ import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
 } from "@t3tools/client-runtime/state/context-window";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { createPortal } from "react-dom";
 
 import { formatContextWindowCompactionMessage } from "~/components/chat/compaction.logic";

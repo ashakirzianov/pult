@@ -2,7 +2,7 @@
 // example and the reference derived from the groups a watcher gets; `pult_watcher_check`, a watcher's
 // typecheck and tests in a child process (`./check.ts`); `pult_watcher_list`, read-only, what the
 // runtime runs. Declared through the server's `McpToolAccess`, as the plugin's other tools are.
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 
 import {
   Effect,

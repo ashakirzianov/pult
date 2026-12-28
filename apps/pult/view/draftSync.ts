@@ -5,12 +5,9 @@
 // field in its own form (a workspace as its mode, branch and folder): a field
 // the user changed since the last save is saved, the last save winning; one
 // the page left alone takes the server's change.
-import type {
-  ModelSelection,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 
 /** A draft not yet started, as the plugin's `GET drafts` serves it (`src/stars/plugin.ts`): everything `pult_thread_draft_create` takes, as it stands now. */
 export interface ServerDraft {

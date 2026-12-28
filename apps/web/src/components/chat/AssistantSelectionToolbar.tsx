@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { useGT } from "gt-react";
 import {
   ASSISTANT_CITATION_MAX_TEXT_LENGTH,
-  MessageId,
   type AssistantCitation,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
-import { useGT } from "gt-react";
-import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
+} from "@t3tools/contracts/assistantCitations";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   type MouseEvent,
   type RefObject,
@@ -21,6 +20,7 @@ import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
   captureAssistantTextSelection,
+  withCiteClick,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -34,7 +34,7 @@ import {
 } from "~/lib/selectionActions";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
-import { Button } from "../ui/button";
+import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
@@ -69,7 +69,7 @@ export function AssistantSelectionToolbar({
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
     placement: SelectionToolbarPlacement;
-    sourceAnchor: AssistantCitationSourceAnchor;
+    sourceAnchor: AssistantCitationSourceAnchor & { range: Range };
   } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
@@ -188,21 +188,11 @@ export function AssistantSelectionToolbar({
   };
   const cite = (comment?: string, event?: MouseEvent<HTMLButtonElement>) => {
     if (!selection || !onCite) return false;
-    let { sourceAnchor } = selection;
-    // Keyboard activation reports detail 0. Keep the editor clear of a tapping finger.
-    if (
-      event !== undefined &&
-      event.detail > 0 &&
-      !("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch")
-    ) {
-      const source = sourceAnchor.source.getBoundingClientRect();
-      sourceAnchor = {
-        ...sourceAnchor,
-        clickedAt: { x: event.clientX - source.left, y: event.clientY - source.top },
-      };
-    }
     // Pult: a typed character starts the citation's comment.
     const citation = comment ? { ...selection.citation, comment } : selection.citation;
+    const sourceAnchor = event
+      ? withCiteClick(selection.sourceAnchor, event)
+      : selection.sourceAnchor;
     if (tooLong || !onCite(citation, sourceAnchor)) return false;
     view.getSelection()?.removeAllRanges();
     dismiss();
@@ -302,7 +292,6 @@ export function SelectionCiteButton({
   const gt = useGT();
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
-  const hiddenThread = use(HiddenThreadContext);
   const ownToolbarRef = useRef<HTMLDivElement>(null);
   const toolbarNode = toolbarRef ?? ownToolbarRef;
 
@@ -326,57 +315,18 @@ export function SelectionCiteButton({
   });
 
   return createPortal(
-    <div
+    <AssistantSelectionMenu
       ref={toolbarNode}
-      role="toolbar"
-      aria-label={gt`Selection actions`}
-      data-assistant-selection-toolbar=""
-      className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-      onPointerDown={(event) => event.preventDefault()}
+      citeButtonRef={buttonRef}
+      citeLabel={gt`Type to cite`}
       // Pult: a click leaves the keyboard where it is, in a reader's frame too, whose blur would dismiss this.
       onMouseDown={(event) => event.preventDefault()}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
-          event.preventDefault();
-          onDismiss();
-        }
-      }}
-    >
-      {onCite ? (
-        <Button
-          ref={buttonRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={tooLong}
-          data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
-          aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
-          onClick={onCite}
-        >
-          <QuoteIcon aria-hidden="true" />
-          {tooLong ? gt`Shorten selection` : gt`Type to cite`}
-        </Button>
-      ) : null}
-      {onAskInSideChat ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={tooLong}
-          onClick={onAskInSideChat}
-        >
-          <MessagesSquareIcon aria-hidden="true" />
-          {gt`Ask in side chat`}
-        </Button>
-      ) : null}
-      {onRead ? (
-        <Button type="button" size="sm" variant="ghost" onClick={onRead}>
-          <Volume2Icon aria-hidden="true" />
-          {gt`Read from here`}
-        </Button>
-      ) : null}
-    </div>,
+      tooLong={tooLong}
+      onCite={onCite}
+      onAskInSideChat={onAskInSideChat}
+      onRead={onRead}
+      dismiss={onDismiss}
+    />,
     portalContainer ?? document.body,
   );
 }

@@ -33,7 +33,7 @@ it("keeps keyboard focus on a sidebar row on window return, but not a clicked ro
 
 it("leaves the keyboard on a selection's cite action on window return", () => {
   const action = document.createElement("button");
-  action.dataset.assistantSelectionToolbar = "";
+  action.dataset.assistantSelectionMenu = "";
   document.body.append(action);
   using _action = { [Symbol.dispose]: () => action.remove() };
 

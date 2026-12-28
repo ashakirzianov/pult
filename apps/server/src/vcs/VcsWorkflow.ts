@@ -9,13 +9,6 @@ import type {
   GitManagerServiceError,
   GitRunStackedActionInput,
   GitRunStackedActionResult,
-  ReviewDiffFileContentsInput,
-  ReviewDiffFileContentsResult,
-  ReviewDiffPreviewInput,
-  ReviewDiffPreviewResult,
-  ReviewLogInput,
-  ReviewLogResult,
-  ReviewRefsResult,
   VcsCreateWorktreeInput,
   VcsCreateWorktreeResult,
   VcsPullResult,
@@ -23,7 +16,16 @@ import type {
   VcsResolveConflictInput,
   VcsStatusLocalResult,
   VcsStatusRemoteResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
+import type {
+  ReviewDiffFileContentsInput,
+  ReviewDiffFileContentsResult,
+  ReviewDiffPreviewInput,
+  ReviewDiffPreviewResult,
+  ReviewLogInput,
+  ReviewLogResult,
+  ReviewRefsResult,
+} from "@t3tools/contracts/review";
 
 import type * as GitManager from "../git/GitManager.ts";
 import type * as GitVcsDriver from "./GitVcsDriver.ts";

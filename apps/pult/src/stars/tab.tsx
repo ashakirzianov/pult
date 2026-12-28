@@ -1,6 +1,8 @@
 import { getService, ICommandService } from "@codingame/monaco-vscode-api";
 import { request } from "@t3tools/client-runtime/rpc";
-import { type AssistantCitation, ORCHESTRATION_V2_WS_METHODS, ThreadId } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { lazy, Suspense, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 

@@ -1,7 +1,7 @@
 // The kept monore checkout (`pult/decisions`, `monore-kept-checkouts`): the checkout of `/` at
 // `<pult>/monore`, beside the Stars directory, moved to main's tip by the driver's Get latest at every
 // automatic-fetch interval and made a project. Its folder is the registration.
-import { CommandId, ProjectId, type ThreadId } from "@t3tools/contracts";
+import { CommandId, ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import {
   DateTime,

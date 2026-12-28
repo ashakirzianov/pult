@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ResolvedRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
