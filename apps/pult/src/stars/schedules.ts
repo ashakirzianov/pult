@@ -17,7 +17,7 @@ export interface ScheduleRow {
   readonly path: string;
   /** The next run, in the page's zone, `tomorrow 09:00`; undefined where none is. */
   readonly next: string | undefined;
-  /** The rule in words, with the schedule's city where its zone is not the page's; undefined for a file that is no schedule. */
+  /** The rule in words, with the schedule's city where its zone is not the page's and it names a time; undefined for a file that is no schedule. */
   readonly rule: string | undefined;
   /** The last run, or why the file will not run: `ran today 09:00`, `failed today 09:00`, `not a schedule: …`. */
   readonly last: string;
@@ -112,6 +112,8 @@ export function scheduleRows(
       schedule.rule === null
         ? undefined
         : schedule.timezone === null ||
+            // It names no time for a city to place.
+            schedule.kind === "changeset" ||
             (canonicalZone(schedule.timezone) ?? schedule.timezone) === page
           ? schedule.rule
           : `${schedule.rule} (${cityOf(schedule.timezone)})`;

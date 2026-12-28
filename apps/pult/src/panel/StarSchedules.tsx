@@ -24,7 +24,7 @@ function useFiring(environmentId: string | undefined): boolean | undefined {
  * that home's plugin serves them on its `stars` route: under a collapsible
  * "Schedules", in the warning colour while any failed or
  * will not run, adding "not run on this environment" where that home's
- * `about` lacks `star-schedules`. A row is its kind's icon (recurring or one-off), its title, else its file's name, and the next run, over
+ * `about` lacks `star-schedules`. A row is its kind's icon (recurring, one-off or following monore), its title, else its file's name, and the next run, over
  * the rule in words and the last run, a spent one-off dimmed; a click opens
  * its file as a tab (`pult-shell.openStarSchedule`). Hidden with none.
  */
@@ -67,11 +67,12 @@ export function StarSchedules({ star, now }: { star: Star; now: number }) {
   );
 }
 
-/** A row's codicon by its rule's kind: a recurring schedule's, or a one-off's. */
-const KIND_ICONS: Record<ScheduleKind, string> = {
-  daily: "history",
-  every: "history",
-  once: "clockface",
+/** A row's codicon by its rule's kind, and its name: a recurring schedule's, a one-off's, or that of one that follows monore. */
+const KIND_ICONS: Record<ScheduleKind, { readonly icon: string; readonly label: string }> = {
+  daily: { icon: "history", label: "Recurring" },
+  every: { icon: "history", label: "Recurring" },
+  once: { icon: "clockface", label: "One-off" },
+  changeset: { icon: "git-commit", label: "On changes" },
 };
 
 function ScheduleButton({ row, open }: { row: ScheduleRow; open: () => void }) {
@@ -82,8 +83,8 @@ function ScheduleButton({ row, open }: { row: ScheduleRow; open: () => void }) {
         {row.kind === undefined ? null : (
           <i
             role="img"
-            className={`codicon codicon-${KIND_ICONS[row.kind]} pult-schedule-kind`}
-            aria-label={row.kind === "once" ? "One-off" : "Recurring"}
+            className={`codicon codicon-${KIND_ICONS[row.kind].icon} pult-schedule-kind`}
+            aria-label={KIND_ICONS[row.kind].label}
           />
         )}
         <span className="pult-schedule-name">{row.label}</span>

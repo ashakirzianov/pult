@@ -7,12 +7,15 @@ import { runCommand } from "./command.ts";
 const layer = ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
 /** The command run in a fresh temporary folder, with the real shell. */
-const run = (command: string, limit?: number) =>
+const run = (command: string, limit?: number, stdin?: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const root = yield* fs.makeTempDirectoryScoped();
     // macOS's temporary folders are behind a symlink, which `pwd -P` resolves.
-    return { real: yield* fs.realPath(root), outcome: yield* runCommand(root, command, limit) };
+    return {
+      real: yield* fs.realPath(root),
+      outcome: yield* runCommand(root, command, stdin, limit),
+    };
   }).pipe(Effect.scoped, Effect.provide(layer));
 
 describe("runCommand", () => {
@@ -47,6 +50,17 @@ describe("runCommand", () => {
     Effect.gen(function* () {
       const { real, outcome } = yield* run("pwd -P");
       assert.deepStrictEqual(outcome, { kind: "printed", output: `${real}\n` });
+    }),
+  );
+
+  it.effect("reads what it is given on its standard input, or leaves it unread", () =>
+    Effect.gen(function* () {
+      // More than a pipe holds, so an unread one breaks.
+      const line = `${"a".repeat(200_000)}\n`;
+      const { outcome } = yield* run("wc -c | tr -d ' '", undefined, line);
+      assert.deepStrictEqual(outcome, { kind: "printed", output: "200001\n" });
+      const unread = yield* run("echo done", undefined, line);
+      assert.deepStrictEqual(unread.outcome, { kind: "printed", output: "done\n" });
     }),
   );
 

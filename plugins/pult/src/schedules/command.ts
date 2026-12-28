@@ -1,6 +1,7 @@
 // A watcher's command (monore `pult/tasks/star-watcher-scripts.task`): a schedule's `run`, run with
 // `sh -c` in its Star's folder with the server's environment, for a minute at most and 64 KiB of
-// output. Only what it printed decides whether the Star hears of it; stderr goes into a failure.
+// output, and for `on: monore.changed` the changeset on its standard input. Only what it printed
+// decides whether the Star hears of it; stderr goes into a failure.
 import { Effect, ProcessRunner } from "../host.ts";
 
 const MAX_OUTPUT_BYTES = 65_536;
@@ -13,7 +14,11 @@ export type CommandOutcome =
   | { readonly kind: "silent" }
   | { readonly kind: "failed"; readonly error: string };
 
-export type RunCommand = (root: string, command: string) => Effect.Effect<CommandOutcome>;
+export type RunCommand = (
+  root: string,
+  command: string,
+  stdin?: string,
+) => Effect.Effect<CommandOutcome>;
 
 const withStderr = (head: string, stderr: string) => {
   const tail = stderr.trimEnd().split(/\r?\n/).slice(-STDERR_LINES).join("\n");
@@ -23,6 +28,7 @@ const withStderr = (head: string, stderr: string) => {
 export const runCommand = Effect.fn("Schedules.runCommand")(function* (
   root: string,
   command: string,
+  stdin?: string,
   /** In milliseconds. */
   limit = 60_000,
 ) {
@@ -32,6 +38,7 @@ export const runCommand = Effect.fn("Schedules.runCommand")(function* (
       command: "/bin/sh",
       args: ["-c", command],
       cwd: root,
+      stdin,
       timeout: limit,
       timeoutBehavior: "timedOutResult",
       maxOutputBytes: MAX_OUTPUT_BYTES,

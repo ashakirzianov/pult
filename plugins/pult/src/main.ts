@@ -124,14 +124,22 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
   );
   // The server's own runner, over the spawner of its context.
   const runner = yield* ProcessRunner.ProcessRunner.pipe(Effect.provide(ProcessRunner.layer));
-  const schedules = yield* Schedules.make(stars, delivering.deliver, (root, command) =>
-    runCommand(root, command).pipe(Effect.provideService(ProcessRunner.ProcessRunner, runner)),
+  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  // One source of monore's changes, the schedules' and the watchers'.
+  const monoreChanged = yield* MonoreSource.make(`monore@${environmentId}`, monore);
+  const schedules = yield* Schedules.make(
+    stars,
+    delivering.deliver,
+    (root, command, stdin) =>
+      runCommand(root, command, stdin).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, runner),
+      ),
+    monoreChanged,
   );
   yield* ChildFailures.make(stars, delivering.deliver);
   const readLimits = yield* UsageLimitsTool.makeRead();
   // Bundle Stars' watchers (`watchers-as-typescript-scripts.task`), on time, their own timers, this
   // server's threads, monore's changes and the channels' messages; the runtime adds its own failures.
-  const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   // A launch's list of tools, its inline tools answered by the runtime made after it.
   let watchers: Watchers.Runtime | undefined;
   const threadTools = yield* WatcherTools.make(
@@ -159,7 +167,7 @@ export const activate = Effect.fn("PultPlugin.activate")(function* (host: Plugin
       yield* TimeSource.make(`pult@${environmentId}`),
       timers.source,
       ...ThreadSources.make(`pult@${environmentId}`, host.extension),
-      yield* MonoreSource.make(`monore@${environmentId}`, monore),
+      monoreChanged,
       yield* ChannelSource.make(`pult@${environmentId}`, channels, conversations.text),
     ],
     (caller, recorder) => ({

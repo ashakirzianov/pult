@@ -226,7 +226,7 @@ export interface RouteRun {
   readonly thread: string | null;
 }
 
-const SCHEDULE_KINDS = ["daily", "once", "every"] as const;
+const SCHEDULE_KINDS = ["daily", "once", "every", "changeset"] as const;
 
 export type ScheduleKind = (typeof SCHEDULE_KINDS)[number];
 
@@ -239,7 +239,7 @@ export interface RouteSchedule {
   readonly path: string;
   /** The rule in words, `weekdays 09:00`; null for a file that is no schedule. */
   readonly rule: string | null;
-  /** The rule's kind, its icon's: `daily` and `every` recur, `once` is a one-off; null for a file that is no schedule, from a plugin older than kinds, or of a kind this page does not know. */
+  /** The rule's kind, its icon's: `daily` and `every` recur, `once` is a one-off, `changeset` follows monore; null for a file that is no schedule, from a plugin older than kinds, or of a kind this page does not know. */
   readonly kind: ScheduleKind | null;
   /** Its IANA zone; null for a file that is no schedule. */
   readonly timezone: string | null;

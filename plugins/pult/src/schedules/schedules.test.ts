@@ -5,12 +5,26 @@ import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Logger from "effect/Logger";
 import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
-import { DateTime, Effect, FileSystem, Layer, Option, Path, ServerConfig } from "../host.ts";
+import {
+  DateTime,
+  Digest,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  ServerConfig,
+  Stream,
+} from "../host.ts";
 import { caption, type Deliver, type Delivered, type Delivery } from "../stars/deliver.ts";
 import type { Star, StarsView } from "../stars/stars.ts";
 import { fakeServer } from "../stars/testing.ts";
+import { CursorLost, passed, type Source, type Told } from "../watchers/runtime.ts";
+import type * as Store from "../watchers/store.ts";
 import type { CommandOutcome, RunCommand } from "./command.ts";
 import * as Schedules from "./schedules.ts";
 
@@ -52,6 +66,16 @@ const harnessWith = (
     const deliveries: Delivery[] = [];
     const keys = new Set<string>();
     const behaviour: { fail: string | undefined } = { fail: undefined };
+    /** `after(milestone, n)` waits for the `n`th `cursor` written, `subscribed` or `ended`. */
+    const milestones = yield* Queue.unbounded<string>();
+    const reached = new Map<string, number>();
+    const after = (milestone: string, count: number) =>
+      Effect.gen(function* () {
+        while ((reached.get(milestone) ?? 0) < count) {
+          const next = yield* Queue.take(milestones);
+          reached.set(next, (reached.get(next) ?? 0) + 1);
+        }
+      });
     const deliver: Deliver = (delivery) =>
       Effect.suspend(() => {
         deliveries.push(delivery);
@@ -67,21 +91,90 @@ const harnessWith = (
             : { outcome: "launched", threadId: ThreadId.make(`thread-${keys.size}`) },
         );
       });
-    const commands: Array<{ readonly root: string; readonly command: string }> = [];
+    const commands: Array<{
+      readonly root: string;
+      readonly command: string;
+      readonly stdin?: string;
+    }> = [];
     const outcomes = new Map<string, CommandOutcome>();
-    const runCommand: RunCommand = (root, command) =>
+    const runCommand: RunCommand = (root, command, stdin) =>
       Effect.sync(() => {
-        commands.push({ root, command });
+        commands.push({ root, command, ...(stdin === undefined ? {} : { stdin }) });
         return outcomes.get(command) ?? { kind: "silent" };
       });
-    const schedules = yield* Schedules.make(
-      { directory: server.directory, list: Effect.succeed([star]) },
-      deliver,
-      runCommand,
-    ).pipe(
-      Effect.provide(server.layer),
-      Effect.provideService(FileSystem.FileSystem, fileSystem(fs)),
+    const landed: Store.Delivered[] = [];
+    const open = new Set<Queue.Queue<Told, CursorLost>>();
+    const subscriptions: Array<{ readonly filter: unknown; readonly cursor: string | undefined }> =
+      [];
+    /** Monore's changes, as `land` tells them: each subscription is given those after its cursor. */
+    const changes: Pick<Source, "subscribe"> = {
+      subscribe: ({ filter, cursor }) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const queue = yield* Queue.unbounded<Told, CursorLost>();
+            subscriptions.push({ filter, cursor });
+            const at = landed.findIndex((each) => each.id === cursor);
+            if (cursor === undefined) Queue.offerUnsafe(queue, passed(landed.at(-1)?.id ?? "none"));
+            else if (at < 0 && cursor !== "none")
+              yield* Queue.fail(queue, new CursorLost({ message: `${cursor} is unknown.` }));
+            else for (const each of landed.slice(at + 1)) Queue.offerUnsafe(queue, each);
+            open.add(queue);
+            Queue.offerUnsafe(milestones, "subscribed");
+            return Stream.fromQueue(queue).pipe(
+              Stream.ensuring(
+                Effect.sync(() => {
+                  open.delete(queue);
+                  Queue.offerUnsafe(milestones, "ended");
+                }),
+              ),
+            );
+          }),
+        ),
+    };
+    /** Lands a changeset named `id` at `time`, told to every open subscription. */
+    const land = (id: string, time: string) => {
+      const event: Store.Delivered = {
+        id,
+        source: "monore@env-1",
+        type: "monore.changed",
+        subject: "/anton/chat",
+        time,
+        data: { before: "sha256:0", after: id, paths: ["/anton/chat/a.md"], message: "a\nb" },
+      };
+      landed.push(event);
+      for (const queue of open) Queue.offerUnsafe(queue, event);
+      return event;
+    };
+    const seen = fileSystem({
+      ...fs,
+      rename: (from, to) =>
+        Effect.tap(fs.rename(from, to), () =>
+          Effect.sync(() => to.endsWith("/cursor") && Queue.offerUnsafe(milestones, "cursor")),
+        ),
+    });
+    const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | Digest.Digest>();
+    let scope = yield* Scope.make();
+    yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+    const start = Effect.suspend(() =>
+      Schedules.make(
+        { directory: server.directory, list: Effect.succeed([star]) },
+        deliver,
+        runCommand,
+        changes,
+      ).pipe(
+        Effect.provide(server.layer),
+        Scope.provide(scope),
+        Effect.provideService(FileSystem.FileSystem, seen),
+        Effect.provideContext(services),
+      ),
     );
+    const schedules = yield* start;
+    /** The schedules made again over the same folder, as a restart of the server makes them; `pass` is the new one's. */
+    const restart = Effect.gen(function* () {
+      yield* Scope.close(scope, Exit.void);
+      scope = yield* Scope.make();
+      yield* start;
+    });
     const config = yield* ServerConfig.ServerConfig.pipe(Effect.provide(server.layer));
 
     const pass = server.runSource("pult-schedules");
@@ -101,8 +194,11 @@ const harnessWith = (
     const records = (name: string) =>
       Effect.gen(function* () {
         const folder = path.join(root, ".pult", "runs", name);
-        return (yield* fs.exists(folder)) ? (yield* fs.readDirectory(folder)).toSorted() : [];
+        return (yield* fs.exists(folder))
+          ? (yield* fs.readDirectory(folder)).filter((file) => file !== "cursor").toSorted()
+          : [];
       });
+    const cursorFile = (name: string) => runFile(name, "cursor");
     const starView: StarsView["stars"][number] = {
       ...star,
       instructions: path.join(root, "instructions.md"),
@@ -135,6 +231,11 @@ const harnessWith = (
       behaviour,
       commands,
       outcomes,
+      after,
+      subscriptions,
+      land,
+      restart,
+      cursorFile,
       schedules,
       config,
       pass,
@@ -157,6 +258,16 @@ to: mail
 run: ./watch.sh
 ---
 New mail came in.
+`;
+
+const FOLLOWER = `---
+timezone: UTC
+on: monore.changed
+under: /anton/chat
+to: chat
+run: ./hear.sh
+---
+Anton wrote.
 `;
 
 describe("namesSchedules", () => {
@@ -419,7 +530,7 @@ describe("the pass", () => {
       assert.strictEqual(told?.to, undefined);
       assert.strictEqual(
         told?.text,
-        "`.pult/schedules/standup.md` will not run: `tme` is no key of a schedule's; they are timezone, time, days, date, every, to, run and title. Fix the file or delete it; Pult tells you once per content.",
+        "`.pult/schedules/standup.md` will not run: `tme` is no key of a schedule's; they are timezone, time, days, date, every, on, under, to, run and title. Fix the file or delete it; Pult tells you once per content.",
       );
       assert.match(told?.key ?? "", /^schedule-problem:standup:[0-9a-f]{16}$/);
       const [standup] = yield* h.view;
@@ -795,6 +906,238 @@ describe("the pass", () => {
       yield* h.pass;
       assert.strictEqual(h.watches.length, 1);
       assert.deepStrictEqual(yield* h.records("standup"), ["2026-11-10T08-00Z.yaml"]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a schedule that follows monore", () => {
+  it.effect("starts from now, and delivers what its command printed of a changeset once", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      h.land("sha256:old", "2026-11-10T07:00:00.000Z");
+      yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
+      yield* h.pass;
+      yield* h.after("cursor", 1);
+      assert.deepStrictEqual(h.subscriptions, [
+        { filter: { under: "/anton/chat" }, cursor: undefined },
+      ]);
+      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:old\n");
+
+      h.outcomes.set("./hear.sh", { kind: "printed", output: "Yes, do it.\n" });
+      yield* h.clock("2026-11-10T08:05:20Z");
+      const event = h.land("sha256:a", "2026-11-10T08:05:00.000Z");
+      yield* h.after("cursor", 2);
+      assert.deepStrictEqual(h.commands, [
+        { root: h.star.root, command: "./hear.sh", stdin: `${JSON.stringify(event)}\n` },
+      ]);
+      assert.deepStrictEqual(h.deliveries, [
+        {
+          star: h.star,
+          text: "Anton wrote.\n\nYes, do it.\n",
+          from: {
+            line: "schedule hear's command, ran 2026-11-10 08:05 UTC",
+            caption: caption(
+              "From schedule",
+              "hear",
+              null,
+              "its command, ran 2026-11-10 08:05 UTC",
+            ),
+          },
+          key: "schedule:hear:sha256:a",
+          to: "chat",
+          sender: "plugin",
+        },
+      ]);
+      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:a\n");
+
+      // The tick reads the record back for the card, and the subscription goes on as it was.
+      yield* h.pass;
+      assert.strictEqual(h.subscriptions.length, 1);
+      const [hear] = yield* h.view;
+      assert.deepStrictEqual(hear, {
+        name: "hear",
+        title: null,
+        path: h.scheduleFile("hear"),
+        rule: "on changes under /anton/chat, runs ./hear.sh",
+        kind: "changeset",
+        timezone: "UTC",
+        channel: "chat",
+        next: null,
+        spent: false,
+        problem: null,
+        last: {
+          due: "2026-11-10T08:05:00.000Z",
+          fired: "2026-11-10T08:05:20.000Z",
+          result: "launched",
+          error: null,
+          thread: "thread-1",
+        },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "passes a silent changeset with no record, and resumes from its cursor on a restart",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
+        yield* h.pass;
+        yield* h.after("cursor", 1);
+        h.land("sha256:a", "2026-11-10T08:01:00.000Z");
+        yield* h.after("cursor", 2);
+        yield* h.restart;
+        yield* h.after("ended", 1);
+        h.land("sha256:b", "2026-11-10T08:02:00.000Z");
+        yield* h.pass;
+        yield* h.after("cursor", 3);
+        assert.deepStrictEqual(
+          h.subscriptions.map((each) => each.cursor),
+          [undefined, "sha256:a"],
+        );
+        assert.deepStrictEqual(
+          h.commands.map((each) => JSON.parse(each.stdin ?? "").id),
+          ["sha256:a", "sha256:b"],
+        );
+        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:b\n");
+        assert.deepStrictEqual(h.deliveries, []);
+        assert.deepStrictEqual(yield* h.records("hear"), []);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "holds a changeset whose command failed, told once, and those after it, a minute at a time",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* harness;
+        h.outcomes.set("./hear.sh", { kind: "failed", error: "exited 1" });
+        yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
+        yield* h.pass;
+        yield* h.after("cursor", 1);
+        h.land("sha256:a", "2026-11-10T08:01:00.000Z");
+        h.land("sha256:b", "2026-11-10T08:02:00.000Z");
+        yield* h.after("ended", 1);
+        yield* TestClock.adjust("59 seconds");
+        assert.strictEqual(h.subscriptions.length, 1);
+        yield* TestClock.adjust("1 second");
+        yield* h.after("ended", 2);
+        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none\n");
+        assert.deepStrictEqual(
+          h.commands.map((each) => JSON.parse(each.stdin ?? "").id),
+          ["sha256:a", "sha256:a"],
+        );
+        assert.deepStrictEqual(
+          h.deliveries.map((each) => [each.key, each.to, each.text]),
+          [
+            [
+              "schedule-command-failed:hear:sha256:a",
+              "chat",
+              "`.pult/schedules/hear.md`'s command failed: exited 1. Pult tells you again only after it has run cleanly.",
+            ],
+          ],
+        );
+        yield* h.pass;
+        assert.deepInclude((yield* h.view)[0]?.last, { result: "failed", error: "exited 1" });
+
+        h.outcomes.set("./hear.sh", { kind: "printed", output: "Yes.\n" });
+        yield* TestClock.adjust("1 minute");
+        yield* h.after("cursor", 3);
+        assert.deepStrictEqual(
+          h.deliveries.slice(1).map((each) => each.key),
+          ["schedule:hear:sha256:a", "schedule:hear:sha256:b"],
+        );
+        assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:b\n");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("tries a changeset again whose delivery failed, by the same key", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      h.outcomes.set("./hear.sh", { kind: "printed", output: "Yes.\n" });
+      h.behaviour.fail = "The server is stopping.";
+      yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
+      yield* h.pass;
+      yield* h.after("cursor", 1);
+      h.land("sha256:a", "2026-11-10T08:01:00.000Z");
+      yield* h.after("ended", 1);
+      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "none\n");
+      h.behaviour.fail = undefined;
+      yield* TestClock.adjust("1 minute");
+      yield* h.after("cursor", 2);
+      assert.deepStrictEqual(
+        h.deliveries.map((each) => each.key),
+        ["schedule:hear:sha256:a", "schedule:hear:sha256:a"],
+      );
+      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:a\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("tells its channel a lost place once, and goes on from the newest changeset", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      h.land("sha256:a", "2026-11-10T07:00:00.000Z");
+      yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
+      yield* h.fs.makeDirectory(h.path.dirname(h.cursorFile("hear")), { recursive: true });
+      yield* h.fs.writeFileString(h.cursorFile("hear"), "sha256:gone\n");
+      yield* h.pass;
+      yield* h.after("cursor", 1);
+      assert.deepStrictEqual(
+        h.subscriptions.map((each) => each.cursor),
+        ["sha256:gone", undefined],
+      );
+      assert.deepStrictEqual(
+        h.deliveries.map((each) => [each.key, each.to, each.from.line, each.text]),
+        [
+          [
+            "schedule-place-lost:hear:sha256:gone",
+            "chat",
+            "Pult, about schedule hear",
+            "`.pult/schedules/hear.md` lost its place in monore. sha256:gone is unknown.",
+          ],
+        ],
+      );
+      assert.strictEqual(yield* h.fs.readFileString(h.cursorFile("hear")), "sha256:a\n");
+      assert.deepStrictEqual(h.commands, []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("starts again when its text changes, and ends with its file or a schedules-off", () =>
+    Effect.gen(function* () {
+      const h = yield* harness;
+      yield* h.write("hear", FOLLOWER, "2026-11-10T08:00:00Z");
+      yield* h.pass;
+      yield* h.after("cursor", 1);
+      yield* h.write("hear", FOLLOWER.replace("./hear.sh", "./new.sh"), "2026-11-10T08:01:00Z");
+      yield* h.changed(["star/.pult/schedules/hear.md"]);
+      yield* h.pass;
+      yield* h.after("ended", 1);
+      yield* h.after("subscribed", 2);
+      h.land("sha256:a", "2026-11-10T08:02:00.000Z");
+      yield* h.after("cursor", 2);
+      assert.deepStrictEqual(
+        h.commands.map((each) => each.command),
+        ["./new.sh"],
+      );
+
+      // Seen on the next tick, with nothing else to read.
+      const off = h.path.join(h.config.stateDir, "plugins", "pult", "schedules-off");
+      yield* h.fs.makeDirectory(h.path.dirname(off), { recursive: true });
+      yield* h.fs.writeFileString(off, "");
+      yield* h.pass;
+      yield* h.after("ended", 2);
+      yield* h.fs.remove(off);
+      yield* h.changed(["star/.pult/schedules/hear.md"]);
+      yield* h.pass;
+      yield* h.after("subscribed", 3);
+
+      yield* h.fs.remove(h.scheduleFile("hear"));
+      yield* h.changed(["star/.pult/schedules/hear.md"]);
+      yield* h.pass;
+      yield* h.after("ended", 3);
+      assert.deepStrictEqual(
+        h.subscriptions.map((each) => each.cursor),
+        [undefined, "none", "sha256:a"],
+      );
     }).pipe(Effect.scoped),
   );
 });

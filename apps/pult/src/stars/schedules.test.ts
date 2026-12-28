@@ -56,11 +56,20 @@ NodeTest.describe("scheduleRows", () => {
     return only;
   };
 
-  NodeTest.test("adds the city only where the schedule's zone is not the page's", () => {
-    NodeAssert.equal(row({}).rule, "weekdays 09:00");
-    NodeAssert.equal(row({}, "Europe/London").rule, "weekdays 09:00 (Buenos Aires)");
-    NodeAssert.equal(row({ timezone: "Etc/UTC" }, "UTC").rule, "weekdays 09:00");
-  });
+  NodeTest.test(
+    "adds the city only where the schedule's zone is not the page's and it names a time",
+    () => {
+      NodeAssert.equal(row({}).rule, "weekdays 09:00");
+      NodeAssert.equal(row({}, "Europe/London").rule, "weekdays 09:00 (Buenos Aires)");
+      NodeAssert.equal(row({ timezone: "Etc/UTC" }, "UTC").rule, "weekdays 09:00");
+      const follows = {
+        rule: "on changes under /a, runs cat",
+        kind: "changeset",
+        next: null,
+      } as const;
+      NodeAssert.equal(row(follows, "Europe/London").rule, "on changes under /a, runs cat");
+    },
+  );
 
   NodeTest.test("formats the next run in the page's zone", () => {
     NodeAssert.equal(row({}).next, "tomorrow 09:00");

@@ -1,12 +1,14 @@
-// The Stars' schedules (monore `pult/tasks/star-schedules.task`), kept in memory with the next due
-// time and read again when the watch names one, a run comes due, or ten minutes passed. Each due
-// run is one delivery as the plugin, then its record in `.pult/runs/`; a watcher's (`run:`) runs
-// its command first, and a silent command leaves no record, only memory.
+// The Stars' schedules (monore `pult/decisions/star-schedules.md`), read again when the watch names one,
+// a run comes due, or ten minutes passed. A run is one delivery as the plugin, then its record in
+// `.pult/runs/`; a silent command leaves none, only memory. One with `on: monore.changed` is a
+// subscription instead, its place kept in `.pult/runs/<name>/cursor`.
 import {
   Cause,
   DateTime,
   Digest,
+  Duration,
   Effect,
+  Fiber,
   FileSystem,
   Option,
   Path,
@@ -20,6 +22,8 @@ import type { Channel } from "../stars/channels.ts";
 import { caption, type Deliver, type From } from "../stars/deliver.ts";
 import type { CommandOutcome, RunCommand } from "./command.ts";
 import type { Star, Stars, StarsView } from "../stars/stars.ts";
+import type { CursorLost, Source } from "../watchers/runtime.ts";
+import { type Delivered, toJson } from "../watchers/store.ts";
 import {
   isRunFileName,
   type LastRun,
@@ -30,6 +34,7 @@ import {
   runRecordText,
 } from "./run.ts";
 import {
+  type ChangesetSchedule,
   latestDue,
   minuteOf,
   nextDue,
@@ -40,6 +45,7 @@ import {
   type Schedule,
   SCHEDULES_DIRECTORY,
   scheduleName,
+  type TimedSchedule,
   wallClock,
 } from "./schedule.ts";
 
@@ -47,6 +53,8 @@ import {
 const BACKSTOP_MS = 10 * 60_000;
 /** A run delivered later than this says how late. */
 const LATE_MS = 5 * 60_000;
+/** A changeset not passed, its command or its delivery failed, is tried again after this. */
+const RETRY = Duration.minutes(1);
 
 /** A schedule as `GET /stars` serves it, by name; `rule`, `timezone` and `channel` null for a file that is no schedule. */
 export interface ScheduleView {
@@ -55,8 +63,8 @@ export interface ScheduleView {
   readonly title: string | null;
   readonly path: string;
   readonly rule: string | null;
-  /** The rule's kind, which the page draws its icon by; null for a file that is no schedule. */
-  readonly kind: Rule["kind"] | null;
+  /** The rule's kind, `changeset` for `on: monore.changed`, which the page draws its icon by; null for a file that is no schedule. */
+  readonly kind: Rule["kind"] | "changeset" | null;
   readonly timezone: string | null;
   /** The channel its runs land in: its `to`, else the Star's default channel. */
   readonly channel: Channel | null;
@@ -96,6 +104,13 @@ interface ScheduleFile {
   readonly last: LastRun | null;
 }
 
+/** A schedule that follows monore, its file's text as it started; its Star as last read. */
+interface Followed {
+  star: Star;
+  readonly schedule: ChangesetSchedule;
+  readonly text: string;
+}
+
 interface StarSchedules {
   readonly star: Star;
   readonly files: ReadonlyArray<ScheduleFile>;
@@ -122,20 +137,33 @@ const notInterrupted = <E>(cause: Cause.Cause<E>) => !Cause.hasInterruptsOnly(ca
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** What a run sends, or why it failed before it had a message. */
+type Message = { readonly text: string; readonly from: From } | { readonly failed: string };
+
+/** Pult's own sender where it tells of a schedule. */
+const aboutSchedule = (name: string): From => ({
+  line: `Pult, about schedule ${name}`,
+  caption: caption(`From Pult, about schedule ${name}`),
+});
+
 const iso = (at: number) => DateTime.formatIso(DateTime.makeUnsafe(at));
 
 /** Why a one-off with no record will never run: its time had passed when the file was written. */
 const passedProblem = (file: ScheduleFile): string | undefined => {
-  if (!file.parsed.ok || file.parsed.schedule.rule.kind !== "once") return undefined;
-  const due = latestDue(file.parsed.schedule, Number.POSITIVE_INFINITY);
+  if (!file.parsed.ok) return undefined;
+  const { schedule } = file.parsed;
+  if (schedule.under !== undefined || schedule.rule.kind !== "once") return undefined;
+  const due = latestDue(schedule, Number.POSITIVE_INFINITY);
   if (due === undefined || due >= file.floor || file.runs.has(runFileName(due))) return undefined;
-  return `it is a one-off for ${wallClock(file.parsed.schedule.zone, due)} ${file.parsed.schedule.timezone}, which had passed when the file was written`;
+  return `it is a one-off for ${wallClock(schedule.zone, due)} ${schedule.timezone}, which had passed when the file was written`;
 };
 
 export const make = Effect.fn("Schedules.make")(function* (
   stars: Pick<Stars, "directory" | "list">,
   deliver: Deliver,
   runCommand: RunCommand,
+  /** `monore.changed`, as the watchers read it. */
+  changes: Pick<Source, "subscribe">,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -164,6 +192,11 @@ export const make = Effect.fn("Schedules.make")(function* (
   const ran = new Map<string, number>();
   /** The watchers whose last run failed, by `<star>:<name>`: told once per streak. */
   const failing = new Set<string>();
+  /** The schedules that follow monore, by `<star>:<name>`. */
+  const followed = new Map<
+    string,
+    { readonly its: Followed; readonly fiber: Fiber.Fiber<unknown, unknown> }
+  >();
 
   const firing = Effect.map(fs.exists(offFile), (off) => !off).pipe(
     Effect.catchCause((cause) =>
@@ -292,17 +325,12 @@ export const make = Effect.fn("Schedules.make")(function* (
     );
   }).pipe(Effect.withSpan("Schedules.read"));
 
-  /**
-   * One delivery of the run due at `due`, or its failure before any, then its record; a failed
-   * delivery is recorded and not retried, and a record that fails to write keeps the run from
-   * firing again until a restart.
-   */
-  const fire = Effect.fn("Schedules.fire")(function* (
+  /** One delivery of a run, by `key` once, or its failure before any: what its record says of it. */
+  const send = Effect.fn("Schedules.send")(function* (
     star: Star,
     schedule: Schedule,
-    due: number,
-    /** The message and its sender, or why the run failed before it had one. */
-    message: { readonly text: string; readonly from: From } | { readonly failed: string },
+    key: string,
+    message: Message,
   ) {
     const outcome =
       "failed" in message
@@ -311,7 +339,7 @@ export const make = Effect.fn("Schedules.make")(function* (
             star,
             text: message.text,
             from: message.from,
-            key: `schedule:${schedule.name}:${iso(due)}`,
+            key: `schedule:${schedule.name}:${key}`,
             to: schedule.to,
             sender: "plugin",
           }).pipe(
@@ -328,17 +356,48 @@ export const make = Effect.fn("Schedules.make")(function* (
               }),
             ),
           );
+    if (outcome.result === "failed")
+      yield* Effect.logWarning("A Star's scheduled run failed.", {
+        starId: star.id,
+        schedule: schedule.name,
+        error: outcome.error,
+      });
+    return outcome;
+  });
+
+  const runsFolder = (star: Star, name: string) => path.join(star.root, RUNS_DIRECTORY, name);
+
+  const writeRecord = Effect.fn("Schedules.writeRecord")(function* (
+    star: Star,
+    name: string,
+    due: number,
+    outcome: Pick<RunRecord, "result" | "error" | "thread">,
+  ) {
     const record: RunRecord = {
-      schedule: schedule.name,
+      schedule: name,
       due: iso(due),
       environment: environmentId,
       fired: iso(DateTime.toEpochMillis(yield* DateTime.now)),
       ...outcome,
     };
-    const folder = path.join(star.root, RUNS_DIRECTORY, schedule.name);
-    yield* Effect.flatMap(fs.makeDirectory(folder, { recursive: true }), () =>
-      fs.writeFileString(path.join(folder, runFileName(due)), runRecordText(record)),
-    ).pipe(
+    const folder = runsFolder(star, name);
+    yield* fs.makeDirectory(folder, { recursive: true });
+    yield* fs.writeFileString(path.join(folder, runFileName(due)), runRecordText(record));
+  });
+
+  /**
+   * One delivery of the run due at `due`, or its failure before any, then its record; a failed
+   * delivery is recorded and not retried, and a record that fails to write keeps the run from
+   * firing again until a restart.
+   */
+  const fire = Effect.fn("Schedules.fire")(function* (
+    star: Star,
+    schedule: TimedSchedule,
+    due: number,
+    message: Message,
+  ) {
+    const outcome = yield* send(star, schedule, iso(due), message);
+    yield* writeRecord(star, schedule.name, due, outcome).pipe(
       Effect.catchCauseIf(notInterrupted, (cause) => {
         unrecorded.add(runKey(star, schedule.name, due));
         return Effect.logError(
@@ -346,25 +405,19 @@ export const make = Effect.fn("Schedules.make")(function* (
           {
             starId: star.id,
             schedule: schedule.name,
-            due: record.due,
-            result: record.result,
+            due: iso(due),
+            result: outcome.result,
             cause,
           },
         );
       }),
     );
-    if (record.result === "failed")
-      yield* Effect.logWarning("A Star's scheduled run failed.", {
-        starId: star.id,
-        schedule: schedule.name,
-        error: record.error,
-      });
   });
 
   /** A plain schedule's due run: its message, saying how late where it is. */
   const fireMessage = Effect.fn("Schedules.fireMessage")(function* (
     star: Star,
-    schedule: Schedule,
+    schedule: TimedSchedule,
     due: number,
   ) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
@@ -379,60 +432,201 @@ export const make = Effect.fn("Schedules.make")(function* (
     });
   });
 
+  /** What a command that ran at `started` printed, after its schedule's text. */
+  const printed = (schedule: Schedule, started: number, output: string): Message => {
+    const ran = `ran ${wallClock(schedule.zone, started)} ${schedule.timezone}`;
+    return {
+      text: `${schedule.text}\n\n${output}`,
+      from: {
+        line: `schedule ${schedule.name}'s command, ${ran}`,
+        caption: caption("From schedule", schedule.name, null, `its command, ${ran}`),
+      },
+    };
+  };
+
+  /** Tells a schedule's channel its command failed; whether it was told. */
+  const tellFailing = (star: Star, schedule: Schedule, run: string, error: string) =>
+    deliver({
+      star,
+      text: `\`${SCHEDULES_DIRECTORY}/${schedule.name}.md\`'s command failed: ${error}. Pult tells you again only after it has run cleanly.`,
+      from: aboutSchedule(schedule.name),
+      key: `schedule-command-failed:${schedule.name}:${run}`,
+      to: schedule.to,
+      sender: "plugin",
+    }).pipe(
+      Effect.as(true),
+      Effect.catchCauseIf(notInterrupted, (cause) =>
+        Effect.as(
+          Effect.logWarning("Could not tell a Star its schedule's command failed.", {
+            starId: star.id,
+            schedule: schedule.name,
+            cause,
+          }),
+          false,
+        ),
+      ),
+    );
+
   /**
    * A watcher's due run: its command, then its message followed by what the command printed, or
    * its failure, told to the Star once per streak of failures. A silent run is remembered alone.
    */
   const watch = Effect.fn("Schedules.watch")(function* (
     star: Star,
-    schedule: Schedule,
+    schedule: TimedSchedule,
     command: string,
     due: number,
   ) {
     const key = `${star.id}:${schedule.name}`;
     ran.set(key, due);
     const started = DateTime.toEpochMillis(yield* DateTime.now);
-    const ranAt = `${wallClock(schedule.zone, started)} ${schedule.timezone}`;
     const outcome: CommandOutcome = yield* runCommand(star.root, command);
     if (outcome.kind !== "failed") failing.delete(key);
     switch (outcome.kind) {
       case "silent":
         return false;
       case "printed":
-        yield* fire(star, schedule, due, {
-          text: `${schedule.text}\n\n${outcome.output}`,
-          from: {
-            line: `schedule ${schedule.name}'s command, ran ${ranAt}`,
-            caption: caption("From schedule", schedule.name, null, `its command, ran ${ranAt}`),
-          },
-        });
+        yield* fire(star, schedule, due, printed(schedule, started, outcome.output));
         return true;
       case "failed":
         yield* fire(star, schedule, due, { failed: outcome.error });
         if (!failing.has(key)) {
           failing.add(key);
-          yield* deliver({
-            star,
-            text: `\`${SCHEDULES_DIRECTORY}/${schedule.name}.md\`'s command failed: ${outcome.error}. Pult tells you again only after it has run cleanly.`,
-            from: {
-              line: `Pult, about schedule ${schedule.name}`,
-              caption: caption(`From Pult, about schedule ${schedule.name}`),
-            },
-            key: `schedule-command-failed:${schedule.name}:${iso(due)}`,
-            to: schedule.to,
-            sender: "plugin",
-          }).pipe(
-            Effect.catchCauseIf(notInterrupted, (cause) =>
-              Effect.logWarning("Could not tell a Star its schedule's command failed.", {
-                starId: star.id,
-                schedule: schedule.name,
-                cause,
-              }),
-            ),
-          );
+          yield* tellFailing(star, schedule, iso(due), outcome.error);
         }
         return true;
     }
+  });
+
+  const cursorFile = (star: Star, name: string) => path.join(runsFolder(star, name), "cursor");
+
+  const readCursor = Effect.fn("Schedules.readCursor")(function* (star: Star, name: string) {
+    const file = cursorFile(star, name);
+    return (yield* fs.exists(file)) ? (yield* fs.readFileString(file)).trim() : undefined;
+  });
+
+  /** The last changeset a schedule passed, written aside and moved in: one cut short is a place lost. */
+  const writeCursor = Effect.fn("Schedules.writeCursor")(function* (
+    star: Star,
+    name: string,
+    id: string,
+  ) {
+    const file = cursorFile(star, name);
+    yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fs.writeFileString(`${file}.tmp`, `${id}\n`);
+    yield* fs.rename(`${file}.tmp`, file);
+  });
+
+  /**
+   * One changeset of a schedule that follows monore: its command, then its message followed by what
+   * the command printed, its record, and the cursor. Fails `held`, the cursor where it was, when the
+   * command or the delivery did.
+   */
+  const passChangeset = Effect.fn("Schedules.passChangeset")(function* (
+    star: Star,
+    schedule: ChangesetSchedule,
+    event: Delivered,
+  ) {
+    const key = `${star.id}:${schedule.name}`;
+    const started = DateTime.toEpochMillis(yield* DateTime.now);
+    const line = yield* toJson(event);
+    const outcome = yield* runCommand(star.root, schedule.command, `${line}\n`);
+    if (outcome.kind !== "failed") failing.delete(key);
+    if (outcome.kind !== "silent") {
+      const sent = yield* send(
+        star,
+        schedule,
+        event.id,
+        outcome.kind === "failed"
+          ? { failed: outcome.error }
+          : printed(schedule, started, outcome.output),
+      );
+      yield* writeRecord(star, schedule.name, Date.parse(event.time), sent);
+      // Read back for the card on the next tick.
+      stale = true;
+      // Untold, it is told at the next try: every later changeset waits on this one.
+      if (outcome.kind === "failed" && !failing.has(key))
+        if (yield* tellFailing(star, schedule, event.id, outcome.error)) failing.add(key);
+      if (sent.result === "failed") return yield* Effect.fail("held" as const);
+    }
+    yield* writeCursor(star, schedule.name, event.id);
+  });
+
+  /** Tells a schedule's channel its place in monore is lost, then drops it: the next subscription starts from now. */
+  const losePlace = Effect.fn("Schedules.losePlace")(function* (
+    star: Star,
+    schedule: ChangesetSchedule,
+    lost: CursorLost,
+  ) {
+    const cursor = yield* readCursor(star, schedule.name);
+    if (cursor === undefined)
+      return yield* Effect.die(new Error("A schedule lost a cursor it does not have."));
+    yield* deliver({
+      star,
+      text: `\`${SCHEDULES_DIRECTORY}/${schedule.name}.md\` lost its place in monore. ${lost.message}`,
+      from: aboutSchedule(schedule.name),
+      key: `schedule-place-lost:${schedule.name}:${cursor}`,
+      to: schedule.to,
+      sender: "plugin",
+    });
+    yield* fs.remove(cursorFile(star, schedule.name));
+  });
+
+  /** A schedule's life while it follows monore: from its cursor, one changeset at a time. */
+  const follow = (its: Followed) =>
+    Effect.gen(function* () {
+      const { schedule } = its;
+      const ended = yield* changes
+        .subscribe({
+          star: its.star,
+          directory: runsFolder(its.star, schedule.name),
+          filter: { under: schedule.under },
+          cursor: yield* readCursor(its.star, schedule.name),
+        })
+        .pipe(
+          Stream.runForEach((told) =>
+            "_tag" in told
+              ? writeCursor(its.star, schedule.name, told.id)
+              : passChangeset(its.star, schedule, told),
+          ),
+          Effect.as("ended" as const),
+          Effect.catchIf((error) => error === "held", Effect.succeed),
+          Effect.catchTag("CursorLost", Effect.succeed),
+        );
+      // Subscribed again at once: from now is the moment the cursor is dropped.
+      if (typeof ended === "string") yield* Effect.sleep(RETRY);
+      else yield* losePlace(its.star, schedule, ended);
+    }).pipe(
+      Effect.catchCauseIf(notInterrupted, (cause) =>
+        Effect.logWarning("A Star's schedule could not follow monore.", {
+          starId: its.star.id,
+          schedule: its.schedule.name,
+          cause,
+        }).pipe(Effect.andThen(Effect.sleep(RETRY))),
+      ),
+      Effect.forever,
+    );
+
+  /** Starts what the files last read ask for, again where a file's text changed, and ends the rest; all of it where this server fires none. */
+  const followChanges = Effect.fn("Schedules.followChanges")(function* (fires: boolean) {
+    const wanted = new Map<string, Followed>();
+    if (fires)
+      for (const { star, files } of known)
+        for (const { name, text, parsed, problem } of files)
+          if (parsed.ok && problem === null && parsed.schedule.under !== undefined)
+            wanted.set(`${star.id}:${name}`, { star, schedule: parsed.schedule, text });
+    for (const [key, { its, fiber }] of followed) {
+      const next = wanted.get(key);
+      if (next?.text === its.text) {
+        its.star = next.star;
+        wanted.delete(key);
+      } else {
+        followed.delete(key);
+        yield* Fiber.interrupt(fiber);
+      }
+    }
+    for (const [key, its] of wanted)
+      followed.set(key, { its, fiber: yield* Effect.forkIn(follow(its), scope) });
   });
 
   /** Tells the Star once per content why a file of its schedules will not run. */
@@ -444,10 +638,7 @@ export const make = Effect.fn("Schedules.make")(function* (
     yield* deliver({
       star,
       text: `\`${SCHEDULES_DIRECTORY}/${file.name}.md\` will not run: ${why}. Fix the file or delete it; Pult tells you once per content.`,
-      from: {
-        line: `Pult, about schedule ${file.name}`,
-        caption: caption(`From Pult, about schedule ${file.name}`),
-      },
+      from: aboutSchedule(file.name),
       key,
       // A file that is no schedule names no channel: the default channel's.
       sender: "plugin",
@@ -468,7 +659,8 @@ export const make = Effect.fn("Schedules.make")(function* (
    */
   const fireDue = Effect.fn("Schedules.fireDue")(function* (now: number) {
     let fired = false;
-    const watchers: Array<{ star: Star; schedule: Schedule; command: string; due: number }> = [];
+    const watchers: Array<{ star: Star; schedule: TimedSchedule; command: string; due: number }> =
+      [];
     for (const { star, files } of known)
       for (const file of files)
         yield* Effect.gen(function* () {
@@ -476,10 +668,11 @@ export const make = Effect.fn("Schedules.make")(function* (
           if (file.problem !== null) return yield* tell(star, file, file.problem);
           const passed = passedProblem(file);
           if (passed !== undefined) return yield* tell(star, file, passed);
-          const due = latestDue(file.parsed.schedule, now);
+          const schedule = file.parsed.schedule;
+          if (schedule.under !== undefined) return;
+          const due = latestDue(schedule, now);
           if (due === undefined || due < file.floor || file.runs.has(runFileName(due))) return;
           if (unrecorded.has(runKey(star, file.name, due))) return;
-          const schedule = file.parsed.schedule;
           if (schedule.command !== undefined) {
             if (ran.get(`${star.id}:${file.name}`) !== due)
               watchers.push({ star, schedule, command: schedule.command, due });
@@ -520,7 +713,9 @@ export const make = Effect.fn("Schedules.make")(function* (
     const dues = known.flatMap(({ files }) =>
       files.flatMap((file) => {
         const due =
-          file.problem === null && file.parsed.ok ? nextDue(file.parsed.schedule, now) : undefined;
+          file.problem === null && file.parsed.ok && file.parsed.schedule.under === undefined
+            ? nextDue(file.parsed.schedule, now)
+            : undefined;
         return due === undefined ? [] : [due];
       }),
     );
@@ -533,6 +728,8 @@ export const make = Effect.fn("Schedules.make")(function* (
     const backstop = readAt === undefined || now - readAt >= BACKSTOP_MS;
     // The directory is missing until a first Star is made: until a watch runs, each tick looks for it.
     const unwatched = !watching && (yield* fs.exists(stars.directory));
+    // A `schedules-off` set ends what follows monore on the next tick, not at the next read.
+    if (followed.size > 0 && !(yield* firing)) yield* followChanges(false);
     if (!stale && !due && !backstop && !unwatched) return;
     // Cleared before the read, so a change the watch tells of meanwhile reads again.
     stale = false;
@@ -540,7 +737,9 @@ export const make = Effect.fn("Schedules.make")(function* (
     if (unwatched) yield* subscribe;
     yield* read;
     // A run fired: its record is read back on the next tick.
-    if ((yield* firing) && (yield* fireDue(now))) stale = true;
+    const fires = yield* firing;
+    yield* followChanges(fires);
+    if (fires && (yield* fireDue(now))) stale = true;
     earliestDue = earliestAfter(now);
   }).pipe(
     Effect.catchCauseIf(notInterrupted, (cause) =>
@@ -571,6 +770,20 @@ export const make = Effect.fn("Schedules.make")(function* (
           last,
         };
       const schedule = file.parsed.schedule;
+      if (schedule.under !== undefined)
+        return {
+          name: file.name,
+          title: schedule.title ?? null,
+          path: file.path,
+          rule: `on changes under ${schedule.under}, runs ${schedule.command}`,
+          kind: "changeset",
+          timezone: schedule.timezone,
+          channel: schedule.to ?? star.defaultChannel,
+          next: null,
+          spent: false,
+          problem: file.problem,
+          last,
+        };
       const passed = file.problem ?? passedProblem(file);
       const latest = latestDue(schedule, now);
       const next = nextDue(schedule, now);

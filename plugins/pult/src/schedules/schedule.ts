@@ -1,7 +1,7 @@
-// A Star's schedule (monore `pult/tasks/star-schedules.task`): `.pult/schedules/<name>.md`, a front
-// matter with a required IANA `timezone` and one rule over the message as its body, read strictly.
-// Its `to` is any channel's slug, the Star's default channel where absent; a `run` command makes it a watcher
-// (`./command.ts`). Every due time is a function of the file alone.
+// A Star's schedule (monore `pult/decisions/star-schedules.md`): `.pult/schedules/<name>.md`, a front
+// matter over the message as its body, read strictly. Its rule is a time's, every due time a function of the
+// file alone, or `on: monore.changed`, each changeset landed under a path. Its `to` is any channel's slug, the
+// Star's default channel where absent; a `run` command makes it a watcher (`./command.ts`).
 import { DateTime, Option } from "../host.ts";
 import { entry, frontMatter, SYSTEM_DIRECTORY } from "../stars/record.ts";
 import { isChannel, type Channel } from "../stars/channels.ts";
@@ -13,7 +13,6 @@ export type Weekday = (typeof WEEKDAYS)[number];
 
 /** Minutes, by how `every` writes them. */
 const INTERVALS: ReadonlyMap<string, number> = new Map([
-  ["1m", 1],
   ["15m", 15],
   ["30m", 30],
   ["1h", 60],
@@ -31,6 +30,8 @@ const KEYS: ReadonlySet<string> = new Set([
   "days",
   "date",
   "every",
+  "on",
+  "under",
   "to",
   "run",
   "title",
@@ -58,23 +59,37 @@ export type Rule =
   /** Every `minutes`, counted from midnight in the zone. */
   | { readonly kind: "every"; readonly minutes: number };
 
-export interface Schedule {
+interface Named {
   readonly name: string;
   readonly timezone: string;
   readonly zone: DateTime.TimeZone;
-  readonly rule: Rule;
   /** The channel a run is delivered to; the Star's default channel, as it is when the run fires, where absent. */
   readonly to: Channel | undefined;
   /** The message, the body with its surrounding blank lines dropped. */
   readonly text: string;
-  /** A watcher's command line, run at each due time; its run is delivered only when it printed. */
-  readonly command: string | undefined;
   /** What Pult shows the user in place of the name: one line of free text; undefined where empty or absent. */
   readonly title: string | undefined;
 }
 
+export interface TimedSchedule extends Named {
+  readonly rule: Rule;
+  readonly under?: undefined;
+  /** A watcher's command line, run at each due time; its run is delivered only when it printed. */
+  readonly command: string | undefined;
+}
+
+/** A schedule with `on: monore.changed`: its command runs once for each changeset landed on main under a path. */
+export interface ChangesetSchedule extends Named {
+  readonly rule?: undefined;
+  /** A path from monore's root, as written. */
+  readonly under: string;
+  readonly command: string;
+}
+
+export type Schedule = TimedSchedule | ChangesetSchedule;
+
 /** What a due time is computed from: a rule in a zone. */
-export type When = Pick<Schedule, "rule" | "zone">;
+export type When = Pick<TimedSchedule, "rule" | "zone">;
 
 export type Parsed =
   | { readonly ok: true; readonly schedule: Schedule }
@@ -137,7 +152,7 @@ export function parseSchedule(name: string, text: string): Parsed {
       return problem(`its front matter's line "${line}" is not \`key: value\``);
     if (!KEYS.has(parsed.key))
       return problem(
-        `\`${parsed.key}\` is no key of a schedule's; they are timezone, time, days, date, every, to, run and title`,
+        `\`${parsed.key}\` is no key of a schedule's; they are timezone, time, days, date, every, on, under, to, run and title`,
       );
     if (fields.has(parsed.key)) return problem(`\`${parsed.key}\` is given twice`);
     fields.set(parsed.key, parsed.value);
@@ -159,21 +174,36 @@ export function parseSchedule(name: string, text: string): Parsed {
   // A label never makes a schedule invalid: a blank one is none.
   const title = fields.get("title")?.trim() || undefined;
 
+  const named = { name, timezone: zone.timezone, zone: zone.zone, to, text: message, title };
+  if (fields.has("on") || fields.has("under")) {
+    const under = parseUnder(fields);
+    if (!under.ok) return under;
+    if (command === undefined)
+      return problem("it has `on` and no `run`, the command that is handed each changeset");
+    return { ok: true, schedule: { ...named, under: under.under, command } };
+  }
   const rule = parseRule(fields);
   if (!rule.ok) return rule;
-  return {
-    ok: true,
-    schedule: {
-      name,
-      timezone: zone.timezone,
-      zone: zone.zone,
-      rule: rule.rule,
-      to,
-      text: message,
-      command,
-      title,
-    },
-  };
+  return { ok: true, schedule: { ...named, rule: rule.rule, command } };
+}
+
+/** The path a schedule with `on` or `under` follows, or why there is none. */
+function parseUnder(
+  fields: ReadonlyMap<string, string>,
+):
+  | { readonly ok: true; readonly under: string }
+  | { readonly ok: false; readonly problem: string } {
+  const on = fields.get("on");
+  const under = fields.get("under");
+  if (on === undefined) return problem("it has `under` and no `on`; `under` goes with `on`");
+  if (on !== "monore.changed") return problem(`\`on\` "${on}" is not monore.changed`);
+  if (under === undefined) return problem("it has `on` and no `under`, the path to follow");
+  if (!under.startsWith("/"))
+    return problem(`\`under\` "${under}" is no path from monore's root, which opens with /`);
+  const timed = ["time", "every", "days", "date"].find((key) => fields.has(key));
+  if (timed !== undefined)
+    return problem(`it has both \`on\` and \`${timed}\`; a schedule follows monore or a time`);
+  return { ok: true, under };
 }
 
 /** A schedule's `timezone` among its fields, an IANA name, or why there is none. */
@@ -205,9 +235,7 @@ export function parseRule(
       return problem("`days` and `date` go with `time`, not with `every`");
     const minutes = INTERVALS.get(every);
     if (minutes === undefined)
-      return problem(
-        `\`every\` "${every}" is not one of 1m, 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h or 12h`,
-      );
+      return problem(`\`every\` "${every}" is not one of 15m, 30m, 1h, 2h, 3h, 4h, 6h, 8h or 12h`);
     return schedule({ kind: "every", minutes });
   }
   if (time === undefined) return problem("it has neither `time` nor `every`");
@@ -254,7 +282,7 @@ const CLOCK_CHANGE_MS = 120 * MINUTE_MS;
 
 /**
  * The instants the rule names on one date of its zone; an interval's only those near `wall`, the
- * zone's clock read as UTC, since a day of `1m` is 1,440 and the server's tick waits for each.
+ * zone's clock read as UTC, since the server's tick waits for each.
  */
 function dueOn(schedule: When, date: CalendarDate, wall: number): ReadonlyArray<number> {
   const { rule, zone } = schedule;

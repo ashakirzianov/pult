@@ -7,8 +7,8 @@ import {
   nextDue,
   parseSchedule,
   ruleInWords,
-  type Schedule,
   scheduleName,
+  type TimedSchedule,
   wallClock,
 } from "./schedule.ts";
 
@@ -23,14 +23,13 @@ describe("parseSchedule", () => {
     ['timezone: UTC\ntime: 07:30\ndays: ["fri", mon]', "mon, fri 07:30"],
     ["timezone: UTC\ntime: 00:00\ndays: [mon, tue, wed, thu, fri, sat, sun]", "every day 00:00"],
     ["timezone: Europe/Berlin\ntime: 10:00\ndate: 2026-11-12", "once, 12 Nov 10:00"],
-    ["timezone: UTC\nevery: 1m", "every 1m"],
     ["timezone: UTC\nevery: 15m", "every 15m"],
     ["\ntimezone: UTC\n\nevery: 12h\n", "every 12h"],
   ];
   it.each(valid)("reads %j as %j", (matter, words) => {
     const parsed = parseSchedule("standup", file(matter));
-    assert.isTrue(parsed.ok);
-    if (parsed.ok) assert.strictEqual(ruleInWords(parsed.schedule.rule), words);
+    if (!parsed.ok || parsed.schedule.under !== undefined) return assert.fail("no timed schedule");
+    assert.strictEqual(ruleInWords(parsed.schedule.rule), words);
   });
 
   it("keeps the body, trimmed, as the message, and the timezone as written", () => {
@@ -93,6 +92,20 @@ describe("parseSchedule", () => {
     );
   });
 
+  it("reads `on` with the path it follows, `under`, and its command", () => {
+    const parsed = parseSchedule(
+      "hear",
+      file("timezone: UTC\non: monore.changed\nunder: /anton/chat/\nto: chat\nrun: ./hear.sh"),
+    );
+    assert.deepInclude(parsed.ok ? parsed.schedule : {}, {
+      timezone: "UTC",
+      under: "/anton/chat/",
+      to: "chat",
+      command: "./hear.sh",
+    });
+    assert.isFalse(parsed.ok && "rule" in parsed.schedule);
+  });
+
   // Strict on purpose: a typo, or a key nobody implements, must not run as something else.
   const invalid: ReadonlyArray<readonly [name: string, text: string, problem: RegExp]> = [
     ["Standup", file("timezone: UTC\ntime: 09:00"), /lowercase letters, digits and hyphens/],
@@ -111,9 +124,10 @@ describe("parseSchedule", () => {
     ["standup", file("timezone: UTC\ntime: 09:00\nevery: 1h"), /both `time` and `every`/],
     ["standup", file("timezone: UTC\nevery: 1h\ndays: [mon]"), /go with `time`/],
     ["standup", file("timezone: UTC\nevery: 1h\ndate: 2026-11-12"), /go with `time`/],
-    ["standup", file("timezone: UTC\nevery: 45m"), /`every` "45m" is not one of 1m, 15m, 30m, 1h/],
+    ["standup", file("timezone: UTC\nevery: 45m"), /`every` "45m" is not one of 15m, 30m, 1h/],
     ["standup", file("timezone: UTC\nevery: 24h"), /`every` "24h"/],
     ["standup", file("timezone: UTC\nevery: 5m"), /`every` "5m"/],
+    ["standup", file("timezone: UTC\nevery: 1m"), /`every` "1m"/],
     ["standup", file("timezone: UTC\ntime: 9:00"), /`time` "9:00" is not HH:MM/],
     ["standup", file("timezone: UTC\ntime: 24:00"), /`time` "24:00"/],
     ["standup", file("timezone: UTC\ntime: 09:60"), /`time` "09:60"/],
@@ -141,6 +155,28 @@ describe("parseSchedule", () => {
     ["standup", file("timezone: UTC\nevery: 15m\nrun:"), /`run` is empty/],
     ["standup", file('timezone: UTC\nevery: 15m\nrun: "  "'), /`run` is empty/],
     ["standup", file("timezone: UTC\nevery: 15m\nrun: a\nrun: b"), /`run` is given twice/],
+    ["hear", file("timezone: UTC\non: monore.changed\nrun: cat"), /`on` and no `under`/],
+    ["hear", file("timezone: UTC\nunder: /a\nrun: cat"), /`under` and no `on`/],
+    ["hear", file("timezone: UTC\nevery: 1h\nunder: /a\nrun: cat"), /`under` and no `on`/],
+    ["hear", file("timezone: UTC\non: monore.changed\nunder: /a"), /`on` and no `run`/],
+    [
+      "hear",
+      file("timezone: UTC\non: pult.timers.due\nunder: /a\nrun: cat"),
+      /`on` "pult.timers.due" is not monore.changed/,
+    ],
+    [
+      "hear",
+      file("timezone: UTC\non: monore.changed\nunder: ~/a\nrun: cat"),
+      /`under` "~\/a" is no path from monore's root/,
+    ],
+    ...["time: 09:00", "every: 1h", "days: [mon]", "date: 2026-11-12"].map(
+      (line) =>
+        [
+          "hear",
+          file(`timezone: UTC\non: monore.changed\nunder: /a\nrun: cat\n${line}`),
+          new RegExp(`both \`on\` and \`${line.split(":")[0]}\``),
+        ] as const,
+    ),
   ];
   it.each(invalid)("finds %j %j no schedule", (name, text, expected) => {
     const parsed = parseSchedule(name, text);
@@ -161,15 +197,16 @@ describe("scheduleName", () => {
   });
 });
 
-const schedule = (matter: string): Schedule => {
+const schedule = (matter: string): TimedSchedule => {
   const parsed = parseSchedule("s", file(matter));
   if (!parsed.ok) throw new Error(parsed.problem);
+  if (parsed.schedule.under !== undefined) throw new Error("It names no time.");
   return parsed.schedule;
 };
 const ms = (iso: string) => Date.parse(iso);
 const isoOf = (at: number | undefined) =>
   at === undefined ? undefined : DateTime.formatIso(DateTime.makeUnsafe(at));
-const dues = (s: Schedule, at: string) => ({
+const dues = (s: TimedSchedule, at: string) => ({
   latest: isoOf(latestDue(s, ms(at))),
   next: isoOf(nextDue(s, ms(at))),
 });
@@ -234,13 +271,13 @@ describe("latestDue and nextDue", () => {
       latest: "2026-11-01T05:00:00.000Z",
       next: "2026-11-01T07:00:00.000Z",
     });
-    const minutely = schedule("timezone: America/New_York\nevery: 1m");
-    assert.deepStrictEqual(dues(minutely, "2026-11-11T04:59:30Z"), {
-      latest: "2026-11-11T04:59:00.000Z",
+    const quarterly = schedule("timezone: America/New_York\nevery: 15m");
+    assert.deepStrictEqual(dues(quarterly, "2026-11-11T04:59:30Z"), {
+      latest: "2026-11-11T04:45:00.000Z",
       next: "2026-11-11T05:00:00.000Z",
     });
-    assert.deepStrictEqual(dues(minutely, "2026-11-01T06:30:00Z"), {
-      latest: "2026-11-01T05:59:00.000Z",
+    assert.deepStrictEqual(dues(quarterly, "2026-11-01T06:30:00Z"), {
+      latest: "2026-11-01T05:45:00.000Z",
       next: "2026-11-01T07:00:00.000Z",
     });
   });
