@@ -1325,9 +1325,12 @@ export function GeneralSettingsPanel() {
         />
       </SettingsSection>
 
-      <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
-        <TelemetrySettings />
-      </SettingsSection>
+      {/* Pult: a brand can hide the setting. */}
+      {webBrand.hidesTelemetry ? null : (
+        <SettingsSection id="privacy" title={gt`Privacy & telemetry`}>
+          <TelemetrySettings />
+        </SettingsSection>
+      )}
     </SettingsPageContainer>
   );
 }

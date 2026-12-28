@@ -14,12 +14,15 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import { afterEach, vi } from "vite-plus/test";
+import { appendClientAnalyticsParams } from "@t3tools/client-runtime/authorization";
+import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
 } from "@t3tools/client-runtime/connection";
 
 import {
+  analyticsDevice,
   canRetainCachedPlatformRegistrationAfterRefreshFailure,
   canReuseCachedPlatformRegistration,
   isRejectedSecondaryBootstrap,
@@ -29,7 +32,8 @@ import {
   resolveDesktopPrimaryBearerToken,
   secondaryRegistrationsToRetainAfterTopologyRead,
 } from "./platform.ts";
-import { APP_VERSION } from "../branding.ts";
+import { APP_VERSION, webBrand } from "../branding.ts";
+import { setClientTelemetryTier } from "../cloud/publicConfig.ts";
 
 const TARGET: DesktopSshEnvironmentTarget = {
   alias: "devbox",
@@ -561,3 +565,28 @@ describe("desktop primary bearer refresh", () => {
     }),
   );
 });
+
+// Pult: `WebBrand.hidesTelemetry`.
+it.effect.each([
+  { hidesTelemetry: false, params: ["clientSurface", "connectionMethod", "clientDevice"] },
+  { hidesTelemetry: true, params: [] },
+])("adds analytics to an address unless the brand hides telemetry: %j", (row) =>
+  Effect.gen(function* () {
+    vi.stubGlobal("window", { localStorage: { getItem: () => "device", setItem: () => {} } });
+    const brand: { hidesTelemetry: boolean } = webBrand;
+    brand.hidesTelemetry = row.hidesTelemetry;
+    // The default level, before this device's own server has reported its lock.
+    setClientTelemetryTier("minimal");
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        brand.hidesTelemetry = false;
+        setClientTelemetryTier(null);
+      }),
+    );
+    const url = new URL("wss://remote.example.test/ws");
+    yield* appendClientAnalyticsParams(url, { surface: "web" }, "direct").pipe(
+      Effect.provideService(ClientCapabilities.AnalyticsDevice, analyticsDevice),
+    );
+    expect([...url.searchParams.keys()]).toEqual(row.params);
+  }),
+);

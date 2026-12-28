@@ -2466,3 +2466,20 @@ it.each([
     brand.hidesWrapped = false;
   }
 });
+
+// Pult: a brand can hide the telemetry setting (`WebBrand.hidesTelemetry`).
+it.each([false, true])("General settings with telemetry hidden: %s", async (hidesTelemetry) => {
+  const brand: { hidesTelemetry: boolean } = webBrand;
+  brand.hidesTelemetry = hidesTelemetry;
+  try {
+    using _environment = installFakeEnvironment([]);
+    await page.viewport(1400, 900);
+    await using _app = await openApp("/settings/general");
+    await expect.element(page.getByText("In-app notifications", { exact: true })).toBeVisible();
+    expect(page.getByRole("combobox", { name: "Telemetry level" }).elements()).toHaveLength(
+      hidesTelemetry ? 0 : 1,
+    );
+  } finally {
+    brand.hidesTelemetry = false;
+  }
+});

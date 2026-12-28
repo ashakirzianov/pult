@@ -45,7 +45,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
-import { APP_VERSION } from "../branding";
+import { APP_VERSION, webBrand } from "../branding";
 import { readRunningAppVersion } from "../state/desktopUpdate";
 import { getClientLabs, getClientTelemetryTier } from "../cloud/publicConfig";
 import { requestSessionStateEffect } from "../environments/primary/auth";
@@ -406,8 +406,10 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
 const ANALYTICS_DEVICE_ID_KEY = "t3code:analytics-device-id";
 
 // Lives as long as this browser profile's site data. Storage can be blocked, which only drops the id.
-const analyticsDevice = {
+export const analyticsDevice = {
   enabled: () => {
+    // Pult: a brand without telemetry sends none, whatever the saved level or lock.
+    if (webBrand.hidesTelemetry) return false;
     const tier = getClientTelemetryTier();
     return tier !== null && tier !== "off";
   },

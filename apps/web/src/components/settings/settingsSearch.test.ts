@@ -46,15 +46,18 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
-  it("finds the agent feedback unless the brand hides it", () => {
-    const found = () => searchSettings("agent feedback").map((item) => item.id);
-    expect(found()).toContain("agent-feedback");
-    const brand: { hidesAgentFeedback: boolean } = webBrand;
-    brand.hidesAgentFeedback = true;
+  it.each([
+    ["agent feedback", "agent-feedback", "hidesAgentFeedback"],
+    ["telemetry", "telemetry", "hidesTelemetry"],
+  ] as const)("finds the %s setting unless the brand hides it", (query, id, hides) => {
+    const found = () => searchSettings(query).map((item) => item.id);
+    expect(found()).toContain(id);
+    const brand: { [key in typeof hides]: boolean } = webBrand;
+    brand[hides] = true;
     try {
-      expect(found()).not.toContain("agent-feedback");
+      expect(found()).not.toContain(id);
     } finally {
-      brand.hidesAgentFeedback = false;
+      brand[hides] = false;
     }
   });
 

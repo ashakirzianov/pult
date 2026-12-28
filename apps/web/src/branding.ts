@@ -25,6 +25,7 @@ export const webBrand: WebBrand =
         t3Repository: true,
         dataNotice: null,
         hidesAgentFeedback: false,
+        hidesTelemetry: false,
         hidesWrapped: false,
         renamesUpstreamText: false,
       }

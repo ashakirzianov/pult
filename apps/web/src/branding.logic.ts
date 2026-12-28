@@ -42,6 +42,8 @@ export interface WebBrand {
   readonly dataNotice: DataNotice | null;
   /** Hides the Agent feedback setting, for a server that has nowhere to send it. */
   readonly hidesAgentFeedback: boolean;
+  /** Hides the telemetry setting, and keeps analytics out of every connection's address. */
+  readonly hidesTelemetry: boolean;
   /** Hides Wrapped, which draws T3 Code's wordmark and compares with T3 Code's users. */
   readonly hidesWrapped: boolean;
   /**

@@ -2231,6 +2231,7 @@ export function settingsForThisPlatform(
     (item) =>
       // Pult: a brand can hide the row.
       (!webBrand.hidesAgentFeedback || item.id !== "agent-feedback") &&
+      (!webBrand.hidesTelemetry || item.id !== "telemetry") &&
       (isElectron || item.desktopOnly !== true) &&
       (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
       (!item.macOnly || isMacPlatform(platform)) &&
